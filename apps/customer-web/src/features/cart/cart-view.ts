@@ -1,0 +1,68 @@
+import type { ResolveIssue, ResolveLine } from "./api/resolve";
+import type { CartLine } from "./local-cart";
+
+/** One sentence per issue code (Catalog §5.8); by `code`, never by message. */
+function sentence(line: CartLine, issue: ResolveIssue): string {
+  switch (issue.code) {
+    case "PRODUCT_NOT_FOUND":
+      return "Món này không còn trong menu của chi nhánh.";
+    case "PRODUCT_SOLD_OUT":
+    case "REQUIRED_OPTION_GROUP_UNSATISFIABLE":
+      return "Món này đang tạm hết.";
+    case "PRODUCT_PAUSED":
+      return "Món này đang tạm ngưng bán.";
+    case "OUTSIDE_SELLING_HOURS":
+      return "Món này không bán vào giờ này.";
+    case "VARIANT_SOLD_OUT":
+      return `Size ${line.label.variantName} đang tạm hết.`;
+    case "VARIANT_NOT_AVAILABLE":
+      return `Size ${line.label.variantName} không còn bán.`;
+    case "OPTION_ITEM_SOLD_OUT": {
+      const name = line.label.options.find((o) => o.optionItemId === issue.optionItemId)?.name;
+      return name ? `${name} đang tạm hết.` : "Một lựa chọn của món đang tạm hết.";
+    }
+    case "OPTION_SELECTION_INVALID":
+      return "Lựa chọn của món đã thay đổi.";
+  }
+}
+
+/** Why the line cannot be ordered and what to do (D3a screen 4); `null` when it can. */
+export function issueText(line: CartLine, resolved: ResolveLine): string | null {
+  if (resolved.issues.length === 0) return null;
+  if (resolved.issues.some((i) => i.code === "PRODUCT_NOT_FOUND")) return `${sentence(line, { code: "PRODUCT_NOT_FOUND" })} Bạn xoá món này nhé.`;
+  const sentences = [...new Set(resolved.issues.map((i) => sentence(line, i)))];
+  return `${sentences.join(" ")} Bạn sửa món hoặc xoá món này.`;
+}
+
+/** Whether "Sửa món" can help: the product is still on the menu. */
+export const canEdit = (resolved: ResolveLine | undefined) => !resolved?.issues.some((i) => i.code === "PRODUCT_NOT_FOUND");
+
+export interface CartSummary {
+  /** Items in the cart (Σ quantity). */
+  items: number;
+  /** Items whose price the server knows, counted in `subtotal`. */
+  pricedItems: number;
+  /** Σ of the server's known `lineTotal`s, as `provisionalSubtotal` on the server cart (API 03 §1); `null` until it answers. */
+  subtotal: number | null;
+  /** Lines with an issue: they block "Tiếp tục đặt đơn". */
+  blocked: number;
+}
+
+/** Only adds up the server's own line totals; no price is ever worked out here. */
+export function cartSummary(lines: CartLine[], resolved: Map<string, ResolveLine> | undefined): CartSummary {
+  let items = 0;
+  let pricedItems = 0;
+  let subtotal = 0;
+  let blocked = 0;
+  for (const line of lines) {
+    items += line.quantity;
+    const answer = resolved?.get(line.ref);
+    if (!answer) continue;
+    if (!answer.valid) blocked += 1;
+    if (answer.lineTotal !== null) {
+      pricedItems += line.quantity;
+      subtotal += answer.lineTotal;
+    }
+  }
+  return { items, pricedItems, subtotal: resolved ? subtotal : null, blocked };
+}
