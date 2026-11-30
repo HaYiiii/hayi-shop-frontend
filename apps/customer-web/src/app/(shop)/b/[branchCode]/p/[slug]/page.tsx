@@ -21,10 +21,17 @@ function slugOrNull(segment: string): string | null {
 }
 
 /** D3a screen 3: one product at the Branch in the URL (Server Component, `/api/public/v1`, cached per X1). */
-export default async function ProductPage({ params }: { params: Promise<{ branchCode: string; slug: string }> }) {
+export default async function ProductPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ branchCode: string; slug: string }>;
+  searchParams?: Promise<{ edit?: string | string[] }>;
+}) {
   await connection();
   const api = publicApi();
-  const [{ branchCode, slug }, result] = await Promise.all([params, loadBranches(api)]);
+  const [{ branchCode, slug }, query, result] = await Promise.all([params, searchParams, loadBranches(api)]);
+  const editRef = typeof query?.edit === "string" ? query.edit : undefined;
   const retryHref = `/b/${branchCode}/p/${slug}`;
   const menuHref = `/b/${branchCode}/menu`;
   if (!result.ok) {
@@ -48,5 +55,5 @@ export default async function ProductPage({ params }: { params: Promise<{ branch
       </main>
     );
   }
-  return <ProductDetailView product={loaded.product} menuHref={menuHref} />;
+  return <ProductDetailView product={loaded.product} branch={branch} menuHref={menuHref} editRef={editRef} />;
 }

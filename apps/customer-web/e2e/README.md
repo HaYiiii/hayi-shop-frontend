@@ -22,3 +22,14 @@ pnpm --filter @hayi/customer-web exec playwright install chromium   # once
 ```
 
 Set `E2E_SCREENSHOTS=<dir>` to keep one screenshot per screen. Not in CI yet: CI has no backend to run against.
+
+## Guest cart (FE #82): mocked public API, no backend
+
+`guest-cart.spec.ts` starts its own mock of the public API on `:8090`. The Next.js server must call it, so run
+it alone with that origin (stop any dev server on :3000 first, it would be reused with the wrong origin):
+
+```bash
+HAYI_API_ORIGIN=http://localhost:8090 pnpm --filter @hayi/customer-web e2e guest-cart
+```
+
+Without that origin the spec is skipped.

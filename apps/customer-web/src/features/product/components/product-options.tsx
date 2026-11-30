@@ -2,30 +2,32 @@
 
 import { formatVnd } from "@hayi/domain-utils";
 import { Chip, cn } from "@hayi/ui";
-import { useId, useState } from "react";
+import { useId } from "react";
 import {
   type DetailOptionGroup,
   type ProductDetail,
   type Selection,
   canPick,
   chooseVariant,
-  initialSelection,
   missing,
   ruleText,
   toggleItem,
   unavailableText,
 } from "../option-selection";
 
-/**
- * D3a screen 3: size and options within each group's min/max. Prices are the server's, per choice; there is
- * no total until "Thêm vào giỏ" prices the choice with the server (S4, agreed 2026-11-19).
- */
-/**
- * `locked`: the product cannot be ordered now (outside its selling hours, D3a screen 3b): every choice is shown,
- * none can be picked, and nothing is reported missing.
- */
-export function ProductOptions({ product, locked = false }: { product: ProductDetail; locked?: boolean }) {
-  const [selection, setSelection] = useState<Selection>(() => (locked ? { variantId: null, items: {} } : initialSelection(product)));
+interface ProductOptionsProps {
+  product: ProductDetail;
+  selection: Selection;
+  onChange: (change: (selection: Selection) => Selection) => void;
+  /**
+   * The product cannot be ordered now (outside its selling hours, D3a screen 3b): every choice is shown, none can
+   * be picked, and nothing is reported missing.
+   */
+  locked?: boolean;
+}
+
+/** D3a screen 3: size and options within each group's min/max, with the server's price per choice. */
+export function ProductOptions({ product, selection, onChange: setSelection, locked = false }: ProductOptionsProps) {
   const stillMissing = locked ? [] : missing(product, selection);
   const missingGroups = new Set(stillMissing.flatMap((m) => (m.kind === "group" ? [m.optionGroupId] : [])));
 

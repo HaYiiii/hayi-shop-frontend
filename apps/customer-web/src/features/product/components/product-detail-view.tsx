@@ -2,7 +2,7 @@ import { formatBranchTime } from "@hayi/domain-utils";
 import { StatusBadge, cn, focusRing } from "@hayi/ui";
 import Link from "next/link";
 import type { ProductDetail } from "../option-selection";
-import { ProductOptions } from "./product-options";
+import { ProductOrder } from "./product-order";
 
 const blockedText = {
   SOLD_OUT: "Món này đang tạm hết ở chi nhánh. Bạn chọn món khác nhé.",
@@ -11,19 +11,23 @@ const blockedText = {
 
 interface ProductDetailViewProps {
   product: ProductDetail;
+  branch: { branchId: string; branchCode: string };
   menuHref: string;
+  /** "Sửa món" from the cart: the line to change (`?edit=`). */
+  editRef?: string | undefined;
   /** When the product was evaluated (now): named in the "outside selling hours" banner, in Branch time. */
   now?: Date;
 }
 
-/** D3a screens 3 and 3b: image, name, description, then the choices (server prices per choice). */
-export function ProductDetailView({ product, menuHref, now = new Date() }: ProductDetailViewProps) {
+/** D3a screens 3 and 3b: image, name, description, the choices (server prices per choice), quantity and "Thêm vào giỏ". */
+export function ProductDetailView({ product, branch, menuHref, editRef, now = new Date() }: ProductDetailViewProps) {
   const image = product.images.find((i) => i.isPrimary && i.url) ?? product.images.find((i) => i.url);
   const outside = product.availability === "OUTSIDE_SELLING_HOURS";
   const blocked = product.availability === "SOLD_OUT" || product.availability === "PAUSED" ? blockedText[product.availability] : null;
 
   return (
-    <main className="mx-auto grid w-full max-w-content content-start bg-paper">
+    // One column that may shrink: the image's width attribute (640) must not widen the page on a phone.
+    <main className="mx-auto grid w-full max-w-content grid-cols-[minmax(0,1fr)] content-start bg-paper">
       <div className="relative h-49 bg-sunken">
         {image?.url ? (
           // Image hosts differ per environment (storage `publicUrl`); see branch-menu.tsx.
@@ -65,7 +69,7 @@ export function ProductDetailView({ product, menuHref, now = new Date() }: Produ
         ) : (
           <>
             {outside ? <OutsideHours summary={product.sellingSchedule?.summary ?? null} now={now} /> : null}
-            <ProductOptions product={product} locked={outside} />
+            <ProductOrder product={product} branchId={branch.branchId} branchCode={branch.branchCode} locked={outside} editRef={editRef} />
           </>
         )}
       </div>

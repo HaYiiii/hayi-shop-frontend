@@ -28,6 +28,27 @@ export function initialSelection(product: ProductDetail): Selection {
   return { variantId: size?.variantId ?? null, items };
 }
 
+/**
+ * "Sửa món" from the cart: the saved choice, keeping only what can still be ordered (and fits each group's max).
+ * Anything sold out or gone is left unpicked for the customer to choose again (Decision F).
+ */
+export function selectionFrom(product: ProductDetail, saved: { variantId: string; optionItemIds: string[] }): Selection {
+  const size = product.variants.find((v) => v.variantId === saved.variantId && orderable(v.availability));
+  const items: Record<string, string[]> = {};
+  for (const group of product.optionGroups) {
+    const picked = group.items.filter((i) => saved.optionItemIds.includes(i.optionItemId) && orderable(i.availability)).map((i) => i.optionItemId);
+    items[group.optionGroupId] = picked.slice(0, group.maxSelect);
+  }
+  return { variantId: size?.variantId ?? null, items };
+}
+
+/** The picked items in menu order (group, then item), with their names — what the cart sends and shows. */
+export function pickedItems(product: ProductDetail, selection: Selection): { optionItemId: string; name: string }[] {
+  return product.optionGroups.flatMap((group) =>
+    group.items.filter((i) => pickedIn(selection, group).includes(i.optionItemId)).map((i) => ({ optionItemId: i.optionItemId, name: i.name })),
+  );
+}
+
 export function chooseVariant(selection: Selection, variant: DetailVariant): Selection {
   if (!orderable(variant.availability)) return selection;
   return { ...selection, variantId: variant.variantId };
