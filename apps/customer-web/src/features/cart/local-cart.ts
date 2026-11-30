@@ -73,6 +73,22 @@ export function addLine(lines: CartLine[], intent: CartIntent, makeRef: () => st
   return [...lines, line];
 }
 
+/**
+ * "Sửa món": the line takes the new choice in place. When it now equals another line, the two merge into that one
+ * (Cart §6.3, edit collision). An unknown ref adds the item instead.
+ */
+export function replaceLine(lines: CartLine[], ref: string, intent: CartIntent, makeRef: () => string = newRef): CartLine[] {
+  if (!lines.some((l) => l.ref === ref)) return addLine(lines, intent, makeRef);
+  const key = identity(intent);
+  const other = lines.find((l) => l.ref !== ref && identity(l) === key);
+  if (other) return addLine(removeLine(lines, ref), intent, makeRef);
+  return lines.map((l) =>
+    l.ref === ref
+      ? { ...intent, ref, optionItemIds: [...new Set(intent.optionItemIds)], note: normalizeNote(intent.note), quantity: clampQuantity(intent.quantity) }
+      : l,
+  );
+}
+
 export function setQuantity(lines: CartLine[], ref: string, quantity: number): CartLine[] {
   return lines.map((l) => (l.ref === ref ? { ...l, quantity: clampQuantity(quantity) } : l));
 }

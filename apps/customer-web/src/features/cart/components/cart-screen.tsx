@@ -203,9 +203,10 @@ function QuantityStepper({ name, quantity, onChange }: { name: string; quantity:
       <button type="button" className={step} aria-label={`Bớt 1 ${name}`} disabled={quantity <= 1} onClick={() => onChange(quantity - 1)}>
         −
       </button>
-      <output aria-live="polite" aria-label={`Số lượng ${name}`} className="min-w-6 text-center tabular-nums">
+      <span aria-live="polite" className="min-w-6 text-center tabular-nums">
+        <span className="sr-only">Số lượng </span>
         {quantity}
-      </output>
+      </span>
       <button type="button" className={step} aria-label={`Thêm 1 ${name}`} disabled={quantity >= MAX_QUANTITY} onClick={() => onChange(quantity + 1)}>
         +
       </button>

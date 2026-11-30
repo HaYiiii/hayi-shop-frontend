@@ -7,6 +7,7 @@ import {
   cartKey,
   readCart,
   removeLine,
+  replaceLine,
   setQuantity,
   writeCart,
 } from "./local-cart";
@@ -66,6 +67,26 @@ describe("local guest cart (Cart §6.2, §6.3)", () => {
     expect(addLine(lines, intent({ variantId: "v-extra" }), nextRef)).toBe(lines);
     // An equivalent item still adds its quantity.
     expect(addLine(lines, intent({ variantId: "v-0" }), nextRef)[0]?.quantity).toBe(2);
+  });
+
+  it("edits a line in place, or merges it into an equal line (edit collision, Cart §6.3)", () => {
+    let lines = addLine(addLine([], intent(), nextRef), intent({ variantId: "v-l", quantity: 2 }), nextRef);
+    lines = addLine(lines, intent({ optionItemIds: [] }), nextRef);
+
+    const edited = replaceLine(lines, "l-1", intent({ optionItemIds: ["i-oat"], quantity: 3 }), nextRef);
+    expect(edited.map((l) => [l.ref, l.optionItemIds, l.quantity])).toEqual([
+      ["l-1", ["i-oat"], 3],
+      ["l-2", ["i-fresh"], 2],
+      ["l-3", [], 1],
+    ]);
+
+    const merged = replaceLine(lines, "l-1", intent({ variantId: "v-l", quantity: 1 }), nextRef);
+    expect(merged.map((l) => [l.ref, l.quantity])).toEqual([
+      ["l-2", 3],
+      ["l-3", 1],
+    ]);
+
+    expect(replaceLine(lines, "l-gone", intent({ variantId: "v-xl" }), nextRef).map((l) => l.ref)).toEqual(["l-1", "l-2", "l-3", "l-4"]);
   });
 
   it("removes a line", () => {

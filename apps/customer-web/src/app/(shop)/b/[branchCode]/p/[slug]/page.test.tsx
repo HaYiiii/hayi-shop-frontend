@@ -1,15 +1,33 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cartKey } from "../../../../../../features/cart/local-cart";
 import { aProductDetail } from "../../../../../../features/product/test/product";
+import { PublicProviders } from "../../../../../../lib/public-query";
 import ProductPage from "./page";
 
+const push = vi.fn();
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
+  useRouter: () => ({ push }),
 }));
+
+/** The page inside the Branch layout's providers (the add-to-cart island prices from the browser). */
+const renderPage = (page: React.ReactNode) => render(<PublicProviders>{page}</PublicProviders>);
+
+type ResolveBody = { lines: { ref: string; variantId: string; optionItemIds: string[]; quantity: number }[] };
+
+/** What the server would price for the fixture: size price + extras, × quantity. */
+function priceOf(line: ResolveBody["lines"][number]) {
+  const product = aProductDetail();
+  const size = product.variants.find((v) => v.variantId === line.variantId)?.price ?? 0;
+  const extras = product.optionGroups.flatMap((g) => g.items).filter((i) => line.optionItemIds.includes(i.optionItemId));
+  const unit = size + extras.reduce((sum, i) => sum + i.extraPrice, 0);
+  return { ref: line.ref, valid: true, normalizedOptionItemIds: line.optionItemIds, unitPrice: unit, lineTotal: unit * line.quantity, issues: [] };
+}
 
 const branch = {
   branchId: "b-q1",
@@ -20,18 +38,24 @@ const branch = {
   earliestPickupAt: null,
 };
 
-/** Answers by path: the Branch list, then the product. */
+/** Answers by path: the Branch list, the product, and resolve (priced like the server). */
 function serve(product: () => Response) {
   const calls: string[] = [];
+  const resolved: ResolveBody[] = [];
   vi.stubGlobal(
     "fetch",
-    vi.fn((input: Request | string) => {
+    vi.fn(async (input: Request | string) => {
       const url = new URL(typeof input === "string" ? input : input.url);
       calls.push(url.pathname);
-      return Promise.resolve(url.pathname.includes("/products/") ? product() : Response.json({ items: [branch] }));
+      if (url.pathname.endsWith("/catalog/resolve") && typeof input !== "string") {
+        const body = (await input.json()) as ResolveBody;
+        resolved.push(body);
+        return Response.json({ fingerprint: "f", lines: body.lines.map(priceOf) });
+      }
+      return url.pathname.includes("/products/") ? product() : Response.json({ items: [branch] });
     }),
   );
-  return calls;
+  return Object.assign(calls, { resolved });
 }
 
 const params = (slug = "matcha-latte-nong") => ({ params: Promise.resolve({ branchCode: "Q1-LELOI", slug }) });
@@ -39,13 +63,15 @@ const clean = (text: string | null) => text?.replace(/\s+/g, " ");
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  push.mockReset();
+  localStorage.clear();
 });
 
 describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
   it("shows the product with server prices per choice and the defaults that can be ordered", async () => {
     const calls = serve(() => Response.json(aProductDetail()));
 
-    render(await ProductPage(params()));
+    renderPage(await ProductPage(params()));
 
     expect(calls).toContain("/api/public/v1/branches/b-q1/products/matcha-latte-nong");
     expect(screen.getByRole("heading", { level: 1, name: "Matcha latte nóng" })).toBeInTheDocument();
@@ -61,14 +87,93 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
     const milk = within(screen.getByRole("group", { name: "Loại sữa" }));
     expect(milk.getByRole("button", { name: "Sữa tươi" })).toHaveAttribute("aria-pressed", "true");
     expect(milk.getByRole("button", { name: /Sữa yến mạch/ })).toHaveAttribute("aria-disabled", "true");
-    // No total: the choice is priced by the server when added to the cart (S4).
-    expect(screen.queryByText(/Thêm vào giỏ/)).not.toBeInTheDocument();
+    // The item's total is the server's lineTotal for this choice (resolve), not worked out on the page.
+    expect(await screen.findByRole("button", { name: /^Thêm vào giỏ 55\.000\s₫$/ })).toBeEnabled();
+  });
+
+  it("prices the quantity on the server and adds the item to this Branch's cart, then opens the cart", async () => {
+    const calls = serve(() => Response.json(aProductDetail()));
+    const user = userEvent.setup();
+    renderPage(await ProductPage(params()));
+
+    await user.click(within(screen.getByRole("group", { name: "Thêm" })).getByRole("checkbox", { name: /Thêm 1 shot matcha/ }));
+    await user.click(screen.getByRole("button", { name: "Tăng số lượng" }));
+    const add = await screen.findByRole("button", { name: /^Thêm vào giỏ 130\.000\s₫$/ });
+    expect(calls.resolved.at(-1)?.lines).toEqual([{ ref: "detail", productId: "p-hot", variantId: "v-m", optionItemIds: ["i-fresh", "i-shot"], quantity: 2 }]);
+
+    await user.click(add);
+    // Twice the same item: one line, quantities added (Cart §6.3).
+    await user.click(add);
+
+    const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null");
+    expect(saved.lines).toEqual([
+      expect.objectContaining({
+        productId: "p-hot",
+        productSlug: "matcha-latte-nong",
+        variantId: "v-m",
+        optionItemIds: ["i-fresh", "i-shot"],
+        quantity: 4,
+        label: {
+          productName: "Matcha latte nóng",
+          variantName: "M",
+          options: [
+            { optionItemId: "i-fresh", name: "Sữa tươi" },
+            { optionItemId: "i-shot", name: "Thêm 1 shot matcha" },
+          ],
+          imageUrl: "https://cdn.hayi.test/p/hot.webp",
+        },
+      }),
+    ]);
+    expect(JSON.stringify(saved)).not.toMatch(/price|total/i);
+    expect(push).toHaveBeenCalledWith("/b/Q1-LELOI/cart");
+  });
+
+  it("cannot add until the choice is complete", async () => {
+    serve(() => Response.json(aProductDetail({ variants: aProductDetail().variants.map((v) => ({ ...v, isDefault: false })) })));
+    renderPage(await ProductPage(params()));
+
+    expect(screen.getByRole("button", { name: "Thêm vào giỏ" })).toBeDisabled();
+  });
+
+  it("changes a cart line in place from Sửa món (?edit=), keeping what can still be ordered", async () => {
+    localStorage.setItem(
+      cartKey("b-q1"),
+      JSON.stringify({
+        v: 1,
+        lines: [
+          {
+            ref: "l-1",
+            productId: "p-hot",
+            productSlug: "matcha-latte-nong",
+            variantId: "v-m",
+            optionItemIds: ["i-oat", "i-70"],
+            note: null,
+            quantity: 3,
+            label: { productName: "Matcha latte nóng", variantName: "M", options: [], imageUrl: null },
+          },
+        ],
+      }),
+    );
+    serve(() => Response.json(aProductDetail()));
+    const user = userEvent.setup();
+    renderPage(await ProductPage({ ...params(), searchParams: Promise.resolve({ edit: "l-1" }) }));
+
+    // Sữa yến mạch is sold out: not picked again; the customer picks another milk.
+    const milk = within(screen.getByRole("group", { name: "Loại sữa" }));
+    expect(milk.getByRole("button", { name: "Sữa tươi" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(screen.getByRole("group", { name: "Độ ngọt" })).getByRole("button", { name: "70%" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^Cập nhật giỏ/ })).toBeDisabled();
+    await user.click(milk.getByRole("button", { name: "Sữa tươi" }));
+    await user.click(await screen.findByRole("button", { name: /^Cập nhật giỏ 165\.000\s₫$/ }));
+
+    const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null");
+    expect(saved.lines).toEqual([expect.objectContaining({ ref: "l-1", optionItemIds: ["i-fresh", "i-70"], quantity: 3 })]);
   });
 
   it("keeps choices within min/max", async () => {
     serve(() => Response.json(aProductDetail()));
     const user = userEvent.setup();
-    render(await ProductPage(params()));
+    renderPage(await ProductPage(params()));
 
     const extra = within(screen.getByRole("group", { name: "Thêm" }));
     await user.click(extra.getByRole("checkbox", { name: /Thêm 1 shot matcha/ }));
@@ -95,7 +200,7 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
       }),
     );
     const user = userEvent.setup();
-    render(await ProductPage(params()));
+    renderPage(await ProductPage(params()));
 
     const sizes = screen.getByRole("group", { name: "Size" });
     expect(within(sizes).getAllByRole("button").map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "false"]);
@@ -107,7 +212,7 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
   it("says when the product is sold out and offers no choices", async () => {
     serve(() => Response.json(aProductDetail({ availability: "SOLD_OUT" })));
 
-    render(await ProductPage(params()));
+    renderPage(await ProductPage(params()));
 
     expect(screen.getByRole("status")).toHaveTextContent("Món này đang tạm hết ở chi nhánh.");
     expect(screen.queryByRole("group", { name: "Size" })).not.toBeInTheDocument();
@@ -122,7 +227,7 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
   it("offers a retry when the product cannot be loaded", async () => {
     serve(() => Response.json({ status: 503, code: "SERVICE_UNAVAILABLE" }, { status: 503 }));
 
-    render(await ProductPage(params()));
+    renderPage(await ProductPage(params()));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Chưa tải được món.");
     expect(screen.getByRole("link", { name: "Thử lại" })).toHaveAttribute("href", "/b/Q1-LELOI/p/matcha-latte-nong");
@@ -142,7 +247,7 @@ describe("Product page — outside selling hours (D3a screen 3b, FE #54)", () =>
       Response.json({ ...product, variants: product.variants.map((v) => ({ ...v, availability: "OUTSIDE_SELLING_HOURS" })) }),
     );
 
-    render(await ProductPage(params()));
+    renderPage(await ProductPage(params()));
 
     const banner = screen.getByRole("status");
     expect(banner).toHaveTextContent("Không bán lúc 15:00 hôm nay");

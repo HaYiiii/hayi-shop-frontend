@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canPick, chooseVariant, initialSelection, missing, ruleText, toggleItem } from "./option-selection";
+import { canPick, chooseVariant, initialSelection, missing, pickedItems, ruleText, selectionFrom, toggleItem } from "./option-selection";
 import { aProductDetail, group, item } from "./test/product";
 
 const product = aProductDetail();
@@ -60,5 +60,26 @@ describe("ruleText", () => {
     expect(ruleText(sweet)).toBe("Tuỳ chọn");
     expect(ruleText(extra)).toBe("Tuỳ chọn · tối đa 2");
     expect(ruleText(group("g", "x", { selectionType: "MULTIPLE", minSelect: 1, maxSelect: 3 }))).toBe("Bắt buộc · chọn 1–3");
+  });
+});
+
+describe("selectionFrom (Sửa món from the cart)", () => {
+  it("restores the saved choice, leaving sold-out or unknown picks for the customer (Decision F)", () => {
+    expect(selectionFrom(product, { variantId: "v-m", optionItemIds: ["i-oat", "i-70", "i-shot", "i-gone"] })).toEqual({
+      variantId: "v-m",
+      items: { "g-milk": [], "g-sweet": ["i-70"], "g-extra": ["i-shot"] },
+    });
+    expect(selectionFrom(product, { variantId: "v-l", optionItemIds: [] }).variantId).toBeNull();
+  });
+});
+
+describe("pickedItems", () => {
+  it("lists the picked items with names in menu order", () => {
+    const selection = { variantId: "v-m", items: { "g-extra": ["i-cream", "i-shot"], "g-milk": ["i-fresh"] } };
+    expect(pickedItems(product, selection)).toEqual([
+      { optionItemId: "i-fresh", name: "Sữa tươi" },
+      { optionItemId: "i-shot", name: "Thêm 1 shot matcha" },
+      { optionItemId: "i-cream", name: "Kem muối" },
+    ]);
   });
 });
