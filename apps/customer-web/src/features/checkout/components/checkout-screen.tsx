@@ -302,7 +302,7 @@ function RecipientCard({ current, onChange }: { current: CheckoutPreview["recipi
           </div>
         </form>
       ) : (
-        <p className="flex flex-wrap items-center gap-x-1.5 text-body">
+        <div className="flex flex-wrap items-center gap-x-1.5 text-body">
           {current ? (
             <span className="break-words">
               {[current.name, current.phone].filter(Boolean).join(" · ") || "Chưa có tên và số điện thoại"}
@@ -313,7 +313,7 @@ function RecipientCard({ current, onChange }: { current: CheckoutPreview["recipi
           <Button variant="link" onClick={() => setEditing(true)}>
             Đổi
           </Button>
-        </p>
+        </div>
       )}
     </Card>
   );
