@@ -48,6 +48,11 @@ describe("issue text on the cart (D3a screen 4, Catalog §5.8)", () => {
     expect(text).toBe("Món này không bán vào giờ này. Lựa chọn của món đã thay đổi. Bạn sửa món hoặc xoá món này.");
   });
 
+  it("still says something useful for an issue code added to the API later", () => {
+    const later = { code: "SOMETHING_NEW" } as unknown as ResolveLine["issues"][number];
+    expect(issueText(line("a"), resolved("a", { valid: false, issues: [later] }))).toBe("Món này hiện chưa đặt được. Bạn sửa món hoặc xoá món này.");
+  });
+
   it("has nothing to say about a valid line", () => {
     expect(issueText(line("a"), resolved("a"))).toBeNull();
   });

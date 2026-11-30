@@ -163,6 +163,6 @@ export function writeCart(storage: CartStorage, branchId: string, lines: CartLin
     if (lines.length === 0) storage.removeItem(cartKey(branchId));
     else storage.setItem(cartKey(branchId), JSON.stringify({ v: VERSION, lines }));
   } catch {
-    // The cart then lives only as long as the page.
+    // Storage refused (private mode, full): the change is lost and the cart stays as it was stored.
   }
 }

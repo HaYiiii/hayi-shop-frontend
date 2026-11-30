@@ -137,6 +137,7 @@ describe("Cart screen for a guest (D3a screen 4)", () => {
     renderCart();
 
     expect(await screen.findByText("Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tiếp tục đặt đơn" })).toHaveAccessibleDescription("Chưa lấy được giá.");
     expect(screen.getByRole("button", { name: "Tiếp tục đặt đơn" })).toBeDisabled();
     fail = false;
     await userEvent.click(screen.getByRole("button", { name: "Thử lại" }));

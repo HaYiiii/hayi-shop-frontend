@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { errorCode } from "../../../lib/customer-api";
 import { type ResolveLine, useResolve } from "../api/resolve";
-import { canEdit, cartSummary, issueText } from "../cart-view";
+import { canEdit, cartSummary, issueText, priceErrorText } from "../cart-view";
 import { type CartLine, MAX_QUANTITY, removeLine, setQuantity } from "../local-cart";
 import { useHydrated, useLocalCart } from "../use-local-cart";
 
@@ -111,7 +111,11 @@ export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps
                 Tiếp tục đặt đơn
               </Button>
               <span id="cart-blocked" className="text-center text-caption text-ink-muted">
-                {summary.blocked > 0 ? `Sửa hoặc xoá ${summary.blocked} món chưa đặt được để tiếp tục.` : "Đang kiểm tra giá…"}
+                {summary.blocked > 0
+                  ? `Sửa hoặc xoá ${summary.blocked} món chưa đặt được để tiếp tục.`
+                  : resolve.isError
+                    ? "Chưa lấy được giá."
+                    : "Đang kiểm tra giá…"}
               </span>
             </>
           ) : (
@@ -124,17 +128,6 @@ export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps
       ) : null}
     </div>
   );
-}
-
-function priceErrorText(code: string | undefined): string {
-  switch (code) {
-    case "RATE_LIMITED":
-      return "Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé.";
-    case "BRANCH_NOT_FOUND":
-      return "Chi nhánh này hiện không nhận đơn.";
-    default:
-      return "Chưa lấy được giá. Kiểm tra kết nối rồi thử lại.";
-  }
 }
 
 interface CartItemProps {

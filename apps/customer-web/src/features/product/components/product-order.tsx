@@ -4,7 +4,9 @@ import { formatVnd } from "@hayi/domain-utils";
 import { Button, cn, focusRing } from "@hayi/ui";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
+import { errorCode } from "../../../lib/customer-api";
 import { useResolve } from "../../cart/api/resolve";
+import { priceErrorText } from "../../cart/cart-view";
 import { type CartIntent, MAX_QUANTITY, addLine, replaceLine } from "../../cart/local-cart";
 import { useLocalCart } from "../../cart/use-local-cart";
 import { type ProductDetail, type Selection, initialSelection, missing, pickedItems, selectionFrom } from "../option-selection";
@@ -61,7 +63,10 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
   );
   const settled = useSettled(request);
   const priced = useResolve(branchId, settled);
-  const lineTotal = complete ? priced.data?.get("detail")?.lineTotal : undefined;
+  // A total for an older choice (still settling, or the previous answer kept while re-pricing) is never shown.
+  const current = settled === request && !priced.isPlaceholderData && !priced.isError;
+  const lineTotal = complete && current ? priced.data?.get("detail")?.lineTotal : undefined;
+  const priceError = complete && priced.isError ? priceErrorText(errorCode(priced.error)) : null;
 
   function add() {
     const variant = product.variants.find((v) => v.variantId === selection.variantId);
@@ -77,7 +82,10 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
       label: { productName: product.name, variantName: variant.name, options: picked, imageUrl: image?.url ?? null },
     };
     update((all) => (editing ? replaceLine(all, editing.ref, intent) : addLine(all, intent)));
-    router.push(`/b/${encodeURIComponent(branchCode)}/cart`);
+    // After "Sửa món" the edit page is not kept in history (Back from the cart goes where the customer came from).
+    const cartHref = `/b/${encodeURIComponent(branchCode)}/cart`;
+    if (editing) router.replace(cartHref);
+    else router.push(cartHref);
   }
 
   const action = editing ? "Cập nhật giỏ" : "Thêm vào giỏ";
@@ -90,33 +98,44 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
   return (
     <>
       <ProductOptions product={product} selection={selection} onChange={setSelection} locked={locked} />
-      <div className="sticky bottom-0 -mx-4 mt-2 flex items-center gap-3 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <div className="flex items-center gap-1 rounded-full border border-line-strong p-0.5">
-          <button type="button" className={step} aria-label="Giảm số lượng" disabled={locked || quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
-            −
-          </button>
-          <span aria-live="polite" className="min-w-5 text-center text-body-lg font-semibold tabular-nums">
-            <span className="sr-only">Số lượng </span>
-            {quantity}
-          </span>
-          <button
-            type="button"
-            className={step}
-            aria-label="Tăng số lượng"
-            disabled={locked || quantity >= MAX_QUANTITY}
-            onClick={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
-          >
-            +
-          </button>
-        </div>
-        <Button density="touch" className="min-w-0 flex-1 justify-between" onClick={add} disabled={!complete}>
-          <span>{action}</span>{" "}
-          {complete ? (
-            <span className="tabular-nums" aria-busy={priced.isFetching || undefined}>
-              {lineTotal != null ? formatVnd(lineTotal) : "…"}
+      <div className="sticky bottom-0 -mx-4 mt-2 grid gap-2 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        {priceError ? (
+          // The item can still be added; the cart prices it again.
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+            <p className="min-w-0 text-caption text-ink-muted">{priceError}</p>
+            <Button variant="link" onClick={() => void priced.refetch()}>
+              Thử lại
+            </Button>
+          </div>
+        ) : null}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 rounded-full border border-line-strong p-0.5">
+            <button type="button" className={step} aria-label="Giảm số lượng" disabled={locked || quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
+              −
+            </button>
+            <span aria-live="polite" className="min-w-5 text-center text-body-lg font-semibold tabular-nums">
+              <span className="sr-only">Số lượng </span>
+              {quantity}
             </span>
-          ) : null}
-        </Button>
+            <button
+              type="button"
+              className={step}
+              aria-label="Tăng số lượng"
+              disabled={locked || quantity >= MAX_QUANTITY}
+              onClick={() => setQuantity((q) => Math.min(MAX_QUANTITY, q + 1))}
+            >
+              +
+            </button>
+          </div>
+          <Button density="touch" className="min-w-0 flex-1 justify-between" onClick={add} disabled={!complete}>
+            <span>{action}</span>{" "}
+            {complete && !priceError ? (
+              <span className="tabular-nums" aria-busy={priced.isFetching || undefined}>
+                {lineTotal != null ? formatVnd(lineTotal) : "…"}
+              </span>
+            ) : null}
+          </Button>
+        </div>
       </div>
     </>
   );

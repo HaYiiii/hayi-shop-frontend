@@ -23,6 +23,21 @@ function sentence(line: CartLine, issue: ResolveIssue): string {
     }
     case "OPTION_SELECTION_INVALID":
       return "Lựa chọn của món đã thay đổi.";
+    default:
+      // A code added to the API later.
+      return "Món này hiện chưa đặt được.";
+  }
+}
+
+/** Why the server could not price the cart (Problem `code`), and what to do. */
+export function priceErrorText(code: string | undefined): string {
+  switch (code) {
+    case "RATE_LIMITED":
+      return "Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé.";
+    case "BRANCH_NOT_FOUND":
+      return "Chi nhánh này hiện không nhận đơn.";
+    default:
+      return "Chưa lấy được giá. Kiểm tra kết nối rồi thử lại.";
   }
 }
 

@@ -7,12 +7,13 @@ import { PublicProviders } from "../../../../../../lib/public-query";
 import ProductPage from "./page";
 
 const push = vi.fn();
+const replace = vi.fn();
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
 }));
 
 /** The page inside the Branch layout's providers (the add-to-cart island prices from the browser). */
@@ -38,8 +39,8 @@ const branch = {
   earliestPickupAt: null,
 };
 
-/** Answers by path: the Branch list, the product, and resolve (priced like the server). */
-function serve(product: () => Response) {
+/** Answers by path: the Branch list, the product, and resolve (priced like the server, unless `failResolve` answers). */
+function serve(product: () => Response, failResolve?: () => Response | null) {
   const calls: string[] = [];
   const resolved: ResolveBody[] = [];
   vi.stubGlobal(
@@ -50,6 +51,8 @@ function serve(product: () => Response) {
       if (url.pathname.endsWith("/catalog/resolve") && typeof input !== "string") {
         const body = (await input.json()) as ResolveBody;
         resolved.push(body);
+        const failure = failResolve?.();
+        if (failure) return failure;
         return Response.json({ fingerprint: "f", lines: body.lines.map(priceOf) });
       }
       return url.pathname.includes("/products/") ? product() : Response.json({ items: [branch] });
@@ -64,6 +67,7 @@ const clean = (text: string | null) => text?.replace(/\s+/g, " ");
 afterEach(() => {
   vi.unstubAllGlobals();
   push.mockReset();
+  replace.mockReset();
   localStorage.clear();
 });
 
@@ -128,6 +132,24 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
     expect(push).toHaveBeenCalledWith("/b/Q1-LELOI/cart");
   });
 
+  it("says why the item has no price when pricing fails, offers a retry, and still lets it be added", async () => {
+    let fail = true;
+    serve(
+      () => Response.json(aProductDetail()),
+      () => (fail ? Response.json({ status: 429, code: "RATE_LIMITED" }, { status: 429 }) : null),
+    );
+    const user = userEvent.setup();
+    renderPage(await ProductPage(params()));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé.");
+    expect(screen.getByRole("button", { name: "Thêm vào giỏ" })).toBeEnabled();
+
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByRole("button", { name: /^Thêm vào giỏ 55\.000\s₫$/ })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("cannot add until the choice is complete", async () => {
     serve(() => Response.json(aProductDetail({ variants: aProductDetail().variants.map((v) => ({ ...v, isDefault: false })) })));
     renderPage(await ProductPage(params()));
@@ -168,6 +190,9 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
 
     const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null") as { lines: unknown[] };
     expect(saved.lines).toEqual([expect.objectContaining({ ref: "l-1", optionItemIds: ["i-fresh", "i-70"], quantity: 3 })]);
+    // The edit page is not kept in history.
+    expect(replace).toHaveBeenCalledWith("/b/Q1-LELOI/cart");
+    expect(push).not.toHaveBeenCalled();
   });
 
   it("keeps choices within min/max", async () => {
