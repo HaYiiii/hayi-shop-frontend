@@ -108,3 +108,75 @@ test("Guest: adds a product to the cart and sees it priced by the server", async
   await expect(page.getByRole("link", { name: /^Giỏ hàng · 3 món 195\.000\s₫$/ })).toBeVisible();
   await snap(page, "2-menu-cart-button");
 });
+
+test("Guest: adds a product, signs in, and the cart joins the account's cart (FE #83)", async ({ page }) => {
+  await page.route("https://cdn.hayi.test/**", (route) => route.fulfill({ status: 204 }));
+  let signedIn = false;
+  let merged: unknown = null;
+  const serverItem = {
+    cartItemId: "ci-1",
+    productId: "p-hot",
+    productName: "Matcha latte nóng",
+    variantId: "v-m",
+    variantName: "M",
+    options: [{ optionItemId: "i-fresh", optionGroupName: "Loại sữa", optionItemName: "Sữa tươi", extraPrice: 0 }],
+    note: null,
+    quantity: 1,
+    unitPrice: 55000,
+    lineTotal: 55000,
+    issues: [],
+  };
+  const cart = () => ({
+    cartId: merged ? "cart-1" : null,
+    branchId: "b-q1",
+    version: merged ? 1 : 0,
+    items: merged ? [serverItem] : [],
+    couponCode: null,
+    provisionalSubtotal: merged ? 55000 : 0,
+    hasBlockingIssues: false,
+    updatedAt: merged ? "2026-12-01T02:00:00Z" : null,
+  });
+  await page.route("**/api/customer/v1/**", async (route) => {
+    const request = route.request();
+    const key = `${request.method()} ${new URL(request.url()).pathname.replace("/api/customer/v1", "")}`;
+    const problem = (status: number, code: string) =>
+      route.fulfill({ status, contentType: "application/problem+json", body: JSON.stringify({ status, code }) });
+    if (key === "GET /auth/me") {
+      return signedIn ? route.fulfill({ json: { userId: "u", customerId: "c", displayName: "Lan", phoneMasked: "+8490*****567" } }) : problem(401, "AUTH_REQUIRED");
+    }
+    if (key === "POST /auth/refresh") return problem(401, "AUTH_REQUIRED");
+    if (key === "POST /auth/login") {
+      signedIn = true;
+      return route.fulfill({ json: { verificationRequired: false, challengeId: null }, headers: { "Set-Cookie": "hy_c_csrf=e2e-token; Path=/; SameSite=Lax" } });
+    }
+    if (key === "POST /branches/b-q1/cart/merge") {
+      merged = request.postDataJSON();
+      const ref = (merged as { lines: { ref: string }[] }).lines[0]?.ref ?? "";
+      return route.fulfill({ json: { cart: cart(), mergeResults: [{ ref, result: "ADDED", cartItemId: "ci-1" }] } });
+    }
+    if (key === "GET /branches/b-q1/cart") return route.fulfill({ json: cart() });
+    if (key === "GET /carts") return route.fulfill({ json: { items: merged ? [{ cartId: "cart-1", branchId: "b-q1", itemCount: 1, updatedAt: "2026-12-01T02:00:00Z" }] : [] } });
+    return problem(404, "NOT_FOUND");
+  });
+
+  await page.goto("/b/Q1-LELOI/p/matcha-latte-nong");
+  await page.getByRole("button", { name: /^Thêm vào giỏ 55\.000\s₫$/ }).click();
+  await expect(page).toHaveURL(/\/b\/Q1-LELOI\/cart$/);
+  await expect(page.getByRole("article", { name: "Matcha latte nóng" })).toBeVisible();
+
+  await page.getByRole("link", { name: "Tiếp tục đặt đơn" }).click();
+  await expect(page).toHaveURL(/\/login\?next=/);
+  await page.getByLabel("Số điện thoại").fill("0901 234 567");
+  await page.getByLabel("Mật khẩu").fill("mat khau dung");
+  await page.getByRole("button", { name: "Đăng nhập" }).click();
+
+  // Back on the cart, now the account's: this device's cart was merged once and cleared.
+  await expect(page).toHaveURL(/\/b\/Q1-LELOI\/cart$/);
+  const item = page.getByRole("article", { name: "Matcha latte nóng" });
+  await expect(item.getByText(/^55\.000\s₫$/)).toBeVisible();
+  await snap(page, "4-cart-signed-in");
+  expect(merged).toEqual({
+    lines: [{ ref: expect.stringMatching(/^l-/), productId: "p-hot", variantId: "v-m", optionItemIds: ["i-fresh"], quantity: 1, note: null }],
+  });
+  expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("hayi.cart.")))).toEqual([]);
+});
