@@ -316,6 +316,10 @@ describe("Product page — signed in: the account's cart (FE #83, API 03 §1)", 
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Sữa tươi đang tạm hết.");
     expect(push).not.toHaveBeenCalled();
+
+    // The refusal was about the choice that was sent: changing it clears the message.
+    await user.click(screen.getByRole("button", { name: "Tăng số lượng" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 

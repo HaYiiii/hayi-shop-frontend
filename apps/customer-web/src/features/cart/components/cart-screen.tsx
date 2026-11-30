@@ -54,6 +54,14 @@ export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps
       </header>
 
       <main className="grid content-start gap-3 px-4 py-3">
+        {cart.mergeFailed ? (
+          <div role="alert" className="grid justify-items-start gap-2 rounded-lg bg-warning-soft p-3">
+            <p className="text-body">Chưa chuyển được giỏ trên máy này vào tài khoản. Các món vẫn được giữ trên máy.</p>
+            <Button variant="outline" density="compact" onClick={cart.retryMerge}>
+              Thử lại
+            </Button>
+          </div>
+        ) : null}
         {cart.mergeNotes.length > 0 ? <MergeNotice cart={cart} /> : null}
         {!cart.ready && !(cart.source === "server" && cart.loadError) ? (
           <SkeletonGroup label="Đang tải giỏ hàng…" className="grid gap-3">

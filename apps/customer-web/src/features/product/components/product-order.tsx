@@ -63,6 +63,7 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
   const router = useRouter();
   const cart = useCart(branchId);
   const addToCart = useAddToCart(branchId);
+  const { reset: resetAdd } = addToCart;
   const editing = editRef ? cart.items.find((i) => i.id === editRef && i.productId === product.productId) : undefined;
 
   const [selection, setSelection] = useState<Selection>(() => (locked ? { variantId: null, items: {} } : initialSelection(product)));
@@ -74,6 +75,9 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
     setSelection(selectionFrom(product, editing));
     setQuantity(editing.quantity);
   }
+
+  // A refusal is about the choice that was sent: it goes once the choice or quantity changes.
+  useEffect(() => resetAdd(), [selection, quantity, resetAdd]);
 
   const complete = !locked && selection.variantId !== null && missing(product, selection).length === 0;
   const picked = useMemo(() => pickedItems(product, selection), [product, selection]);

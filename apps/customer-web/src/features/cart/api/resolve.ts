@@ -29,5 +29,7 @@ export function useResolve(branchId: string, lines: ResolveLineRequest[]) {
     },
     enabled: lines.length > 0,
     placeholderData: keepPreviousData,
+    // Resolve is rate limited per IP (Decision AJ): not again just because the tab got focus.
+    refetchOnWindowFocus: false,
   });
 }

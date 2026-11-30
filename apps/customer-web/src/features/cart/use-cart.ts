@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { useCustomerApi } from "../../lib/customer-api";
 import { meQuery } from "../identity/api/session";
@@ -72,6 +72,9 @@ export interface CartView {
   /** Lines of this device's cart that did not simply join the account's cart. */
   mergeNotes: MergeNote[];
   dismissMergeNotes: () => void;
+  /** Sending this device's cart to the account failed (it is kept on the device). */
+  mergeFailed: boolean;
+  retryMerge: () => void;
 }
 
 const mergeNotesKey = (branchId: string) => ["cart", "merge-notes", branchId] as const;
@@ -147,11 +150,21 @@ export function useCart(branchId: string): CartView {
     [source, local.lines],
   );
   const resolve = useResolve(branchId, request);
-  const server = useQuery({ ...serverCartQuery(api, branchId), enabled: source === "server" });
+
+  // The latest merge of this Branch's device cart, whichever island on the page started it.
+  const mergeKey = ["cart", "merge", branchId] as const;
+  const mergeStatus = useMutationState({ filters: { mutationKey: mergeKey }, select: (m) => m.state.status }).at(-1);
+  const mergeFailed = mergeStatus === "error";
+  // The account's cart is read only once this device's cart has joined it (or the merge failed): a read that started
+  // before the merge could answer after it and show the cart without the merged items.
+  const waitingForMerge = mergeStatus === "pending" || (local.lines.length > 0 && !mergeFailed);
+  const server = useQuery({ ...serverCartQuery(api, branchId), enabled: source === "server" && !waitingForMerge });
 
   const merge = useMutation({
+    mutationKey: mergeKey,
     mutationFn: (lines: CartLine[]) => mergeGuestCart(api, branchId, toMergeLines(lines)),
-    onSuccess: (answer, lines) => {
+    onSuccess: async (answer, lines) => {
+      await queryClient.cancelQueries({ queryKey: serverCartKey(branchId) });
       queryClient.setQueryData(serverCartKey(branchId), answer.cart);
       void queryClient.invalidateQueries({ queryKey: cartsKey });
       const notes = mergeNotes(lines, answer.mergeResults);
@@ -186,6 +199,13 @@ export function useCart(branchId: string): CartView {
   });
 
   const base = {
+    mergeFailed,
+    retryMerge: () => {
+      if (merging.has(branchId) || local.lines.length === 0) return;
+      merge.reset();
+      merging.add(branchId);
+      startMerge(local.lines);
+    },
     mergeNotes: notes.data ?? [],
     dismissMergeNotes: () => queryClient.setQueryData(mergeNotesKey(branchId), []),
     changeError: change.error,
@@ -198,14 +218,14 @@ export function useCart(branchId: string): CartView {
     return {
       ...base,
       source,
-      ready: cart !== undefined && !merge.isPending,
+      ready: cart !== undefined && !waitingForMerge,
       items,
       itemCount: items.reduce((n, i) => n + i.quantity, 0),
       pricedItems: items.filter((i) => i.lineTotal != null).reduce((n, i) => n + i.quantity, 0),
       subtotal: cart?.provisionalSubtotal ?? null,
       blocked: items.filter((i) => i.problem !== null).length,
-      loadError: server.error ?? merge.error,
-      loading: server.isFetching || merge.isPending,
+      loadError: server.error,
+      loading: server.isFetching || mergeStatus === "pending",
       retry: () => void server.refetch(),
       setQuantity: (id, quantity) => change.mutate({ id, quantity }),
       remove: (id) => change.mutate({ id, remove: true }),

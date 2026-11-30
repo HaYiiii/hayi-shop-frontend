@@ -54,7 +54,7 @@ interface Call {
 }
 
 /** A signed-in Customer's API: `/auth/me`, the cart, `/carts`; `answer` handles the rest (merge, changes). */
-function serveSignedIn(cart: () => ServerCart, answer: (call: Call) => Response | null = () => null) {
+function serveSignedIn(cart: () => ServerCart, answer: (call: Call) => Response | null | Promise<Response | null> = () => null) {
   const calls: Call[] = [];
   vi.stubGlobal(
     "fetch",
@@ -64,7 +64,7 @@ function serveSignedIn(cart: () => ServerCart, answer: (call: Call) => Response 
       const text = await input.text();
       const call = { method: input.method, path, body: text ? (JSON.parse(text) as unknown) : null };
       calls.push(call);
-      const special = answer(call);
+      const special = await answer(call);
       if (special) return special;
       if (path === "/auth/me") return Response.json(me);
       if (input.method === "GET" && path === "/branches/b-q1/cart") return Response.json(cart());
@@ -200,5 +200,63 @@ describe("Merging this device's cart after sign-in (Cart §6.8, Decision AX)", (
     renderCart();
     await screen.findByRole("article", { name: "Matcha latte nóng" });
     expect(calls.some((c) => c.path.endsWith("/cart/merge"))).toBe(false);
+  });
+
+  it("never lets a slow read of the cart from before the merge replace the merged cart", async () => {
+    storeGuest("b-q1", guestLine("l-1", "Matcha latte nóng"));
+    let cart = cartOf([]);
+    const calls = serveSignedIn(
+      () => cart,
+      async ({ method, path }) => {
+        if (method === "GET" && path === "/branches/b-q1/cart") {
+          // What the cart was when the read started, answered late.
+          const before = cart;
+          await new Promise((done) => setTimeout(done, 80));
+          return Response.json(before);
+        }
+        if (method === "POST" && path === "/branches/b-q1/cart/merge") {
+          cart = cartOf([item("ci-1", { quantity: 1, lineTotal: 55000 })]);
+          return Response.json({ cart, mergeResults: [{ ref: "l-1", result: "ADDED", cartItemId: "ci-1" }] });
+        }
+        return null;
+      },
+    );
+    renderCart();
+
+    expect(await screen.findByRole("article", { name: "Matcha latte nóng" })).toBeInTheDocument();
+    await new Promise((done) => setTimeout(done, 150));
+    expect(screen.getByRole("article", { name: "Matcha latte nóng" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Giỏ hàng đang trống" })).not.toBeInTheDocument();
+    // The account's cart is read only after the merge.
+    const order = calls.filter((c) => c.path.startsWith("/branches/b-q1/cart")).map((c) => `${c.method} ${c.path}`);
+    expect(order[0]).toBe("POST /branches/b-q1/cart/merge");
+  });
+
+  it("says when the device's cart could not be sent, keeps it, and tries again", async () => {
+    storeGuest("b-q1", guestLine("l-1", "Matcha latte nóng"));
+    let fail = true;
+    let cart = cartOf([]);
+    const calls = serveSignedIn(
+      () => cart,
+      ({ method, path }) => {
+        if (method !== "POST" || path !== "/branches/b-q1/cart/merge") return null;
+        if (fail) return Response.json({ status: 503, code: "SERVICE_UNAVAILABLE" }, { status: 503, headers: { "Content-Type": "application/problem+json" } });
+        cart = cartOf([item("ci-1", { quantity: 1, lineTotal: 55000 })]);
+        return Response.json({ cart, mergeResults: [{ ref: "l-1", result: "ADDED", cartItemId: "ci-1" }] });
+      },
+    );
+    renderCart();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Chưa chuyển được giỏ trên máy này vào tài khoản. Các món vẫn được giữ trên máy.");
+    expect(localStorage.getItem(cartKey("b-q1"))).not.toBeNull();
+
+    fail = false;
+    await userEvent.click(within(alert).getByRole("button", { name: "Thử lại" }));
+
+    expect(await screen.findByRole("article", { name: "Matcha latte nóng" })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem(cartKey("b-q1"))).toBeNull());
+    expect(screen.queryByText(/Chưa chuyển được giỏ/)).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.path.endsWith("/cart/merge"))).toHaveLength(2);
   });
 });
