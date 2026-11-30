@@ -105,7 +105,7 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
     // Twice the same item: one line, quantities added (Cart §6.3).
     await user.click(add);
 
-    const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null");
+    const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null") as { lines: unknown[] };
     expect(saved.lines).toEqual([
       expect.objectContaining({
         productId: "p-hot",
@@ -166,7 +166,7 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
     await user.click(milk.getByRole("button", { name: "Sữa tươi" }));
     await user.click(await screen.findByRole("button", { name: /^Cập nhật giỏ 165\.000\s₫$/ }));
 
-    const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null");
+    const saved = JSON.parse(localStorage.getItem(cartKey("b-q1")) ?? "null") as { lines: unknown[] };
     expect(saved.lines).toEqual([expect.objectContaining({ ref: "l-1", optionItemIds: ["i-fresh", "i-70"], quantity: 3 })]);
   });
 

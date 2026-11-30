@@ -195,7 +195,7 @@ function CartItem({ line, resolved, editHref, onQuantity, onRemove }: CartItemPr
 function QuantityStepper({ name, quantity, onChange }: { name: string; quantity: number; onChange: (q: number) => void }) {
   const step = cn(
     "grid size-9 touch-manipulation place-items-center rounded-full text-body-lg font-semibold text-ink",
-    "cursor-pointer disabled:cursor-not-allowed disabled:text-ink-subtle",
+    "cursor-pointer hover:bg-sunken disabled:cursor-not-allowed disabled:text-ink-subtle disabled:hover:bg-transparent",
     focusRing,
   );
   return (

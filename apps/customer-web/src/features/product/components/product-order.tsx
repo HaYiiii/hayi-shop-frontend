@@ -83,7 +83,7 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
   const action = editing ? "Cập nhật giỏ" : "Thêm vào giỏ";
   const step = cn(
     "grid size-11 touch-manipulation place-items-center rounded-full text-heading-lg leading-none font-semibold text-ink",
-    "cursor-pointer disabled:cursor-not-allowed disabled:text-ink-subtle",
+    "cursor-pointer hover:bg-sunken disabled:cursor-not-allowed disabled:text-ink-subtle disabled:hover:bg-transparent",
     focusRing,
   );
 

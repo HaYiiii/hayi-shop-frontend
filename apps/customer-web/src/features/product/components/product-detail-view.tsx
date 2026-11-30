@@ -26,7 +26,8 @@ export function ProductDetailView({ product, branch, menuHref, editRef, now = ne
   const blocked = product.availability === "SOLD_OUT" || product.availability === "PAUSED" ? blockedText[product.availability] : null;
 
   return (
-    <main className="mx-auto grid w-full max-w-content content-start bg-paper">
+    // One column that may shrink: the image's width attribute (640) must not widen the page on a phone.
+    <main className="mx-auto grid w-full max-w-content grid-cols-[minmax(0,1fr)] content-start bg-paper">
       <div className="relative h-49 bg-sunken">
         {image?.url ? (
           // Image hosts differ per environment (storage `publicUrl`); see branch-menu.tsx.

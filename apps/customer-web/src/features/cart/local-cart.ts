@@ -123,8 +123,8 @@ function parseLine(v: unknown): CartLine | null {
     productId: productId as string,
     productSlug: productSlug as string,
     variantId: variantId as string,
-    optionItemIds: optionItemIds as string[],
-    note: note as string | null,
+    optionItemIds: optionItemIds,
+    note: note,
     quantity,
     label,
   };
