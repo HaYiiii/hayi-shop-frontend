@@ -297,6 +297,179 @@ export interface paths {
         patch: operations["updateMyProfile"];
         trace?: never;
     };
+    "/branches/{branchId}/cart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The caller's Cart at a Branch
+         * @description The caller's `ACTIVE` Cart at the Branch; none yet → an empty Cart (`cartId: null`, `version: 0`,
+         *     `updatedAt: null`) and nothing is created (Decision AV1). Every item is resolved again through the Catalog
+         *     resolver at `at` (the planned pickup time, default now): current `unitPrice` / `lineTotal` (`null` when the
+         *     Product or size is unknown), names from the Catalog (`null` when gone), and each resolver issue as `BLOCKING`.
+         *     An item that went out after it was added stays, flagged (Decision F). Writes nothing. Branch unknown or not
+         *     `ACTIVE` → `404 BRANCH_NOT_FOUND`.
+         */
+        get: operations["getCart"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove every item from the caller's Cart at a Branch
+         * @description Removes every item; the Cart stays `ACTIVE` and keeps its coupon. No Cart yet → the empty Cart, nothing is
+         *     created (Decision AW3). `If-Match: "v{version}"` of the Cart is optional: stale → `412 VERSION_CONFLICT`,
+         *     nothing changes (AW2). Requires `X-CSRF-Token`.
+         */
+        delete: operations["clearCart"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/cart/items/{cartItemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+                cartItemId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove an item from the caller's Cart
+         * @description An item that is not in the caller's Cart → `404 CART_ITEM_NOT_FOUND` (Decision AW3). `If-Match: "v{version}"`
+         *     of the Cart is optional: stale → `412 VERSION_CONFLICT` (AW2). Requires `X-CSRF-Token`.
+         */
+        delete: operations["removeCartItem"];
+        options?: never;
+        head?: never;
+        /**
+         * Change an item of the caller's Cart
+         * @description JSON Merge Patch on `quantity` (1..99), `variantId`, `optionItemIds` (≤ 20, replaced as a whole) and `note`
+         *     (`null` or blank removes it, at most 255 characters once normalized); a missing key keeps the value; `at` is
+         *     the planned pickup time the item is resolved at (default now); any other key → `400`. The item after the edit
+         *     is resolved again: any issue → `422 CART_ITEM_INVALID` with `issues[]` and the item is unchanged. When it
+         *     becomes equivalent to another item, the two merge: the other item gets the quantity (a total above 99 →
+         *     `422 CART_ITEM_QUANTITY_LIMIT`, nothing changes) and the edited one is removed; `cartItemId` names the item
+         *     that remains (Decision AW1). An item that is not in the caller's Cart → `404 CART_ITEM_NOT_FOUND` (AW3).
+         *     `If-Match: "v{version}"` of the Cart is optional: stale → `412 VERSION_CONFLICT` (AW2). Requires
+         *     `X-CSRF-Token`.
+         */
+        patch: operations["updateCartItem"];
+        trace?: never;
+    };
+    "/branches/{branchId}/cart/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add an item to the caller's Cart at a Branch
+         * @description Resolves the item at `at` (default now). Any issue → `422 CART_ITEM_INVALID` with `issues[]`, nothing added.
+         *     Otherwise the `ACTIVE` Cart is created on first use; an equivalent item (same product, size, options and
+         *     normalized note) gets the quantity added, else a new item is added. `note` is stripped with inner whitespace
+         *     collapsed, blank → `null`, at most 255 characters. A total above 99 for one item → `422 CART_ITEM_QUANTITY_LIMIT`;
+         *     a new item when the Cart already holds 50 → `422 CART_ITEM_LIMIT` (Decision AV2). The resolved price is kept as
+         *     the price last seen. Requires `X-CSRF-Token`.
+         */
+        post: operations["addCartItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/cart/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Merge the guest Cart of a Branch into the caller's Cart after sign-in
+         * @description Merges the local guest Cart of this Branch only (Cart & Pricing §6.8, Decision AX). Lines carry no price; each
+         *     is resolved at `at` (default now), in order. A line equivalent to an item of the Cart sets its quantity to the
+         *     larger of the two (`MERGED`), so resending the same lines changes nothing; equivalent lines of one request are
+         *     added together first. A new valid item → `ADDED`; one only sold out or outside the selling hours → added and
+         *     flagged (`ADDED_FLAGGED` + `issueCode`); unknown or tampered ids or a wrong choice → `REJECTED` + `issueCode`;
+         *     above 99 → `REJECTED` `CART_ITEM_QUANTITY_LIMIT`; a new item when the Cart holds 50 → `REJECTED`
+         *     `CART_ITEM_LIMIT`. The Cart is created on first use; its version moves once when anything changed. Requires
+         *     `X-CSRF-Token`.
+         */
+        post: operations["mergeGuestCart"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/carts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The caller's ACTIVE Carts at every Branch
+         * @description For the cart badge: `itemCount` is the sum of quantities; most recently updated first; no prices (Decision AV3).
+         */
+        get: operations["listCarts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/checkout/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Price the caller's Cart for a PICKUP order, without claiming anything
+         * @description Recomputes everything from the Cart (Cart & Pricing §6.4–§6.7, Decision AZ); claims no slot and writes nothing.
+         *     S4 scope: PICKUP `SCHEDULED` only (`ASAP` → `FULFILLMENT_TYPE_NOT_AVAILABLE`); no coupon (`couponCode` set →
+         *     `400`), no promotion; `PAY_AT_STORE` only (`MANUAL_QR_TRANSFER` → `PAYMENT_METHOD_NOT_AVAILABLE`). Items are
+         *     resolved at the start of the chosen slot. `slotStart` that is not the start of a slot that day → `400`. Missing
+         *     `recipient` → the profile name and login phone. `pricingResult` is `BLOCKED` with any `BLOCKING` issue, else
+         *     `REQUIRES_ACKNOWLEDGMENT` with any `ACK_REQUIRED` issue, else `VALID`; `fingerprint` changes whenever the Cart,
+         *     the input or a price changes (AZ5). Branch unknown or not `ACTIVE` → `404`. Requires `X-CSRF-Token`.
+         */
+        post: operations["previewCheckout"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -414,8 +587,314 @@ export interface components {
         DeviceSessionList: {
             items: components["schemas"]["DeviceSession"][];
         };
+        /**
+         * Format: int64
+         * @description Amount in VND (đồng), integer only.
+         */
+        MoneyVnd: number;
+        CheckoutPreviewRequest: {
+            fulfillment: {
+                /** @enum {string} */
+                type: "PICKUP";
+                /** @enum {string} */
+                timing: "SCHEDULED" | "ASAP";
+                /**
+                 * Format: date
+                 * @description Required for `SCHEDULED`.
+                 */
+                requestedDate?: string | null;
+                /** @description `HH:mm`, the start of a slot that day; required for `SCHEDULED`. */
+                slotStart?: string | null;
+            };
+            recipient?: {
+                name: string;
+                /** @description A Vietnamese phone. */
+                phone: string;
+            } | null;
+            /** @description Not accepted until S11: any value → `400`. */
+            couponCode?: string | null;
+            /**
+             * @description Default `PAY_AT_STORE`.
+             * @enum {string}
+             */
+            paymentMethod?: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+        };
+        /** @enum {string} */
+        CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY";
+        /** @enum {string} */
+        CheckoutIssueSeverity: "BLOCKING" | "ACK_REQUIRED" | "INFO";
+        CheckoutIssue: {
+            code: components["schemas"]["CheckoutIssueCode"];
+            severity: components["schemas"]["CheckoutIssueSeverity"];
+            /** Format: uuid */
+            cartItemId?: string | null;
+        };
+        CheckoutLine: {
+            /** Format: uuid */
+            cartItemId: string;
+            quantity: number;
+            /**
+             * Format: int64
+             * @description `null` when the Product or size is unknown.
+             */
+            unitPrice: number | null;
+            /**
+             * Format: int64
+             * @description The price the Customer last saw.
+             */
+            previousUnitPrice: number | null;
+            /** @enum {string} */
+            priceChange: "UNCHANGED" | "INCREASED" | "DECREASED";
+            /** Format: int64 */
+            grossLineTotal: number | null;
+            /** Format: int64 */
+            productDiscountAmount: number;
+            /** Format: int64 */
+            orderDiscountAllocated: number;
+            /** Format: int64 */
+            netLineTotal: number | null;
+            issues: components["schemas"]["CheckoutIssue"][];
+        };
+        CheckoutTotals: {
+            /** Format: int64 */
+            grossProductSubtotal: number;
+            /** Format: int64 */
+            productDiscountTotal: number;
+            /** Format: int64 */
+            orderDiscountTotal: number;
+            /** Format: int64 */
+            deliveryFee: number;
+            /** Format: int64 */
+            deliveryDiscountTotal: number;
+            /** Format: int64 */
+            grandTotal: number;
+        };
+        CheckoutPaymentOption: {
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** @enum {string} */
+            prepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED";
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            paymentDueInMinutes?: number | null;
+        };
+        CheckoutPricingResult: {
+            /** @enum {string} */
+            pricingResult: "VALID" | "REQUIRES_ACKNOWLEDGMENT" | "BLOCKED";
+            /** @description SHA-256 hex (Decision AZ5). */
+            fingerprint: string;
+            /** Format: int64 */
+            cartVersion: number;
+            lines: components["schemas"]["CheckoutLine"][];
+            /** @description Always empty until S11. */
+            appliedPromotions: Record<string, never>[];
+            /** @description Always `null` until S11. */
+            coupon: Record<string, never> | null;
+            totals: components["schemas"]["CheckoutTotals"];
+            fulfillment: {
+                /** @enum {string} */
+                status: "OK" | "BLOCKED";
+                /** Format: date */
+                requestedDate: string | null;
+                slotStart: string | null;
+                slotEnd: string | null;
+            };
+            recipient: {
+                name: string | null;
+                phone: string | null;
+            };
+            payment: components["schemas"]["CheckoutPaymentOption"];
+            availablePaymentMethods: components["schemas"]["CheckoutPaymentOption"][];
+            issues: components["schemas"]["CheckoutIssue"][];
+        };
+        /**
+         * @description The Catalog resolver's issues (Catalog §5.8, Decision AJ2, AK4).
+         * @enum {string}
+         */
+        CartIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE";
+        /** @enum {string} */
+        CartIssueSeverity: "BLOCKING";
+        CartIssue: {
+            code: components["schemas"]["CartIssueCode"];
+            severity: components["schemas"]["CartIssueSeverity"];
+            /** Format: uuid */
+            optionItemId?: string | null;
+            /** Format: uuid */
+            optionGroupId?: string | null;
+        };
+        CartItemOption: {
+            /** Format: uuid */
+            optionItemId: string;
+            /** @description `null` when no longer on offer. */
+            optionGroupName: string | null;
+            optionItemName: string | null;
+            /** Format: int64 */
+            extraPrice: number | null;
+        };
+        CartItem: {
+            /** Format: uuid */
+            cartItemId: string;
+            /** Format: uuid */
+            productId: string;
+            productName: string | null;
+            /** Format: uuid */
+            variantId: string;
+            variantName: string | null;
+            options: components["schemas"]["CartItemOption"][];
+            note: string | null;
+            quantity: number;
+            /**
+             * Format: int64
+             * @description Provisional; `null` when unknown.
+             */
+            unitPrice: number | null;
+            /** Format: int64 */
+            lineTotal: number | null;
+            issues: components["schemas"]["CartIssue"][];
+        };
+        Cart: {
+            /**
+             * Format: uuid
+             * @description `null` while the Customer has no Cart here.
+             */
+            cartId: string | null;
+            /** Format: uuid */
+            branchId: string;
+            /** Format: int64 */
+            version: number;
+            items: components["schemas"]["CartItem"][];
+            couponCode: string | null;
+            provisionalSubtotal: components["schemas"]["MoneyVnd"];
+            hasBlockingIssues: boolean;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        AddCartItemRequest: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            variantId: string;
+            optionItemIds?: string[];
+            quantity: number;
+            /** @description At most 255 characters once normalized. */
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description The planned pickup time (default now).
+             */
+            at?: string | null;
+        };
+        /**
+         * @description JSON Merge Patch of a Cart item: a missing key keeps the value; `note: null` removes the note; `quantity`,
+         *     `variantId` and `optionItemIds` cannot be `null`. `at` is not stored: the item is resolved at it.
+         */
+        CartItemPatch: {
+            quantity?: number;
+            /** Format: uuid */
+            variantId?: string;
+            optionItemIds?: string[];
+            /** @description At most 255 characters once normalized. */
+            note?: string | null;
+            /**
+             * Format: date-time
+             * @description The planned pickup time (default now).
+             */
+            at?: string | null;
+        };
+        CartItemEdit: {
+            cart: components["schemas"]["Cart"];
+            /**
+             * Format: uuid
+             * @description The item that remains after the edit.
+             */
+            cartItemId: string;
+            /** @description The edited item was merged into another one and is gone. */
+            merged: boolean;
+        };
+        CartMergeLine: {
+            /** @description The client's id of the line; unique in the request. */
+            ref: string;
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            variantId: string;
+            optionItemIds?: string[];
+            quantity: number;
+            /** @description At most 255 characters once normalized. */
+            note?: string | null;
+        };
+        CartMergeRequest: {
+            lines: components["schemas"]["CartMergeLine"][];
+            /**
+             * Format: date-time
+             * @description The planned pickup time (default now).
+             */
+            at?: string | null;
+        };
+        /** @enum {string} */
+        CartMergeOutcome: "MERGED" | "ADDED" | "ADDED_FLAGGED" | "REJECTED";
+        CartMergeLineResult: {
+            ref: string;
+            result: components["schemas"]["CartMergeOutcome"];
+            /**
+             * Format: uuid
+             * @description The item the line is in; `null` when rejected.
+             */
+            cartItemId?: string | null;
+            /** @description Why the line was flagged or rejected: a `CartIssueCode`, or `CART_ITEM_QUANTITY_LIMIT` / `CART_ITEM_LIMIT`. */
+            issueCode?: string | null;
+        };
+        CartMergeResult: {
+            cart: components["schemas"]["Cart"];
+            mergeResults: components["schemas"]["CartMergeLineResult"][];
+        };
+        CartItemProblem: components["schemas"]["Problem"] & {
+            issues?: components["schemas"]["CartIssue"][];
+        };
+        CartSummary: {
+            /** Format: uuid */
+            cartId: string;
+            /** Format: uuid */
+            branchId: string;
+            itemCount: number;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CartSummaryList: {
+            items: components["schemas"]["CartSummary"][];
+        };
     };
     responses: {
+        /** @description `BRANCH_NOT_FOUND` (Decision W6) */
+        BranchNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /**
+         * @description `CART_ITEM_INVALID` with `issues[]` (the resolver's), `CART_ITEM_QUANTITY_LIMIT` or `CART_ITEM_LIMIT`
+         *     (Decision AV2)
+         */
+        CartItemRejected: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["CartItemProblem"];
+            };
+        };
+        /** @description `CART_ITEM_NOT_FOUND` (Decision AW3) or `BRANCH_NOT_FOUND` (Decision W6) */
+        CartItemNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description `SESSION_NOT_FOUND` (Decision AT2) */
         SessionNotFound: {
             headers: {
@@ -525,6 +1004,11 @@ export interface components {
         RefreshTokenCookie: string;
         /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
         CsrfHeader: string;
+        BranchIdPath: string;
+        /** @description The planned pickup time (ISO instant, default now), for the selling hours; malformed → `400`. */
+        AtQuery: string;
+        /** @description `"v{version}"` the change is based on (API README §8); stale → `412 VERSION_CONFLICT`. */
+        IfMatchOptional: string;
     };
     requestBodies: never;
     headers: {
@@ -897,6 +1381,256 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             412: components["responses"]["VersionConflict"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    getCart: {
+        parameters: {
+            query?: {
+                /** @description The planned pickup time (ISO instant, default now), for the selling hours; malformed → `400`. */
+                at?: components["parameters"]["AtQuery"];
+            };
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Cart. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["BranchNotFound"];
+        };
+    };
+    clearCart: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"v{version}"` the change is based on (API README §8); stale → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Cart after it was cleared. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
+            412: components["responses"]["VersionConflict"];
+        };
+    };
+    removeCartItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"v{version}"` the change is based on (API README §8); stale → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+                cartItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Cart without the item. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CartItemNotFound"];
+            412: components["responses"]["VersionConflict"];
+        };
+    };
+    updateCartItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description `"v{version}"` the change is based on (API README §8); stale → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+                cartItemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["CartItemPatch"];
+            };
+        };
+        responses: {
+            /** @description The Cart after the edit, with the item that remains. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartItemEdit"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["CartItemNotFound"];
+            412: components["responses"]["VersionConflict"];
+            422: components["responses"]["CartItemRejected"];
+        };
+    };
+    addCartItem: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddCartItemRequest"];
+            };
+        };
+        responses: {
+            /** @description The Cart after the item was added. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
+            422: components["responses"]["CartItemRejected"];
+        };
+    };
+    mergeGuestCart: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartMergeRequest"];
+            };
+        };
+        responses: {
+            /** @description The Cart after the merge, with one result per line. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartMergeResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
+        };
+    };
+    listCarts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Carts. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartSummaryList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    previewCheckout: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The priced checkout. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutPricingResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
         };
     };
 }
