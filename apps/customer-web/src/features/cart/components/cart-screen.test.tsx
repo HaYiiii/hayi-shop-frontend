@@ -1,7 +1,8 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PublicProviders } from "../../../lib/public-query";
+import { signedOutAnswer } from "../../../test/customer-session";
+import { ShopProviders } from "../../../lib/public-query";
 import { type CartLine, cartKey } from "../local-cart";
 import { CartScreen } from "./cart-screen";
 
@@ -43,6 +44,8 @@ function serveResolve() {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: Request) => {
+      const session = signedOutAnswer(new URL(input.url));
+      if (session) return session;
       const body = (await input.json()) as Body;
       bodies.push(body);
       expect(new URL(input.url).pathname).toBe("/api/public/v1/branches/b-q1/catalog/resolve");
@@ -61,9 +64,9 @@ function serveResolve() {
 
 const renderCart = () =>
   render(
-    <PublicProviders>
+    <ShopProviders>
       <CartScreen branchId="b-q1" branchCode="Q1-LELOI" branchName="Quận 1 · Lê Lợi" />
-    </PublicProviders>,
+    </ShopProviders>,
   );
 
 beforeEach(() => localStorage.clear());
@@ -127,10 +130,11 @@ describe("Cart screen for a guest (D3a screen 4)", () => {
     let fail = true;
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () =>
-        fail
+      vi.fn(async (input: Request) =>
+        signedOutAnswer(new URL(input.url)) ??
+        (fail
           ? Response.json({ code: "RATE_LIMITED", status: 429 }, { status: 429, headers: { "Content-Type": "application/problem+json" } })
-          : Response.json({ fingerprint: "f", lines: [{ ref: "l-hot", valid: true, normalizedOptionItemIds: [], unitPrice: 65000, lineTotal: 130000, issues: [] }] }),
+          : Response.json({ fingerprint: "f", lines: [{ ref: "l-hot", valid: true, normalizedOptionItemIds: [], unitPrice: 65000, lineTotal: 130000, issues: [] }] })),
       ),
     );
     store(hot);

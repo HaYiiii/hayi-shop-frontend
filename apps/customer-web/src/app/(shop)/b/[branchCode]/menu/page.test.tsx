@@ -1,12 +1,13 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { signedOutAnswer } from "../../../../../test/customer-session";
 import { cartKey } from "../../../../../features/cart/local-cart";
 import { aMenu } from "../../../../../features/menu/test/menu";
-import { PublicProviders } from "../../../../../lib/public-query";
+import { ShopProviders } from "../../../../../lib/public-query";
 import MenuPage from "./page";
 
 /** The page inside the Branch layout's providers (the cart button prices from the browser). */
-const renderPage = (page: React.ReactNode) => render(<PublicProviders>{page}</PublicProviders>);
+const renderPage = (page: React.ReactNode) => render(<ShopProviders>{page}</ShopProviders>);
 
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("next/navigation", () => ({
@@ -32,6 +33,8 @@ function serve(menu: () => Response, branches: () => Response = () => Response.j
     vi.fn((input: Request | string) => {
       const url = new URL(typeof input === "string" ? input : input.url);
       calls.push(url.pathname);
+      const session = signedOutAnswer(url);
+      if (session) return Promise.resolve(session);
       return Promise.resolve(url.pathname.endsWith("/menu") ? menu() : branches());
     }),
   );
@@ -193,6 +196,8 @@ describe("Menu — cart button (D3a screen 2, FE #82)", () => {
       "fetch",
       vi.fn(async (input: Request) => {
         const path = new URL(input.url).pathname;
+        const session = signedOutAnswer(new URL(input.url));
+        if (session) return session;
         if (path.endsWith("/catalog/resolve")) {
           return Response.json({
             fingerprint: "f",

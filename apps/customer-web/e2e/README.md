@@ -23,7 +23,9 @@ pnpm --filter @hayi/customer-web exec playwright install chromium   # once
 
 Set `E2E_SCREENSHOTS=<dir>` to keep one screenshot per screen. Not in CI yet: CI has no backend to run against.
 
-## Guest cart (FE #82): mocked public API, no backend
+## Guest cart (FE #82, #83): mocked public API, no backend
+
+The second test also mocks the Customer API (`page.route`): guest adds a product, signs in, the cart is merged.
 
 `guest-cart.spec.ts` starts its own mock of the public API on `:8090`. The Next.js server must call it, so run
 it alone with that origin (stop any dev server on :3000 first, it would be reused with the wrong origin):

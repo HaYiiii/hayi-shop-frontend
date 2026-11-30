@@ -3,12 +3,10 @@
 import { formatVnd } from "@hayi/domain-utils";
 import { Button, Card, EmptyState, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
 import Link from "next/link";
-import { useMemo } from "react";
 import { errorCode } from "../../../lib/customer-api";
-import { type ResolveLine, useResolve } from "../api/resolve";
-import { canEdit, cartSummary, issueText, priceErrorText } from "../cart-view";
-import { type CartLine, MAX_QUANTITY, removeLine, setQuantity } from "../local-cart";
-import { useHydrated, useLocalCart } from "../use-local-cart";
+import { priceErrorText } from "../cart-view";
+import { MAX_QUANTITY } from "../local-cart";
+import { type CartItemView, type CartView, useCart } from "../use-cart";
 
 interface CartScreenProps {
   branchId: string;
@@ -16,21 +14,27 @@ interface CartScreenProps {
   branchName: string;
 }
 
-/** What resolve is asked: the intent only (never a local price). */
-const toRequest = (lines: CartLine[]) =>
-  lines.map(({ ref, productId, variantId, optionItemIds, quantity }) => ({ ref, productId, variantId, optionItemIds, quantity }));
+/** Why a change to the account's cart was refused (Problem `code`, API 03 §1). */
+function changeErrorText(code: string | undefined): string {
+  switch (code) {
+    case "CART_ITEM_QUANTITY_LIMIT":
+      return "Mỗi món tối đa 99 phần.";
+    case "CART_ITEM_NOT_FOUND":
+      return "Món này không còn trong giỏ. Giỏ hàng đã được tải lại.";
+    case "RATE_LIMITED":
+      return "Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé.";
+    default:
+      return "Chưa lưu được thay đổi. Kiểm tra kết nối rồi thử lại.";
+  }
+}
 
 /**
- * D3a screen 4 for a guest: the cart kept on this device for the Branch. Every price, the subtotal and each issue
- * come from `POST /catalog/resolve` (API 02 §2.3); quantity changes and removals are saved locally at once.
+ * D3a screen 4: the Branch's cart. A guest's cart lives on this device and is priced by resolve (API 02 §2.3); once
+ * signed in it is the account's cart (API 03 §1), with this device's cart merged into it once (Cart §6.8). Every
+ * price, the subtotal and each issue come from the server.
  */
 export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps) {
-  const hydrated = useHydrated();
-  const { lines, update } = useLocalCart(branchId);
-  const request = useMemo(() => toRequest(lines), [lines]);
-  const resolve = useResolve(branchId, request);
-  const resolved = resolve.data;
-  const summary = cartSummary(lines, resolved);
+  const cart = useCart(branchId);
   const base = `/b/${encodeURIComponent(branchCode)}`;
   const menuHref = `${base}/menu`;
   const cartHref = `${base}/cart`;
@@ -50,12 +54,21 @@ export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps
       </header>
 
       <main className="grid content-start gap-3 px-4 py-3">
-        {!hydrated ? (
+        {cart.mergeFailed ? (
+          <div role="alert" className="grid justify-items-start gap-2 rounded-lg bg-warning-soft p-3">
+            <p className="text-body">Chưa chuyển được giỏ trên máy này vào tài khoản. Các món vẫn được giữ trên máy.</p>
+            <Button variant="outline" density="compact" onClick={cart.retryMerge}>
+              Thử lại
+            </Button>
+          </div>
+        ) : null}
+        {cart.mergeNotes.length > 0 ? <MergeNotice cart={cart} /> : null}
+        {!cart.ready && !(cart.source === "server" && cart.loadError) ? (
           <SkeletonGroup label="Đang tải giỏ hàng…" className="grid gap-3">
             <Skeleton className="h-40 rounded-lg" />
             <Skeleton className="h-24 rounded-lg" />
           </SkeletonGroup>
-        ) : lines.length === 0 ? (
+        ) : cart.ready && cart.items.length === 0 ? (
           <EmptyState.Root>
             <EmptyState.Title>Giỏ hàng đang trống</EmptyState.Title>
             <EmptyState.Body>Chọn món trong menu để thêm vào giỏ.</EmptyState.Body>
@@ -65,35 +78,42 @@ export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps
           </EmptyState.Root>
         ) : (
           <>
-            <Card className="gap-0 py-1" aria-label="Các món" role="region">
-              <ul className="grid divide-y divide-line">
-                {lines.map((line) => (
-                  <li key={line.ref}>
-                    <CartItem
-                      line={line}
-                      resolved={resolved?.get(line.ref)}
-                      editHref={`${base}/p/${encodeURIComponent(line.productSlug)}?edit=${encodeURIComponent(line.ref)}`}
-                      onQuantity={(q) => update((all) => setQuantity(all, line.ref, q))}
-                      onRemove={() => update((all) => removeLine(all, line.ref))}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </Card>
+            {cart.items.length > 0 ? (
+              <Card className="gap-0 py-1" aria-label="Các món" role="region">
+                <ul className="grid divide-y divide-line">
+                  {cart.items.map((item) => (
+                    <li key={item.id}>
+                      <CartItem
+                        item={item}
+                        editHref={`${base}/p/${encodeURIComponent(item.productKey)}?edit=${encodeURIComponent(item.id)}`}
+                        busy={cart.changing}
+                        onQuantity={(q) => cart.setQuantity(item.id, q)}
+                        onRemove={() => cart.remove(item.id)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </Card>
+            ) : null}
+            {cart.changeError ? (
+              <p role="alert" className="text-body text-danger">
+                {changeErrorText(errorCode(cart.changeError))}
+              </p>
+            ) : null}
 
             <Card aria-label="Tạm tính" role="region" className="gap-2">
-              {resolve.isError ? (
+              {cart.loadError ? (
                 <div role="alert" className="grid justify-items-start gap-2">
-                  <p className="text-body">{priceErrorText(errorCode(resolve.error))}</p>
-                  <Button variant="outline" density="compact" onClick={() => void resolve.refetch()}>
+                  <p className="text-body">{priceErrorText(errorCode(cart.loadError))}</p>
+                  <Button variant="outline" density="compact" onClick={cart.retry}>
                     Thử lại
                   </Button>
                 </div>
               ) : (
                 <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-body">
-                  <dt className="text-ink-muted">{`Tạm tính (${summary.pricedItems} món)`}</dt>
-                  <dd className="text-right font-semibold tabular-nums" aria-busy={resolve.isFetching || undefined}>
-                    {summary.subtotal === null ? "…" : formatVnd(summary.subtotal)}
+                  <dt className="text-ink-muted">{`Tạm tính (${cart.pricedItems} món)`}</dt>
+                  <dd className="text-right font-semibold tabular-nums" aria-busy={cart.loading || undefined}>
+                    {cart.subtotal === null ? "…" : formatVnd(cart.subtotal)}
                   </dd>
                 </dl>
               )}
@@ -103,89 +123,121 @@ export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps
         )}
       </main>
 
-      {hydrated && lines.length > 0 ? (
-        <div className="sticky bottom-0 grid gap-1.5 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-          {summary.blocked > 0 || !resolved ? (
-            <>
-              <Button block density="touch" disabled aria-describedby="cart-blocked">
-                Tiếp tục đặt đơn
-              </Button>
-              <span id="cart-blocked" className="text-center text-caption text-ink-muted">
-                {summary.blocked > 0
-                  ? `Sửa hoặc xoá ${summary.blocked} món chưa đặt được để tiếp tục.`
-                  : resolve.isError
-                    ? "Chưa lấy được giá."
-                    : "Đang kiểm tra giá…"}
-              </span>
-            </>
-          ) : (
-            // Ordering needs an account (screen 8); after signing in the customer comes back here.
-            <Link href={`/login?next=${encodeURIComponent(cartHref)}`} className={cn(buttonVariants({ block: true, density: "touch" }), "no-underline")}>
-              Tiếp tục đặt đơn
-            </Link>
-          )}
-        </div>
-      ) : null}
+      {cart.ready && cart.items.length > 0 ? <ContinueBar cart={cart} cartHref={cartHref} /> : null}
     </div>
   );
 }
 
+/** "Tiếp tục đặt đơn": held back by issues or a missing price; a guest signs in first (screen 8). */
+function ContinueBar({ cart, cartHref }: { cart: CartView; cartHref: string }) {
+  const priced = cart.subtotal !== null && !cart.loadError;
+  const reason =
+    cart.blocked > 0
+      ? `Sửa hoặc xoá ${cart.blocked} món chưa đặt được để tiếp tục.`
+      : cart.loadError
+        ? "Chưa lấy được giá."
+        : !priced
+          ? "Đang kiểm tra giá…"
+          : cart.source === "server"
+            ? // The checkout screen comes with FE #84.
+              "Màn đặt đơn sẽ mở trong bản cập nhật tới."
+            : null;
+  return (
+    <div className="sticky bottom-0 grid gap-1.5 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      {reason ? (
+        <>
+          <Button block density="touch" disabled aria-describedby="cart-blocked">
+            Tiếp tục đặt đơn
+          </Button>
+          <span id="cart-blocked" className="text-center text-caption text-ink-muted">
+            {reason}
+          </span>
+        </>
+      ) : (
+        // Ordering needs an account (screen 8); after signing in the customer comes back here.
+        <Link href={`/login?next=${encodeURIComponent(cartHref)}`} className={cn(buttonVariants({ block: true, density: "touch" }), "no-underline")}>
+          Tiếp tục đặt đơn
+        </Link>
+      )}
+    </div>
+  );
+}
+
+/** What happened to this device's cart when it joined the account's cart (Cart §6.8): only the lines to know about. */
+function MergeNotice({ cart }: { cart: CartView }) {
+  return (
+    <Card role="status" aria-label="Giỏ hàng trên máy này" className="gap-2 bg-warning-soft">
+      <p className="text-body font-semibold">Giỏ hàng trên máy này đã được chuyển vào tài khoản. Một số món cần bạn xem lại:</p>
+      <ul className="grid gap-1.5 text-body">
+        {cart.mergeNotes.map((note) => (
+          <li key={note.ref} className="break-words">
+            <span className="font-semibold">{note.productName}</span>
+            {`: ${note.text}`}
+          </li>
+        ))}
+      </ul>
+      <Button variant="link" className="justify-self-start" onClick={cart.dismissMergeNotes}>
+        Đã hiểu
+      </Button>
+    </Card>
+  );
+}
+
 interface CartItemProps {
-  line: CartLine;
-  resolved: ResolveLine | undefined;
+  item: CartItemView;
   editHref: string;
+  busy: boolean;
   onQuantity: (quantity: number) => void;
   onRemove: () => void;
 }
 
-function CartItem({ line, resolved, editHref, onQuantity, onRemove }: CartItemProps) {
-  const { label } = line;
-  const problem = resolved ? issueText(line, resolved) : null;
-  const choice = [label.variantName, ...label.options.map((o) => o.name)].join(" · ");
+function CartItem({ item, editHref, busy, onQuantity, onRemove }: CartItemProps) {
+  const choice = [item.variantName, ...item.options.map((o) => o.name)].filter(Boolean).join(" · ");
+  const { problem } = item;
   return (
-    <article aria-label={label.productName} className="grid grid-cols-[56px_minmax(0,1fr)_auto] items-start gap-3 py-3">
-      {label.imageUrl ? (
+    <article aria-label={item.productName} className="grid grid-cols-[56px_minmax(0,1fr)_auto] items-start gap-3 py-3">
+      {item.imageUrl ? (
         // Image hosts differ per environment (storage `publicUrl`); see branch-menu.tsx.
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={label.imageUrl} alt="" width={56} height={56} loading="lazy" className={cn("size-14 rounded-md object-cover", problem && "opacity-55")} />
+        <img src={item.imageUrl} alt="" width={56} height={56} loading="lazy" className={cn("size-14 rounded-md object-cover", problem && "opacity-55")} />
       ) : (
         <div aria-hidden="true" className="size-14 rounded-md bg-sunken" />
       )}
       <div className="grid min-w-0 justify-items-start gap-0.5">
-        <p className={cn("text-body-lg font-semibold break-words", problem && "text-ink-muted")}>{label.productName}</p>
-        <p className="text-body text-ink-muted break-words">{choice}</p>
-        {line.note ? <p className="text-body text-ink-muted break-words">{`Ghi chú: ${line.note}`}</p> : null}
+        <p className={cn("text-body-lg font-semibold break-words", problem && "text-ink-muted")}>{item.productName}</p>
+        {choice ? <p className="text-body text-ink-muted break-words">{choice}</p> : null}
+        {item.note ? <p className="text-body text-ink-muted break-words">{`Ghi chú: ${item.note}`}</p> : null}
         {problem ? (
           <>
             <p className="mt-1.5 text-body font-medium text-danger">{problem}</p>
             <div className="mt-2 flex gap-2">
-              {canEdit(resolved) ? (
+              {item.editable ? (
                 <Link href={editHref} className={cn(buttonVariants({ variant: "outline", density: "compact" }), "no-underline")}>
                   Sửa món
                 </Link>
               ) : null}
-              <Button variant="ghost" density="compact" onClick={onRemove} aria-label={`Xoá ${label.productName}`}>
+              <Button variant="ghost" density="compact" onClick={onRemove} disabled={busy} aria-label={`Xoá ${item.productName}`}>
                 Xoá
               </Button>
             </div>
           </>
         ) : (
           <div className="mt-2 flex items-center gap-2">
-            <QuantityStepper name={label.productName} quantity={line.quantity} onChange={onQuantity} />
-            <Button variant="link-muted" onClick={onRemove} aria-label={`Xoá ${label.productName}`}>
+            <QuantityStepper name={item.productName} quantity={item.quantity} busy={busy} onChange={onQuantity} />
+            <Button variant="link-muted" onClick={onRemove} disabled={busy} aria-label={`Xoá ${item.productName}`}>
               Xoá
             </Button>
           </div>
         )}
       </div>
       <p className={cn("text-right text-body-lg font-semibold tabular-nums", problem && "text-ink-subtle")}>
-        {resolved?.lineTotal != null ? formatVnd(resolved.lineTotal) : resolved ? "—" : "…"}
+        {item.lineTotal != null ? formatVnd(item.lineTotal) : item.lineTotal === null ? "—" : "…"}
       </p>
     </article>
   );
 }
 
-function QuantityStepper({ name, quantity, onChange }: { name: string; quantity: number; onChange: (q: number) => void }) {
+function QuantityStepper({ name, quantity, busy, onChange }: { name: string; quantity: number; busy: boolean; onChange: (q: number) => void }) {
   const step = cn(
     "grid size-9 touch-manipulation place-items-center rounded-full text-body-lg font-semibold text-ink",
     "cursor-pointer hover:bg-sunken disabled:cursor-not-allowed disabled:text-ink-subtle disabled:hover:bg-transparent",
@@ -193,14 +245,14 @@ function QuantityStepper({ name, quantity, onChange }: { name: string; quantity:
   );
   return (
     <div className="inline-flex items-center rounded-full border border-line-strong">
-      <button type="button" className={step} aria-label={`Bớt 1 ${name}`} disabled={quantity <= 1} onClick={() => onChange(quantity - 1)}>
+      <button type="button" className={step} aria-label={`Bớt 1 ${name}`} disabled={busy || quantity <= 1} onClick={() => onChange(quantity - 1)}>
         −
       </button>
       <span aria-live="polite" className="min-w-6 text-center tabular-nums">
         <span className="sr-only">Số lượng </span>
         {quantity}
       </span>
-      <button type="button" className={step} aria-label={`Thêm 1 ${name}`} disabled={quantity >= MAX_QUANTITY} onClick={() => onChange(quantity + 1)}>
+      <button type="button" className={step} aria-label={`Thêm 1 ${name}`} disabled={busy || quantity >= MAX_QUANTITY} onClick={() => onChange(quantity + 1)}>
         +
       </button>
     </div>

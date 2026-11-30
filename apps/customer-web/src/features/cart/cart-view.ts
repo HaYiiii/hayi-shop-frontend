@@ -1,8 +1,20 @@
-import type { ResolveIssue, ResolveLine } from "./api/resolve";
+import type { ResolveLine } from "./api/resolve";
 import type { CartLine } from "./local-cart";
 
+/** The names an issue sentence may use: the size and the picked options. */
+export interface ItemNames {
+  variantName: string | null;
+  options: { optionItemId: string; name: string | null }[];
+}
+
+/** An issue as both the resolver (guest cart) and the server cart report it. */
+export interface ItemIssue {
+  code: string;
+  optionItemId?: string | null;
+}
+
 /** One sentence per issue code (Catalog §5.8); by `code`, never by message. */
-function sentence(line: CartLine, issue: ResolveIssue): string {
+export function issueSentence(names: ItemNames, issue: ItemIssue): string {
   switch (issue.code) {
     case "PRODUCT_NOT_FOUND":
       return "Món này không còn trong menu của chi nhánh.";
@@ -14,15 +26,19 @@ function sentence(line: CartLine, issue: ResolveIssue): string {
     case "OUTSIDE_SELLING_HOURS":
       return "Món này không bán vào giờ này.";
     case "VARIANT_SOLD_OUT":
-      return `Size ${line.label.variantName} đang tạm hết.`;
+      return names.variantName ? `Size ${names.variantName} đang tạm hết.` : "Size đã chọn đang tạm hết.";
     case "VARIANT_NOT_AVAILABLE":
-      return `Size ${line.label.variantName} không còn bán.`;
+      return names.variantName ? `Size ${names.variantName} không còn bán.` : "Size đã chọn không còn bán.";
     case "OPTION_ITEM_SOLD_OUT": {
-      const name = line.label.options.find((o) => o.optionItemId === issue.optionItemId)?.name;
+      const name = names.options.find((o) => o.optionItemId === issue.optionItemId)?.name;
       return name ? `${name} đang tạm hết.` : "Một lựa chọn của món đang tạm hết.";
     }
     case "OPTION_SELECTION_INVALID":
       return "Lựa chọn của món đã thay đổi.";
+    case "CART_ITEM_QUANTITY_LIMIT":
+      return "Mỗi món tối đa 99 phần.";
+    case "CART_ITEM_LIMIT":
+      return "Giỏ hàng đã đủ 50 món.";
     default:
       // A code added to the API later.
       return "Món này hiện chưa đặt được.";
@@ -41,16 +57,25 @@ export function priceErrorText(code: string | undefined): string {
   }
 }
 
-/** Why the line cannot be ordered and what to do (D3a screen 4); `null` when it can. */
-export function issueText(line: CartLine, resolved: ResolveLine): string | null {
-  if (resolved.issues.length === 0) return null;
-  if (resolved.issues.some((i) => i.code === "PRODUCT_NOT_FOUND")) return `${sentence(line, { code: "PRODUCT_NOT_FOUND" })} Bạn xoá món này nhé.`;
-  const sentences = [...new Set(resolved.issues.map((i) => sentence(line, i)))];
+/** Why an item cannot be ordered and what to do (D3a screen 4); `null` when it can. */
+export function issuesText(names: ItemNames, issues: ItemIssue[]): string | null {
+  if (issues.length === 0) return null;
+  if (issues.some((i) => i.code === "PRODUCT_NOT_FOUND")) return `${issueSentence(names, { code: "PRODUCT_NOT_FOUND" })} Bạn xoá món này nhé.`;
+  const sentences = [...new Set(issues.map((i) => issueSentence(names, i)))];
   return `${sentences.join(" ")} Bạn sửa món hoặc xoá món này.`;
 }
 
+/** The guest line's names, as an issue sentence needs them. */
+export const lineNames = (line: CartLine): ItemNames => ({ variantName: line.label.variantName, options: line.label.options });
+
+/** Why the guest line cannot be ordered (from resolve); `null` when it can. */
+export function issueText(line: CartLine, resolved: ResolveLine): string | null {
+  return issuesText(lineNames(line), resolved.issues);
+}
+
 /** Whether "Sửa món" can help: the product is still on the menu. */
-export const canEdit = (resolved: ResolveLine | undefined) => !resolved?.issues.some((i) => i.code === "PRODUCT_NOT_FOUND");
+export const canEditWith = (issues: ItemIssue[] | undefined) => !issues?.some((i) => i.code === "PRODUCT_NOT_FOUND");
+export const canEdit = (resolved: ResolveLine | undefined) => canEditWith(resolved?.issues);
 
 export interface CartSummary {
   /** Items in the cart (Σ quantity). */

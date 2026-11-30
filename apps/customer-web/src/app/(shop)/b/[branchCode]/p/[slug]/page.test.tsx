@@ -1,9 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { me, signedOutAnswer } from "../../../../../../test/customer-session";
 import { cartKey } from "../../../../../../features/cart/local-cart";
 import { aProductDetail } from "../../../../../../features/product/test/product";
-import { PublicProviders } from "../../../../../../lib/public-query";
+import { ShopProviders } from "../../../../../../lib/public-query";
 import ProductPage from "./page";
 
 const push = vi.fn();
@@ -17,7 +18,7 @@ vi.mock("next/navigation", () => ({
 }));
 
 /** The page inside the Branch layout's providers (the add-to-cart island prices from the browser). */
-const renderPage = (page: React.ReactNode) => render(<PublicProviders>{page}</PublicProviders>);
+const renderPage = (page: React.ReactNode) => render(<ShopProviders>{page}</ShopProviders>);
 
 type ResolveBody = { lines: { ref: string; variantId: string; optionItemIds: string[]; quantity: number }[] };
 
@@ -48,6 +49,8 @@ function serve(product: () => Response, failResolve?: () => Response | null) {
     vi.fn(async (input: Request | string) => {
       const url = new URL(typeof input === "string" ? input : input.url);
       calls.push(url.pathname);
+      const session = signedOutAnswer(url);
+      if (session) return session;
       if (url.pathname.endsWith("/catalog/resolve") && typeof input !== "string") {
         const body = (await input.json()) as ResolveBody;
         resolved.push(body);
@@ -256,6 +259,67 @@ describe("Product page — /b/[branchCode]/p/[slug] (D3a screen 3)", () => {
 
     expect(screen.getByRole("alert")).toHaveTextContent("Chưa tải được món.");
     expect(screen.getByRole("link", { name: "Thử lại" })).toHaveAttribute("href", "/b/Q1-LELOI/p/matcha-latte-nong");
+  });
+});
+
+describe("Product page — signed in: the account's cart (FE #83, API 03 §1)", () => {
+  const emptyCart = { cartId: null, branchId: "b-q1", version: 0, items: [], couponCode: null, provisionalSubtotal: 0, hasBlockingIssues: false, updatedAt: null };
+
+  /** Public API as `serve`, plus a signed-in Customer whose `POST …/cart/items` answers with `add`. */
+  function serveSignedIn(add: (body: unknown) => Response) {
+    const added: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string) => {
+        const request = typeof input === "string" ? new Request(input) : input;
+        const url = new URL(request.url);
+        if (url.pathname === "/api/customer/v1/auth/me") return Response.json(me);
+        if (url.pathname === "/api/customer/v1/branches/b-q1/cart/items") {
+          const body = (await request.json()) as unknown;
+          added.push(body);
+          return add(body);
+        }
+        if (url.pathname === "/api/customer/v1/branches/b-q1/cart") return Response.json(emptyCart);
+        if (url.pathname.endsWith("/catalog/resolve")) {
+          const body = (await request.json()) as ResolveBody;
+          return Response.json({ fingerprint: "f", lines: body.lines.map(priceOf) });
+        }
+        return url.pathname.includes("/products/") ? Response.json(aProductDetail()) : Response.json({ items: [branch] });
+      }),
+    );
+    return added;
+  }
+
+  it("adds the item to the account's cart, not to this device", async () => {
+    const added = serveSignedIn(() => Response.json({ ...emptyCart, cartId: "cart-1", version: 1 }));
+    const user = userEvent.setup();
+    renderPage(await ProductPage(params()));
+
+    await user.click(await screen.findByRole("button", { name: /^Thêm vào giỏ 55\.000\s₫$/ }));
+
+    expect(added).toEqual([{ productId: "p-hot", variantId: "v-m", optionItemIds: ["i-fresh"], quantity: 1, note: null }]);
+    expect(push).toHaveBeenCalledWith("/b/Q1-LELOI/cart");
+    expect(localStorage.getItem(cartKey("b-q1"))).toBeNull();
+  });
+
+  it("says why the account's cart refused the item (422 CART_ITEM_INVALID issues) and stays on the page", async () => {
+    serveSignedIn(() =>
+      Response.json(
+        { status: 422, code: "CART_ITEM_INVALID", issues: [{ code: "OPTION_ITEM_SOLD_OUT", severity: "BLOCKING", optionItemId: "i-fresh" }] },
+        { status: 422, headers: { "Content-Type": "application/problem+json" } },
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage(await ProductPage(params()));
+
+    await user.click(await screen.findByRole("button", { name: /^Thêm vào giỏ 55\.000\s₫$/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Sữa tươi đang tạm hết.");
+    expect(push).not.toHaveBeenCalled();
+
+    // The refusal was about the choice that was sent: changing it clears the message.
+    await user.click(screen.getByRole("button", { name: "Tăng số lượng" }));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
 
