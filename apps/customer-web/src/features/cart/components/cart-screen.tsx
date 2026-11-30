@@ -138,10 +138,9 @@ function ContinueBar({ cart, cartHref }: { cart: CartView; cartHref: string }) {
         ? "Chưa lấy được giá."
         : !priced
           ? "Đang kiểm tra giá…"
-          : cart.source === "server"
-            ? // The checkout screen comes with FE #84.
-              "Màn đặt đơn sẽ mở trong bản cập nhật tới."
-            : null;
+          : null;
+  // Signed in: on to checkout (screen 5). A guest signs in first (screen 8) and comes back to this cart.
+  const next = cart.source === "server" ? cartHref.replace(/\/cart$/, "/checkout") : `/login?next=${encodeURIComponent(cartHref)}`;
   return (
     <div className="sticky bottom-0 grid gap-1.5 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       {reason ? (
@@ -154,8 +153,7 @@ function ContinueBar({ cart, cartHref }: { cart: CartView; cartHref: string }) {
           </span>
         </>
       ) : (
-        // Ordering needs an account (screen 8); after signing in the customer comes back here.
-        <Link href={`/login?next=${encodeURIComponent(cartHref)}`} className={cn(buttonVariants({ block: true, density: "touch" }), "no-underline")}>
+        <Link href={next} className={cn(buttonVariants({ block: true, density: "touch" }), "no-underline")}>
           Tiếp tục đặt đơn
         </Link>
       )}

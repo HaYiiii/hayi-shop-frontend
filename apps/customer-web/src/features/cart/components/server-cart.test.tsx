@@ -122,6 +122,8 @@ describe("Cart screen, signed in (API 03 §1)", () => {
     );
     renderCart();
     const hot = within(await screen.findByRole("article", { name: "Matcha latte nóng" }));
+    // Nothing blocks: on to checkout (screen 5, FE #84).
+    expect(screen.getByRole("link", { name: "Tiếp tục đặt đơn" })).toHaveAttribute("href", "/b/Q1-LELOI/checkout");
 
     await userEvent.click(hot.getByRole("button", { name: "Thêm 1 Matcha latte nóng" }));
     expect(await hot.findByText(/^165\.000\s₫$/)).toBeInTheDocument();
