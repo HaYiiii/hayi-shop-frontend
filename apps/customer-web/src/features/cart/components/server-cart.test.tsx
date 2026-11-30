@@ -1,0 +1,204 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ShopProviders } from "../../../lib/public-query";
+import { me } from "../../../test/customer-session";
+import type { ServerCart, ServerCartItem } from "../api/server-cart";
+import { type CartLine, cartKey } from "../local-cart";
+import { CartButton } from "./cart-button";
+import { CartScreen } from "./cart-screen";
+
+const item = (cartItemId: string, overrides: Partial<ServerCartItem> = {}): ServerCartItem => ({
+  cartItemId,
+  productId: "p-hot",
+  productName: "Matcha latte nóng",
+  variantId: "v-m",
+  variantName: "M",
+  options: [{ optionItemId: "i-fresh", optionGroupName: "Sữa", optionItemName: "Sữa tươi", extraPrice: 0 }],
+  note: null,
+  quantity: 2,
+  unitPrice: 55000,
+  lineTotal: 110000,
+  issues: [],
+  ...overrides,
+});
+
+const cartOf = (items: ServerCartItem[], version = 1): ServerCart => ({
+  cartId: "cart-1",
+  branchId: "b-q1",
+  version,
+  items,
+  couponCode: null,
+  provisionalSubtotal: items.reduce((sum, i) => sum + (i.lineTotal ?? 0), 0),
+  hasBlockingIssues: items.some((i) => i.issues.length > 0),
+  updatedAt: "2026-12-01T02:00:00Z",
+});
+
+const guestLine = (ref: string, productName: string): CartLine => ({
+  ref,
+  productId: `p-${ref}`,
+  productSlug: ref,
+  variantId: "v-m",
+  optionItemIds: [],
+  note: null,
+  quantity: 1,
+  label: { productName, variantName: "M", options: [], imageUrl: null },
+});
+
+const storeGuest = (branchId: string, ...lines: CartLine[]) => localStorage.setItem(cartKey(branchId), JSON.stringify({ v: 1, lines }));
+
+interface Call {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+/** A signed-in Customer's API: `/auth/me`, the cart, `/carts`; `answer` handles the rest (merge, changes). */
+function serveSignedIn(cart: () => ServerCart, answer: (call: Call) => Response | null = () => null) {
+  const calls: Call[] = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: Request) => {
+      const url = new URL(input.url);
+      const path = url.pathname.replace("/api/customer/v1", "");
+      const text = await input.text();
+      const call = { method: input.method, path, body: text ? (JSON.parse(text) as unknown) : null };
+      calls.push(call);
+      const special = answer(call);
+      if (special) return special;
+      if (path === "/auth/me") return Response.json(me);
+      if (input.method === "GET" && path === "/branches/b-q1/cart") return Response.json(cart());
+      if (path === "/carts") return Response.json({ items: [{ cartId: "cart-1", branchId: "b-q1", itemCount: 5, updatedAt: "2026-12-01T02:00:00Z" }] });
+      return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+    }),
+  );
+  return calls;
+}
+
+const renderCart = (withButton = false) =>
+  render(
+    <ShopProviders>
+      <CartScreen branchId="b-q1" branchCode="Q1-LELOI" branchName="Quận 1 · Lê Lợi" />
+      {withButton ? <CartButton branchId="b-q1" branchCode="Q1-LELOI" /> : null}
+    </ShopProviders>,
+  );
+
+beforeEach(() => localStorage.clear());
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Cart screen, signed in (API 03 §1)", () => {
+  it("shows the account's cart with the server's prices and issues; never asks resolve", async () => {
+    const calls = serveSignedIn(() =>
+      cartOf([item("ci-1"), item("ci-2", { productName: "Oat latte", lineTotal: 60000, quantity: 1, issues: [{ code: "VARIANT_SOLD_OUT", severity: "BLOCKING" }] })]),
+    );
+    renderCart();
+
+    const hot = within(await screen.findByRole("article", { name: "Matcha latte nóng" }));
+    expect(hot.getByText("M · Sữa tươi")).toBeInTheDocument();
+    expect(hot.getByText(/^110\.000\s₫$/)).toBeInTheDocument();
+    const oat = within(screen.getByRole("article", { name: "Oat latte" }));
+    expect(oat.getByText("Size M đang tạm hết. Bạn sửa món hoặc xoá món này.")).toBeInTheDocument();
+    expect(oat.getByRole("link", { name: "Sửa món" })).toHaveAttribute("href", "/b/Q1-LELOI/p/p-hot?edit=ci-2");
+    expect(within(screen.getByRole("region", { name: "Tạm tính" })).getByText(/^170\.000\s₫$/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tiếp tục đặt đơn" })).toBeDisabled();
+    expect(calls.some((c) => c.path.includes("resolve"))).toBe(false);
+  });
+
+  it("changes the quantity and removes items on the server", async () => {
+    let cart = cartOf([item("ci-1"), item("ci-2", { productName: "Oat latte", quantity: 1, lineTotal: 60000 })]);
+    const calls = serveSignedIn(
+      () => cart,
+      ({ method, path }) => {
+        if (method === "PATCH" && path === "/branches/b-q1/cart/items/ci-1") {
+          cart = cartOf([item("ci-1", { quantity: 3, lineTotal: 165000 }), cart.items[1] as ServerCartItem], 2);
+          return Response.json({ cart, cartItemId: "ci-1", merged: false });
+        }
+        if (method === "DELETE" && path === "/branches/b-q1/cart/items/ci-2") {
+          cart = cartOf([cart.items[0] as ServerCartItem], 3);
+          return Response.json(cart);
+        }
+        return null;
+      },
+    );
+    renderCart();
+    const hot = within(await screen.findByRole("article", { name: "Matcha latte nóng" }));
+
+    await userEvent.click(hot.getByRole("button", { name: "Thêm 1 Matcha latte nóng" }));
+    expect(await hot.findByText(/^165\.000\s₫$/)).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ quantity: 3 });
+
+    await userEvent.click(screen.getByRole("button", { name: "Xoá Oat latte" }));
+    await waitFor(() => expect(screen.queryByRole("article", { name: "Oat latte" })).not.toBeInTheDocument());
+  });
+
+  it("says why a change was refused, by code", async () => {
+    serveSignedIn(
+      () => cartOf([item("ci-1", { quantity: 99, lineTotal: 99 * 55000 })]),
+      ({ method }) =>
+        method === "DELETE" ? Response.json({ status: 404, code: "CART_ITEM_NOT_FOUND" }, { status: 404, headers: { "Content-Type": "application/problem+json" } }) : null,
+    );
+    renderCart();
+    const hot = within(await screen.findByRole("article", { name: "Matcha latte nóng" }));
+    expect(hot.getByRole("button", { name: "Thêm 1 Matcha latte nóng" })).toBeDisabled();
+
+    await userEvent.click(hot.getByRole("button", { name: "Xoá Matcha latte nóng" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Món này không còn trong giỏ. Giỏ hàng đã được tải lại.");
+  });
+});
+
+describe("Merging this device's cart after sign-in (Cart §6.8, Decision AX)", () => {
+  it("merges the Branch's guest cart once, clears it, keeps other Branches' carts, and tells about lines not merged", async () => {
+    storeGuest("b-q1", guestLine("l-1", "Matcha latte nóng"), guestLine("l-2", "Bánh matcha"), guestLine("l-3", "Oat latte"));
+    storeGuest("b-q3", guestLine("l-9", "Houjicha"));
+    let cart = cartOf([]);
+    const calls = serveSignedIn(
+      () => cart,
+      ({ method, path }) => {
+        if (method === "POST" && path === "/branches/b-q1/cart/merge") {
+          cart = cartOf([item("ci-1", { quantity: 1, lineTotal: 55000 }), item("ci-3", { productName: "Oat latte", quantity: 1, lineTotal: 60000, issues: [{ code: "OPTION_ITEM_SOLD_OUT", severity: "BLOCKING" }] })]);
+          return Response.json({
+            cart,
+            mergeResults: [
+              { ref: "l-1", result: "ADDED", cartItemId: "ci-1" },
+              { ref: "l-2", result: "REJECTED", issueCode: "PRODUCT_NOT_FOUND" },
+              { ref: "l-3", result: "ADDED_FLAGGED", cartItemId: "ci-3", issueCode: "OPTION_ITEM_SOLD_OUT" },
+            ],
+          });
+        }
+        return null;
+      },
+    );
+    // Two islands on the page: still one merge.
+    renderCart(true);
+
+    const notice = within(await screen.findByRole("status", { name: "Giỏ hàng trên máy này" }));
+    expect(notice.getByText(/Bánh matcha/).closest("li")).toHaveTextContent("Bánh matcha: Món này không còn trong menu của chi nhánh. Món này chưa được thêm vào giỏ.");
+    expect(notice.getByText(/Oat latte/).closest("li")).toHaveTextContent("Oat latte: Một lựa chọn của món đang tạm hết. Món vẫn ở trong giỏ để bạn sửa hoặc xoá.");
+    expect(await screen.findByRole("article", { name: "Matcha latte nóng" })).toBeInTheDocument();
+
+    const merges = calls.filter((c) => c.path.endsWith("/cart/merge"));
+    expect(merges).toHaveLength(1);
+    expect(merges[0]?.body).toEqual({
+      lines: [
+        { ref: "l-1", productId: "p-l-1", variantId: "v-m", optionItemIds: [], quantity: 1, note: null },
+        { ref: "l-2", productId: "p-l-2", variantId: "v-m", optionItemIds: [], quantity: 1, note: null },
+        { ref: "l-3", productId: "p-l-3", variantId: "v-m", optionItemIds: [], quantity: 1, note: null },
+      ],
+    });
+    await waitFor(() => expect(localStorage.getItem(cartKey("b-q1"))).toBeNull());
+    expect(localStorage.getItem(cartKey("b-q3"))).not.toBeNull();
+
+    // The count on the menu button is the account's (GET /carts).
+    expect(await screen.findByRole("link", { name: /^Giỏ hàng · 5 món/ })).toBeInTheDocument();
+
+    await userEvent.click(notice.getByRole("button", { name: "Đã hiểu" }));
+    expect(screen.queryByRole("status", { name: "Giỏ hàng trên máy này" })).not.toBeInTheDocument();
+  });
+
+  it("does not merge when the device's cart for the Branch is empty", async () => {
+    const calls = serveSignedIn(() => cartOf([item("ci-1")]));
+    renderCart();
+    await screen.findByRole("article", { name: "Matcha latte nóng" });
+    expect(calls.some((c) => c.path.endsWith("/cart/merge"))).toBe(false);
+  });
+});
