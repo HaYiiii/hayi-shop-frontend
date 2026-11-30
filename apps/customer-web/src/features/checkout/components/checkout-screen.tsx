@@ -1,5 +1,6 @@
 "use client";
 
+import { ApiError } from "@hayi/api-client";
 import { formatVnd } from "@hayi/domain-utils";
 import { Button, Card, Chip, Field, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
 import { useQuery } from "@tanstack/react-query";
@@ -42,6 +43,18 @@ function previewErrorText(code: string | undefined): string {
     default:
       return "Chưa tính được đơn. Kiểm tra kết nối rồi thử lại.";
   }
+}
+
+/**
+ * The typed recipient refused by the server (`400 VALIDATION_FAILED`, Decision AZ4): which field, from `errors[]`
+ * when it names one (else the phone, the usual culprit). `null` for any other failure.
+ */
+function refusedRecipient(error: unknown): { name: boolean; phone: boolean } | null {
+  if (!(error instanceof ApiError) || error.code !== "VALIDATION_FAILED") return null;
+  const fields = (error.problem.errors ?? []).map((e) => e.field.toLowerCase());
+  const name = fields.some((f) => f.includes("name"));
+  const phone = fields.some((f) => f.includes("phone"));
+  return name || phone ? { name, phone } : { name: false, phone: true };
 }
 
 const slotNote: Partial<Record<PickupSlots["days"][number]["slots"][number]["status"], string>> = {
@@ -104,12 +117,13 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
     [cart.items],
   );
   const notes = preview ? checkoutNotes(preview, names) : null;
+  const recipientInvalid = recipient ? refusedRecipient(checkout.error) : null;
 
   return (
     <>
       <main className="grid content-start gap-3 px-4 py-3 pb-48">
         <PickupCard branchName={branchName} slots={slots} pickup={pickup} onPick={setChosen} />
-        <RecipientCard current={preview?.recipient ?? null} onChange={setRecipient} />
+        <RecipientCard current={preview?.recipient ?? null} chosen={recipient} invalid={recipientInvalid} onChange={setRecipient} />
 
         <Card role="group" aria-labelledby="h-pay" className="gap-2">
           <h2 id="h-pay" className="text-body-lg font-semibold">
@@ -179,7 +193,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
             ))}
           </div>
         ) : null}
-        {checkout.error ? (
+        {checkout.error && !recipientInvalid ? (
           <div role="alert" className="grid justify-items-start gap-2">
             <p className="text-body">{previewErrorText(errorCode(checkout.error))}</p>
             <Button variant="outline" density="compact" onClick={checkout.retry}>
@@ -262,8 +276,21 @@ function PickupCard({
   );
 }
 
-function RecipientCard({ current, onChange }: { current: CheckoutPreview["recipient"] | null; onChange: (r: Recipient) => void }) {
-  const [editing, setEditing] = useState(false);
+interface RecipientCardProps {
+  /** Who the last preview used (the profile name and sign-in phone unless changed). */
+  current: CheckoutPreview["recipient"] | null;
+  /** What the customer typed, if anything; shown and kept even when the server refuses it. */
+  chosen: Recipient | null;
+  /** The server refused `chosen` (`400 VALIDATION_FAILED`): which field, if it said. */
+  invalid: { name: boolean; phone: boolean } | null;
+  onChange: (recipient: Recipient | null) => void;
+}
+
+function RecipientCard({ current, chosen, invalid, onChange }: RecipientCardProps) {
+  const [editingNow, setEditing] = useState(false);
+  // A refused recipient opens the form again, with what was typed.
+  const editing = editingNow || invalid !== null;
+  const shown = chosen ?? current;
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -286,26 +313,42 @@ function RecipientCard({ current, onChange }: { current: CheckoutPreview["recipi
         <form onSubmit={save} className="grid gap-3">
           <Field.Root>
             <Field.Label>Tên người nhận</Field.Label>
-            <Field.Input name="recipientName" autoComplete="name" defaultValue={current?.name ?? ""} required maxLength={128} density="touch" />
+            <Field.Input name="recipientName" autoComplete="name" defaultValue={shown?.name ?? ""} required maxLength={128} density="touch" />
+            {invalid?.name ? <Field.Error>Tên người nhận chưa đúng.</Field.Error> : null}
           </Field.Root>
           <Field.Root>
             <Field.Label>Số điện thoại</Field.Label>
-            <Field.Input name="recipientPhone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={current?.phone ?? ""} required density="touch" />
+            <Field.Input name="recipientPhone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={shown?.phone ?? ""} required density="touch" />
+            {invalid?.phone ? <Field.Error>Số điện thoại chưa đúng. Ví dụ: 0901 234 567.</Field.Error> : null}
           </Field.Root>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="submit" density="compact">
               Lưu
             </Button>
-            <Button type="button" variant="ghost" density="compact" onClick={() => setEditing(false)}>
-              Huỷ
-            </Button>
+            {chosen ? (
+              <Button
+                type="button"
+                variant="ghost"
+                density="compact"
+                onClick={() => {
+                  onChange(null);
+                  setEditing(false);
+                }}
+              >
+                Dùng thông tin tài khoản
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" density="compact" onClick={() => setEditing(false)}>
+                Huỷ
+              </Button>
+            )}
           </div>
         </form>
       ) : (
         <div className="flex flex-wrap items-center gap-x-1.5 text-body">
-          {current ? (
+          {shown ? (
             <span className="break-words">
-              {[current.name, current.phone].filter(Boolean).join(" · ") || "Chưa có tên và số điện thoại"}
+              {[shown.name, shown.phone].filter(Boolean).join(" · ") || "Chưa có tên và số điện thoại"}
             </span>
           ) : (
             <Skeleton className="h-5 w-40" />

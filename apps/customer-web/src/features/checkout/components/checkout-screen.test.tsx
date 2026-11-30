@@ -170,6 +170,51 @@ describe("Checkout screen (D3a screen 5, API 03 §2)", () => {
     expect(await screen.findByText("Lan · 0912345678")).toBeInTheDocument();
   });
 
+  it("keeps a recipient the server refused in the form, says which field, and can go back to the account's details", async () => {
+    const previews: PreviewBody[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path === "/api/customer/v1/auth/me") return Response.json(me);
+        if (path === "/api/customer/v1/branches/b-q1/cart") return Response.json(cart);
+        if (path.endsWith("/fulfillment/slots")) return Response.json(slots);
+        if (path.endsWith("/checkout/preview")) {
+          const body = (await input.json()) as PreviewBody;
+          previews.push(body);
+          if (body.recipient?.phone === "123") {
+            return Response.json(
+              { status: 400, code: "VALIDATION_FAILED", errors: [{ field: "recipient.phone", code: "INVALID" }] },
+              { status: 400, headers: { "Content-Type": "application/problem+json" } },
+            );
+          }
+          return Response.json(basePreview(body));
+        }
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+    await screen.findByText("Ngọc Hà · 0901234567");
+
+    await user.click(screen.getByRole("button", { name: "Đổi" }));
+    await user.clear(screen.getByLabelText("Tên người nhận"));
+    await user.type(screen.getByLabelText("Tên người nhận"), "Lan");
+    await user.clear(screen.getByLabelText("Số điện thoại"));
+    await user.type(screen.getByLabelText("Số điện thoại"), "123");
+    await user.click(screen.getByRole("button", { name: "Lưu" }));
+
+    // The form opens again with what was typed and the field the server named.
+    expect(await screen.findByText("Số điện thoại chưa đúng. Ví dụ: 0901 234 567.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tên người nhận")).toHaveValue("Lan");
+    expect(screen.getByLabelText("Số điện thoại")).toHaveValue("123");
+    expect(screen.getByLabelText("Số điện thoại")).toHaveAttribute("aria-invalid", "true");
+
+    await user.click(screen.getByRole("button", { name: "Dùng thông tin tài khoản" }));
+    expect(await screen.findByText("Ngọc Hà · 0901234567")).toBeInTheDocument();
+    expect(previews.at(-1)?.recipient).toBeUndefined();
+  });
+
   it("REQUIRES_ACKNOWLEDGMENT: shows the price increase and records agreement for that preview only", async () => {
     let fingerprint = "f-1";
     serve((body) => ({
