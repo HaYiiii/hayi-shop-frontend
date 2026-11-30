@@ -2,6 +2,7 @@ import { formatVnd } from "@hayi/domain-utils";
 import { StatusBadge, cn, focusRing } from "@hayi/ui";
 import Link from "next/link";
 import type { PublicBranch } from "../../branch/api/branches";
+import { CartButton } from "../../cart/components/cart-button";
 import { TabBar } from "../../shell/tab-bar";
 import { pickupText } from "../../branch/pickup-text";
 import type { MenuProduct, PublicMenu } from "../api/menu";
@@ -61,7 +62,8 @@ export function BranchMenu({ branch, menu, now = new Date() }: BranchMenuProps) 
         ) : null}
       </header>
 
-      <main className="mx-auto grid w-full max-w-content gap-6 px-4 pt-4 pb-24">
+      {/* Room for the tab bar and the cart button above it. */}
+      <main className="mx-auto grid w-full max-w-content gap-6 px-4 pt-4 pb-44">
         <h1 className="sr-only">{`Menu ${branch.name}`}</h1>
         {collections.map((collection) => (
           <section key={collection.collectionId} aria-labelledby={collection.anchor} className="grid gap-3">
@@ -109,6 +111,7 @@ export function BranchMenu({ branch, menu, now = new Date() }: BranchMenuProps) 
           )
         )}
       </main>
+      <CartButton branchId={branch.branchId} branchCode={branch.branchCode} />
       <TabBar current="menu" menuHref={`/b/${encodeURIComponent(branch.branchCode)}/menu`} />
     </>
   );

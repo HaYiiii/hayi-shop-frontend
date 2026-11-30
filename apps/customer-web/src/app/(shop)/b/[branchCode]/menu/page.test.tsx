@@ -1,7 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { cartKey } from "../../../../../features/cart/local-cart";
 import { aMenu } from "../../../../../features/menu/test/menu";
+import { PublicProviders } from "../../../../../lib/public-query";
 import MenuPage from "./page";
+
+/** The page inside the Branch layout's providers (the cart button prices from the browser). */
+const renderPage = (page: React.ReactNode) => render(<PublicProviders>{page}</PublicProviders>);
 
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
 vi.mock("next/navigation", () => ({
@@ -43,7 +48,7 @@ describe("Menu — /b/[branchCode]/menu (D3a screen 2)", () => {
   it("shows the Branch's menu by Category, with a bar that jumps to each Category", async () => {
     const calls = serve(() => Response.json(aMenu()));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     expect(calls).toContain("/api/public/v1/branches/b-q1/menu");
     expect(screen.getByRole("heading", { level: 1, name: "Menu Quận 1 · Lê Lợi" })).toBeInTheDocument();
@@ -65,7 +70,7 @@ describe("Menu — /b/[branchCode]/menu (D3a screen 2)", () => {
   it("marks products that cannot be ordered now", async () => {
     serve(() => Response.json(aMenu()));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     expect(within(screen.getByRole("link", { name: /^Matcha đá xay/ })).getByText("Hết món")).toBeInTheDocument();
     expect(within(screen.getByRole("link", { name: /^Bánh bông lan matcha/ })).getByText("Tạm ngưng")).toBeInTheDocument();
@@ -74,7 +79,7 @@ describe("Menu — /b/[branchCode]/menu (D3a screen 2)", () => {
   it("says so when the Branch has nothing on sale", async () => {
     serve(() => Response.json(aMenu({ categories: [] })));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     expect(screen.getByText(/Chi nhánh chưa có món nào đang bán/)).toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Danh mục" })).not.toBeInTheDocument();
@@ -89,7 +94,7 @@ describe("Menu — /b/[branchCode]/menu (D3a screen 2)", () => {
   it("offers a retry when the menu cannot be loaded", async () => {
     serve(() => Response.json({ status: 503, code: "SERVICE_UNAVAILABLE" }, { status: 503 }));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Chưa tải được menu.");
     expect(screen.getByRole("link", { name: "Thử lại" })).toHaveAttribute("href", "/b/Q1-LELOI/menu");
@@ -102,7 +107,7 @@ describe("Menu — /b/[branchCode]/menu (D3a screen 2)", () => {
       () => Response.json({ status: 503, code: "SERVICE_UNAVAILABLE" }, { status: 503 }),
     );
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     expect(screen.getByRole("alert")).toHaveTextContent("Chưa tải được danh sách chi nhánh.");
     expect(screen.getByRole("link", { name: "Thử lại" })).toHaveAttribute("href", "/b/Q1-LELOI/menu");
@@ -122,7 +127,7 @@ describe("Menu — outside selling hours (D3a screen 2b, FE #54)", () => {
     menu.categories[1]!.products[0] = { ...menu.categories[1]!.products[0]!, availability: "OUTSIDE_SELLING_HOURS" };
     serve(() => Response.json(menu));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     // evaluatedAt 2026-11-19T03:00:00Z = 10:00 in Asia/Ho_Chi_Minh.
     expect(within(screen.getByRole("link", { name: /^Bánh bông lan matcha/ })).getByText("Không bán lúc 10:00")).toBeInTheDocument();
@@ -135,7 +140,7 @@ describe("Menu — collections and tags (D3a screen 2b, FE #53)", () => {
       Response.json(aMenu({ collections: [{ collectionId: "col-thu", name: "Mùa thu", productIds: ["p-ice", "p-latte"] }] })),
     );
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     const collection = within(screen.getByRole("region", { name: "Mùa thu" }));
     expect(collection.getByText("Bộ sưu tập · 2 món")).toBeInTheDocument();
@@ -150,7 +155,7 @@ describe("Menu — collections and tags (D3a screen 2b, FE #53)", () => {
     menu.categories[1]!.products[0] = { ...menu.categories[1]!.products[0]!, tags: [{ slug: "it-ngot", name: "Ít ngọt" }] };
     serve(() => Response.json(menu));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     expect(within(screen.getByRole("link", { name: /^Bánh bông lan matcha/ })).getByText("Ít ngọt")).toBeInTheDocument();
   });
@@ -160,11 +165,56 @@ describe("Menu — tab bar (FE #70: Menu and Tài khoản only)", () => {
   it("links the Tài khoản tab to the account page", async () => {
     serve(() => Response.json(aMenu()));
 
-    render(await MenuPage(params("Q1-LELOI")));
+    renderPage(await MenuPage(params("Q1-LELOI")));
 
     const tabs = within(screen.getByRole("navigation", { name: "Điều hướng" }));
     expect(tabs.getByRole("link", { name: "Menu" })).toHaveAttribute("aria-current", "page");
     expect(tabs.getByRole("link", { name: "Menu" })).toHaveAttribute("href", "/b/Q1-LELOI/menu");
     expect(tabs.getByRole("link", { name: "Tài khoản" })).toHaveAttribute("href", "/account");
+  });
+});
+
+describe("Menu — cart button (D3a screen 2, FE #82)", () => {
+  afterEach(() => localStorage.clear());
+
+  it("shows Giỏ hàng · n món with the server's subtotal while this Branch's cart has items", async () => {
+    const line = (ref: string, variantId: string, quantity: number) => ({
+      ref,
+      productId: "p-hot",
+      productSlug: "matcha-latte-nong",
+      variantId,
+      optionItemIds: [],
+      note: null,
+      quantity,
+      label: { productName: "Matcha latte nóng", variantName: "M", options: [], imageUrl: null },
+    });
+    localStorage.setItem(cartKey("b-q1"), JSON.stringify({ v: 1, lines: [line("l-1", "v-m", 2), line("l-2", "v-l", 1)] }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path.endsWith("/catalog/resolve")) {
+          return Response.json({
+            fingerprint: "f",
+            lines: [
+              { ref: "l-1", valid: true, normalizedOptionItemIds: [], unitPrice: 55000, lineTotal: 110000, issues: [] },
+              { ref: "l-2", valid: true, normalizedOptionItemIds: [], unitPrice: 65000, lineTotal: 65000, issues: [] },
+            ],
+          });
+        }
+        return path.endsWith("/menu") ? Response.json(aMenu()) : Response.json({ items: [branch] });
+      }),
+    );
+
+    renderPage(await MenuPage(params("Q1-LELOI")));
+
+    const button = await screen.findByRole("link", { name: /^Giỏ hàng · 3 món 175\.000\s₫$/ });
+    expect(button).toHaveAttribute("href", "/b/Q1-LELOI/cart");
+  });
+
+  it("shows no cart button for an empty cart", async () => {
+    serve(() => Response.json(aMenu()));
+    renderPage(await MenuPage(params("Q1-LELOI")));
+    expect(screen.queryByRole("link", { name: /^Giỏ hàng/ })).not.toBeInTheDocument();
   });
 });
