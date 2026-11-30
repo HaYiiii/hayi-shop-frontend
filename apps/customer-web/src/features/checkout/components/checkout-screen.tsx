@@ -1,0 +1,394 @@
+"use client";
+
+import { ApiError } from "@hayi/api-client";
+import { formatVnd } from "@hayi/domain-utils";
+import { Button, Card, Chip, Field, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { type FormEvent, useMemo, useState } from "react";
+import { errorCode } from "../../../lib/customer-api";
+import { usePublicApi } from "../../../lib/public-query";
+import { type CartView, useCart } from "../../cart/use-cart";
+import { pickupSlotsQuery } from "../../fulfillment/api/slots";
+import {
+  type CheckoutPreview,
+  type ItemLabel,
+  type PaymentMethod,
+  type PickupChoice,
+  type PickupSlots,
+  bookable,
+  checkoutNotes,
+  dayLabel,
+  firstOpenSlot,
+  hasDiscount,
+  paymentText,
+} from "../checkout-view";
+import { type Recipient, useCheckoutPreview } from "../use-checkout-preview";
+
+interface CheckoutScreenProps {
+  branchId: string;
+  branchCode: string;
+  branchName: string;
+}
+
+/** Why the preview could not be had (Problem `code`). */
+function previewErrorText(code: string | undefined): string {
+  switch (code) {
+    case "VALIDATION_FAILED":
+      return "Thông tin người nhận chưa đúng. Kiểm tra lại tên và số điện thoại nhé.";
+    case "RATE_LIMITED":
+      return "Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé.";
+    case "BRANCH_NOT_FOUND":
+      return "Chi nhánh này hiện không nhận đơn.";
+    default:
+      return "Chưa tính được đơn. Kiểm tra kết nối rồi thử lại.";
+  }
+}
+
+/**
+ * The typed recipient refused by the server (`400 VALIDATION_FAILED`, Decision AZ4): which field, from `errors[]`
+ * when it names one (else the phone, the usual culprit). `null` for any other failure.
+ */
+function refusedRecipient(error: unknown): { name: boolean; phone: boolean } | null {
+  if (!(error instanceof ApiError) || error.code !== "VALIDATION_FAILED") return null;
+  const fields = (error.problem.errors ?? []).map((e) => e.field.toLowerCase());
+  const name = fields.some((f) => f.includes("name"));
+  const phone = fields.some((f) => f.includes("phone"));
+  return name || phone ? { name, phone } : { name: false, phone: true };
+}
+
+const slotNote: Partial<Record<PickupSlots["days"][number]["slots"][number]["status"], string>> = {
+  FULL: "đầy",
+  CUTOFF_PASSED: "đã qua giờ nhận",
+  CLOSED: "nghỉ",
+};
+
+/**
+ * D3a screen 5: pickup time, recipient, payment and the server's checkout preview (API 03 §2, Decision AZ). Every
+ * change asks for a new preview; totals and prices are the server's. "Đặt đơn" opens with Create Order (S5).
+ */
+export function CheckoutScreen({ branchId, branchCode, branchName }: CheckoutScreenProps) {
+  const cart = useCart(branchId);
+  const base = `/b/${encodeURIComponent(branchCode)}`;
+  const cartHref = `${base}/cart`;
+
+  return (
+    <div className="mx-auto grid min-h-dvh w-full max-w-content grid-rows-[auto_1fr] bg-cream">
+      <header className="flex items-center gap-2 border-b border-line bg-paper py-2 pr-2 pl-1">
+        <Link href={cartHref} aria-label="Quay lại giỏ hàng" className={cn("grid size-11 place-items-center rounded-full text-ink", focusRing)}>
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+            <path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </Link>
+        <h1 className="text-title">Đặt đơn · lấy tại quầy</h1>
+      </header>
+      {cart.source === "guest" ? (
+        <main className="grid content-start justify-items-start gap-3 px-4 py-6">
+          <p className="text-body">Bạn cần đăng nhập để đặt đơn.</p>
+          <Link href={`/login?next=${encodeURIComponent(`${base}/checkout`)}`} className={cn(buttonVariants({ density: "touch" }), "no-underline")}>
+            Đăng nhập
+          </Link>
+        </main>
+      ) : !cart.ready ? (
+        <SkeletonGroup label="Đang tải…" className="grid content-start gap-3 px-4 py-3">
+          <Skeleton className="h-32 rounded-lg" />
+          <Skeleton className="h-20 rounded-lg" />
+          <Skeleton className="h-28 rounded-lg" />
+        </SkeletonGroup>
+      ) : (
+        <CheckoutForm branchId={branchId} branchName={branchName} cart={cart} cartHref={cartHref} />
+      )}
+    </div>
+  );
+}
+
+function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: string; branchName: string; cart: CartView; cartHref: string }) {
+  const publicApi = usePublicApi();
+  const slots = useQuery(pickupSlotsQuery(publicApi, branchId, cart.itemCount));
+  const [chosen, setChosen] = useState<PickupChoice | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("PAY_AT_STORE");
+  const [recipient, setRecipient] = useState<Recipient | null>(null);
+  const pickup = chosen ?? (slots.data ? firstOpenSlot(slots.data) : null);
+  const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient });
+  const { preview } = checkout;
+
+  const names = useMemo(
+    () => new Map<string, ItemLabel>(cart.items.map((i) => [i.id, { productName: i.productName, variantName: i.variantName, options: i.options }])),
+    [cart.items],
+  );
+  const notes = preview ? checkoutNotes(preview, names) : null;
+  const recipientInvalid = recipient ? refusedRecipient(checkout.error) : null;
+
+  return (
+    <>
+      <main className="grid content-start gap-3 px-4 py-3 pb-48">
+        <PickupCard branchName={branchName} slots={slots} pickup={pickup} onPick={setChosen} />
+        <RecipientCard current={preview?.recipient ?? null} chosen={recipient} invalid={recipientInvalid} onChange={setRecipient} />
+
+        <Card role="group" aria-labelledby="h-pay" className="gap-2">
+          <h2 id="h-pay" className="text-body-lg font-semibold">
+            Thanh toán
+          </h2>
+          {(preview?.availablePaymentMethods ?? []).map((option) => (
+            <label
+              key={option.method}
+              className={cn(
+                "flex cursor-pointer items-start gap-3 rounded-md border border-line p-3",
+                paymentMethod === option.method && "border-matcha-700 bg-matcha-50",
+              )}
+            >
+              <input
+                type="radio"
+                name="paymentMethod"
+                value={option.method}
+                checked={paymentMethod === option.method}
+                onChange={() => setPaymentMethod(option.method)}
+                className="mt-0.5 size-5 accent-matcha-700"
+              />
+              <span className="grid">
+                <span className="text-body font-semibold">{paymentText[option.method].title}</span>
+                <span className="text-caption text-ink-muted">{paymentText[option.method].detail}</span>
+              </span>
+            </label>
+          ))}
+          {!preview && checkout.loading ? <Skeleton className="h-16 rounded-md" /> : null}
+        </Card>
+
+        {notes && notes.acknowledge.length > 0 ? (
+          <div role="alert" className="grid gap-2 rounded-md bg-warning-soft p-3 text-body font-medium text-warning">
+            {notes.acknowledge.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+            <label className="flex min-h-8 items-center gap-2.5 text-ink">
+              <input
+                type="checkbox"
+                name="acceptPriceChange"
+                checked={checkout.agreed}
+                onChange={(e) => checkout.agree(e.target.checked)}
+                className="size-5 accent-matcha-700"
+              />
+              Tôi đồng ý với giá mới
+            </label>
+          </div>
+        ) : null}
+        {notes && notes.blocking.length > 0 ? (
+          <div role="alert" className="grid justify-items-start gap-2 rounded-md bg-danger-soft p-3 text-body text-danger">
+            <p className="font-semibold">Đơn chưa đặt được:</p>
+            <ul className="grid list-disc gap-1 pl-5">
+              {notes.blocking.map((note) => (
+                <li key={note.text}>{note.text}</li>
+              ))}
+            </ul>
+            {notes.blocking.some((n) => n.fixInCart) ? (
+              <Link href={cartHref} className={cn(buttonVariants({ variant: "outline", density: "compact" }), "no-underline")}>
+                Sửa trong giỏ hàng
+              </Link>
+            ) : null}
+          </div>
+        ) : null}
+        {notes && notes.info.length > 0 ? (
+          <div role="status" className="grid gap-1 rounded-md bg-info-soft p-3 text-body text-ink">
+            {notes.info.map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+          </div>
+        ) : null}
+        {checkout.error && !recipientInvalid ? (
+          <div role="alert" className="grid justify-items-start gap-2">
+            <p className="text-body">{previewErrorText(errorCode(checkout.error))}</p>
+            <Button variant="outline" density="compact" onClick={checkout.retry}>
+              Thử lại
+            </Button>
+          </div>
+        ) : null}
+      </main>
+
+      <OrderBar preview={preview} loading={checkout.loading} />
+    </>
+  );
+}
+
+function PickupCard({
+  branchName,
+  slots,
+  pickup,
+  onPick,
+}: {
+  branchName: string;
+  slots: ReturnType<typeof useQuery<PickupSlots>>;
+  pickup: PickupChoice | null;
+  onPick: (choice: PickupChoice) => void;
+}) {
+  const days = slots.data?.days.filter((d) => d.isOpen) ?? [];
+  const day = days.find((d) => d.date === pickup?.date) ?? days[0];
+  return (
+    <Card role="group" aria-labelledby="h-time" className="gap-2.5">
+      <h2 id="h-time" className="text-body-lg font-semibold">
+        Giờ lấy <span className="font-normal text-ink-muted">{`· ${branchName}`}</span>
+      </h2>
+      {slots.isPending ? (
+        <Skeleton className="h-20 rounded-md" />
+      ) : slots.isError ? (
+        <div role="alert" className="grid justify-items-start gap-2">
+          <p className="text-body">Chưa tải được khung giờ lấy.</p>
+          <Button variant="outline" density="compact" onClick={() => void slots.refetch()}>
+            Thử lại
+          </Button>
+        </div>
+      ) : days.length === 0 || !pickup ? (
+        <p className="text-body text-ink-muted">Chưa có khung giờ nào nhận đơn trong những ngày tới.</p>
+      ) : (
+        <>
+          <div role="group" aria-label="Ngày" className="flex flex-wrap gap-2">
+            {days.map((d) => {
+              const first = d.slots.find((s) => bookable(s.status));
+              return (
+                <Chip
+                  key={d.date}
+                  pressed={d.date === day?.date}
+                  unavailable={!first}
+                  onClick={() => first && onPick({ date: d.date, slotStart: first.slotStart })}
+                >
+                  {dayLabel(d.date)}
+                </Chip>
+              );
+            })}
+          </div>
+          <div role="group" aria-label="Khung giờ" className="flex flex-wrap gap-2">
+            {day?.slots.map((s) => {
+              const note = slotNote[s.status];
+              return (
+                <Chip
+                  key={s.slotStart}
+                  pressed={pickup.date === day.date && pickup.slotStart === s.slotStart}
+                  unavailable={!bookable(s.status)}
+                  onClick={() => bookable(s.status) && onPick({ date: day.date, slotStart: s.slotStart })}
+                  className="tabular-nums"
+                >
+                  {note ? `${s.slotStart} · ${note}` : s.slotStart}
+                </Chip>
+              );
+            })}
+          </div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+interface RecipientCardProps {
+  /** Who the last preview used (the profile name and sign-in phone unless changed). */
+  current: CheckoutPreview["recipient"] | null;
+  /** What the customer typed, if anything; shown and kept even when the server refuses it. */
+  chosen: Recipient | null;
+  /** The server refused `chosen` (`400 VALIDATION_FAILED`): which field, if it said. */
+  invalid: { name: boolean; phone: boolean } | null;
+  onChange: (recipient: Recipient | null) => void;
+}
+
+function RecipientCard({ current, chosen, invalid, onChange }: RecipientCardProps) {
+  const [editingNow, setEditing] = useState(false);
+  // A refused recipient opens the form again, with what was typed.
+  const editing = editingNow || invalid !== null;
+  const shown = chosen ?? current;
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const text = (key: string) => {
+      const value = data.get(key);
+      return typeof value === "string" ? value.trim() : "";
+    };
+    const name = text("recipientName");
+    const phone = text("recipientPhone");
+    if (!name || !phone) return;
+    onChange({ name, phone });
+    setEditing(false);
+  }
+  return (
+    <Card role="group" aria-labelledby="h-who" className="gap-1.5">
+      <h2 id="h-who" className="text-body-lg font-semibold">
+        Người nhận
+      </h2>
+      {editing ? (
+        <form onSubmit={save} className="grid gap-3">
+          <Field.Root>
+            <Field.Label>Tên người nhận</Field.Label>
+            <Field.Input name="recipientName" autoComplete="name" defaultValue={shown?.name ?? ""} required maxLength={128} density="touch" />
+            {invalid?.name ? <Field.Error>Tên người nhận chưa đúng.</Field.Error> : null}
+          </Field.Root>
+          <Field.Root>
+            <Field.Label>Số điện thoại</Field.Label>
+            <Field.Input name="recipientPhone" type="tel" inputMode="tel" autoComplete="tel" defaultValue={shown?.phone ?? ""} required density="touch" />
+            {invalid?.phone ? <Field.Error>Số điện thoại chưa đúng. Ví dụ: 0901 234 567.</Field.Error> : null}
+          </Field.Root>
+          <div className="flex flex-wrap gap-2">
+            <Button type="submit" density="compact">
+              Lưu
+            </Button>
+            {chosen ? (
+              <Button
+                type="button"
+                variant="ghost"
+                density="compact"
+                onClick={() => {
+                  onChange(null);
+                  setEditing(false);
+                }}
+              >
+                Dùng thông tin tài khoản
+              </Button>
+            ) : (
+              <Button type="button" variant="ghost" density="compact" onClick={() => setEditing(false)}>
+                Huỷ
+              </Button>
+            )}
+          </div>
+        </form>
+      ) : (
+        <div className="flex flex-wrap items-center gap-x-1.5 text-body">
+          {shown ? (
+            <span className="break-words">
+              {[shown.name, shown.phone].filter(Boolean).join(" · ") || "Chưa có tên và số điện thoại"}
+            </span>
+          ) : (
+            <Skeleton className="h-5 w-40" />
+          )}
+          <Button variant="link" onClick={() => setEditing(true)}>
+            Đổi
+          </Button>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+/** Total from the server, and "Đặt đơn", which Create Order turns on in S5. */
+function OrderBar({ preview, loading }: { preview: CheckoutPreview | undefined; loading: boolean }) {
+  const discount = preview && hasDiscount(preview) ? preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal : 0;
+  return (
+    <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      <div className="mx-auto grid max-w-content gap-1.5">
+        {preview && discount > 0 ? (
+          <dl className="grid grid-cols-[1fr_auto] gap-x-3 text-body text-ink-muted">
+            <dt>Tạm tính</dt>
+            <dd className="text-right tabular-nums">{formatVnd(preview.totals.grossProductSubtotal)}</dd>
+            <dt>Khuyến mãi</dt>
+            <dd className="text-right tabular-nums">{`−${formatVnd(discount)}`}</dd>
+          </dl>
+        ) : null}
+        <div className="flex justify-between text-body-lg font-semibold">
+          <span>Tổng cộng</span>
+          <span className="tabular-nums" aria-busy={loading || undefined}>
+            {preview ? formatVnd(preview.totals.grandTotal) : "…"}
+          </span>
+        </div>
+        <Button block density="touch" disabled aria-describedby="order-note">
+          Đặt đơn
+        </Button>
+        <span id="order-note" className="text-center text-caption text-ink-muted">
+          Nút Đặt đơn sẽ mở trong bản cập nhật tới.
+        </span>
+      </div>
+    </div>
+  );
+}

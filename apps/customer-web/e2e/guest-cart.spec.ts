@@ -38,6 +38,22 @@ function resolve(body: ResolveBody) {
   };
 }
 
+/** Today and tomorrow in Branch time, with a few pickup slots. */
+function pickupSlots() {
+  const day = (offset: number) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(Date.now() + offset * 86_400_000));
+  return {
+    branchId: "b-q1",
+    fulfillmentType: "PICKUP",
+    timezone: "Asia/Ho_Chi_Minh",
+    asapAvailable: false,
+    days: [
+      { date: day(0), isOpen: true, slots: [{ slotStart: "23:30", slotEnd: "23:59", status: "FULL" }] },
+      { date: day(1), isOpen: true, slots: [{ slotStart: "09:00", slotEnd: "09:30", status: "AVAILABLE" }, { slotStart: "09:30", slotEnd: "10:00", status: "NEARLY_FULL" }] },
+    ],
+  };
+}
+
 let server: Server;
 const resolved: ResolveBody[] = [];
 
@@ -61,6 +77,7 @@ test.beforeAll(async () => {
     if (path === "/branches") return send(200, { items: [branch] });
     if (path === "/branches/b-q1/menu") return send(200, aMenu());
     if (path === "/branches/b-q1/products/matcha-latte-nong") return send(200, aProductDetail());
+    if (path === "/branches/b-q1/fulfillment/slots") return send(200, pickupSlots());
     send(404, { status: 404, code: "NOT_FOUND" });
   });
   await new Promise<void>((done) => server.listen(MOCK_PORT, done));
@@ -179,4 +196,69 @@ test("Guest: adds a product, signs in, and the cart joins the account's cart (FE
     lines: [{ ref: expect.stringMatching(/^l-/), productId: "p-hot", variantId: "v-m", optionItemIds: ["i-fresh"], quantity: 1, note: null }],
   });
   expect(await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("hayi.cart.")))).toEqual([]);
+});
+
+test("Signed in: from the cart to checkout, previews the first open slot and agrees to a price increase (FE #84)", async ({ page }) => {
+  const previews: { fulfillment: { requestedDate: string; slotStart: string } }[] = [];
+  const cart = {
+    cartId: "cart-1",
+    branchId: "b-q1",
+    version: 2,
+    items: [
+      { cartItemId: "ci-1", productId: "p-hot", productName: "Matcha latte nóng", variantId: "v-m", variantName: "M", options: [], note: null, quantity: 2, unitPrice: 70000, lineTotal: 140000, issues: [] },
+    ],
+    couponCode: null,
+    provisionalSubtotal: 140000,
+    hasBlockingIssues: false,
+    updatedAt: "2026-12-01T02:00:00Z",
+  };
+  await page.route("**/api/customer/v1/**", async (route) => {
+    const request = route.request();
+    const key = `${request.method()} ${new URL(request.url()).pathname.replace("/api/customer/v1", "")}`;
+    if (key === "GET /auth/me") return route.fulfill({ json: { userId: "u", customerId: "c", displayName: "Ngọc Hà", phoneMasked: "+8490*****567" } });
+    if (key === "GET /branches/b-q1/cart") return route.fulfill({ json: cart });
+    if (key === "GET /carts") return route.fulfill({ json: { items: [{ cartId: "cart-1", branchId: "b-q1", itemCount: 2, updatedAt: cart.updatedAt }] } });
+    if (key === "POST /branches/b-q1/checkout/preview") {
+      const body = request.postDataJSON() as (typeof previews)[number];
+      previews.push(body);
+      const f = body.fulfillment;
+      return route.fulfill({
+        json: {
+          pricingResult: "REQUIRES_ACKNOWLEDGMENT",
+          fingerprint: `fp-${f.requestedDate}-${f.slotStart}`,
+          cartVersion: 2,
+          lines: [{ cartItemId: "ci-1", quantity: 2, unitPrice: 70000, previousUnitPrice: 65000, priceChange: "INCREASED", grossLineTotal: 140000, productDiscountAmount: 0, orderDiscountAllocated: 0, netLineTotal: 140000, issues: [{ code: "PRICE_INCREASED", severity: "ACK_REQUIRED", cartItemId: "ci-1" }] }],
+          appliedPromotions: [],
+          coupon: null,
+          totals: { grossProductSubtotal: 140000, productDiscountTotal: 0, orderDiscountTotal: 0, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 140000 },
+          fulfillment: { status: "OK", requestedDate: f.requestedDate, slotStart: f.slotStart, slotEnd: "09:30" },
+          recipient: { name: "Ngọc Hà", phone: "0901234567" },
+          payment: { method: "PAY_AT_STORE", prepaymentRequirement: "NOT_REQUIRED", requiredPrepaymentAmount: 0 },
+          availablePaymentMethods: [{ method: "PAY_AT_STORE", prepaymentRequirement: "NOT_REQUIRED", requiredPrepaymentAmount: 0 }],
+          issues: [{ code: "PRICE_INCREASED", severity: "ACK_REQUIRED", cartItemId: "ci-1" }],
+        },
+      });
+    }
+    return route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ status: 404, code: "NOT_FOUND" }) });
+  });
+
+  await page.goto("/b/Q1-LELOI/cart");
+  await page.getByRole("link", { name: "Tiếp tục đặt đơn" }).click();
+  await expect(page).toHaveURL(/\/b\/Q1-LELOI\/checkout$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Đặt đơn · lấy tại quầy" })).toBeVisible();
+
+  // Today has no open slot: the first open one is tomorrow 09:00.
+  await expect(page.getByRole("button", { name: "09:00" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByText(/^140\.000\s₫$/)).toBeVisible();
+  await expect(page.getByText("Ngọc Hà · 0901234567")).toBeVisible();
+  const agree = page.getByRole("checkbox", { name: "Tôi đồng ý với giá mới" });
+  await agree.check();
+  await snap(page, "5-checkout");
+  expect(previews[0]?.fulfillment.slotStart).toBe("09:00");
+
+  await page.getByRole("button", { name: "09:30" }).click();
+  await expect.poll(() => previews.at(-1)?.fulfillment.slotStart).toBe("09:30");
+  // A new preview needs agreeing again.
+  await expect(agree).not.toBeChecked();
+  await expect(page.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
 });
