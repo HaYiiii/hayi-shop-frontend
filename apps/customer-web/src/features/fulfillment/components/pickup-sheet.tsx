@@ -107,7 +107,7 @@ function PickupSheetBody({ branchId, branchName, onDone }: { branchId: string; b
                       key={s.slotStart}
                       pressed={choice?.date === day.date && choice.slotStart === s.slotStart}
                       unavailable={!can}
-                      className="justify-center tabular-nums"
+                      className="h-11 justify-center px-2 text-label whitespace-nowrap tabular-nums"
                       onClick={() => can && setPicked({ date: day.date, slotStart: s.slotStart })}
                     >
                       {note && s.status !== "CUTOFF_PASSED" ? `${s.slotStart} · ${note}` : s.slotStart}
