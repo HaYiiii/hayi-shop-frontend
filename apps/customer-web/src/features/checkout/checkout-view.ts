@@ -1,42 +1,12 @@
-import type { CustomerComponents, PublicComponents } from "@hayi/api-client";
-import { formatVnd, todayInBranch } from "@hayi/domain-utils";
+import type { CustomerComponents } from "@hayi/api-client";
+import { formatVnd } from "@hayi/domain-utils";
 import { type ItemNames, issueSentence } from "../cart/cart-view";
+
+export { type PickupChoice, type PickupSlots, bookable, dayLabel, firstOpenSlot } from "../fulfillment/pickup-choice";
 
 export type CheckoutPreview = CustomerComponents["schemas"]["CheckoutPricingResult"];
 export type CheckoutIssue = CustomerComponents["schemas"]["CheckoutIssue"];
 export type PaymentMethod = CustomerComponents["schemas"]["CheckoutPaymentOption"]["method"];
-export type PickupSlots = PublicComponents["schemas"]["PickupSlots"];
-
-/** The pickup time the preview is asked about: a slot start on a date, both in Branch time. */
-export interface PickupChoice {
-  date: string;
-  slotStart: string;
-}
-
-const weekday = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
-
-/** "Hôm nay", "Mai 02/12", "T7 05/12" for a calendar date (`yyyy-MM-dd`, Branch time; D3a screen 5). */
-export function dayLabel(date: string, now: Date = new Date()): string {
-  const day = new Date(`${date}T00:00:00Z`);
-  const days = Math.round((day.getTime() - Date.parse(`${todayInBranch(now)}T00:00:00Z`)) / 86_400_000);
-  const dm = `${String(day.getUTCDate()).padStart(2, "0")}/${String(day.getUTCMonth() + 1).padStart(2, "0")}`;
-  if (days === 0) return "Hôm nay";
-  if (days === 1) return `Mai ${dm}`;
-  return `${weekday[day.getUTCDay()] ?? ""} ${dm}`;
-}
-
-/** Slots that can be picked (Decision T4): a guide only, capacity is claimed when the order is created. */
-export const bookable = (status: PickupSlots["days"][number]["slots"][number]["status"]) => status === "AVAILABLE" || status === "NEARLY_FULL";
-
-/** The first slot that can still be booked, or `null` when none is open in the coming days. */
-export function firstOpenSlot(slots: PickupSlots): PickupChoice | null {
-  for (const day of slots.days) {
-    if (!day.isOpen) continue;
-    const slot = day.slots.find((s) => bookable(s.status));
-    if (slot) return { date: day.date, slotStart: slot.slotStart };
-  }
-  return null;
-}
 
 /** What the customer needs to know about one cart item. */
 export interface ItemLabel extends ItemNames {

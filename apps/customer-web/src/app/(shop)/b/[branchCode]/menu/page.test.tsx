@@ -14,6 +14,12 @@ vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
   },
+  useRouter: () => ({ refresh: vi.fn() }),
+}));
+/** The visitor's pickup-choice cookie (FE #85), as the Server Component reads it. */
+let pickupCookie: string | undefined;
+vi.mock("next/headers", () => ({
+  cookies: () => Promise.resolve({ get: (name: string) => (name === "hy_pickup" && pickupCookie ? { value: pickupCookie } : undefined) }),
 }));
 
 const branch = {
@@ -45,6 +51,64 @@ const params = (branchCode: string) => ({ params: Promise.resolve({ branchCode }
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  pickupCookie = undefined;
+});
+
+describe("Menu — pickup time (FE #85, Decision AK2)", () => {
+  /** Records the menu's `at`. */
+  function serveAt(earliestPickupAt: string | null) {
+    const ats: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((input: Request | string) => {
+        const url = new URL(typeof input === "string" ? input : input.url);
+        const session = signedOutAnswer(url);
+        if (session) return Promise.resolve(session);
+        if (url.pathname.endsWith("/menu")) {
+          ats.push(url.searchParams.get("at"));
+          return Promise.resolve(Response.json(aMenu()));
+        }
+        return Promise.resolve(Response.json({ items: [{ ...branch, earliestPickupAt }] }));
+      }),
+    );
+    return ats;
+  }
+
+  it("evaluates the menu at the Branch's earliest pickup when no time is chosen", async () => {
+    const ats = serveAt("2026-12-01T08:00:00Z");
+    renderPage(await MenuPage(params("Q1-LELOI")));
+    expect(ats).toEqual(["2026-12-01T08:00:00Z"]);
+    expect(screen.getByRole("button", { name: /^Lấy sớm nhất/ })).toHaveAttribute("aria-haspopup", "dialog");
+  });
+
+  it("evaluates the menu at the chosen pickup time and names it on the chip", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T03:00:00Z"));
+    pickupCookie = "b-q1|2026-12-02|09:30";
+    const ats = serveAt("2026-12-01T08:00:00Z");
+    renderPage(await MenuPage(params("Q1-LELOI")));
+    expect(ats).toEqual(["2026-12-02T02:30:00.000Z"]);
+    expect(screen.getByRole("button", { name: "Lấy 09:30 · Mai 02/12" })).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("forgets a chosen time that has passed: the earliest pickup again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T08:00:00Z")); // 15:00 Branch time
+    pickupCookie = "b-q1|2026-12-01|09:00";
+    const ats = serveAt("2026-12-01T08:30:00Z");
+    renderPage(await MenuPage(params("Q1-LELOI")));
+    expect(ats).toEqual(["2026-12-01T08:30:00Z"]);
+    expect(screen.queryByRole("button", { name: /09:00/ })).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
+  it("ignores a time chosen at another Branch", async () => {
+    pickupCookie = "b-q3|2026-12-02|09:30";
+    const ats = serveAt(null);
+    renderPage(await MenuPage(params("Q1-LELOI")));
+    expect(ats).toEqual([null]);
+  });
 });
 
 describe("Menu — /b/[branchCode]/menu (D3a screen 2)", () => {

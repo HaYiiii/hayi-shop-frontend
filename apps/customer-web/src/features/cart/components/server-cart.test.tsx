@@ -146,6 +146,27 @@ describe("Cart screen, signed in (API 03 §1)", () => {
     await userEvent.click(hot.getByRole("button", { name: "Xoá Matcha latte nóng" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Món này không còn trong giỏ. Giỏ hàng đã được tải lại.");
   });
+
+  it("reads the account's cart at the chosen pickup time (FE #85, Decision AV)", async () => {
+    document.cookie = `hy_pickup=${encodeURIComponent("b-q1|2099-12-02|09:30")}; Path=/`;
+    const ats: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const url = new URL(input.url);
+        if (url.pathname === "/api/customer/v1/auth/me") return Response.json(me);
+        if (url.pathname === "/api/customer/v1/branches/b-q1/cart") {
+          ats.push(url.searchParams.get("at"));
+          return Response.json(cartOf([item("ci-1")]));
+        }
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+    renderCart();
+    await screen.findByRole("article", { name: "Matcha latte nóng" });
+    expect(ats).toEqual(["2099-12-02T02:30:00.000Z"]);
+    document.cookie = "hy_pickup=; Path=/; Max-Age=0";
+  });
 });
 
 describe("Merging this device's cart after sign-in (Cart §6.8, Decision AX)", () => {

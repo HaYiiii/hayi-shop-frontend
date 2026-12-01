@@ -5,23 +5,27 @@ import type { PublicBranch } from "../../branch/api/branches";
 import { CartButton } from "../../cart/components/cart-button";
 import { TabBar } from "../../shell/tab-bar";
 import { pickupText } from "../../branch/pickup-text";
+import { PickupChip } from "../../fulfillment/components/pickup-sheet";
+import { type PickupChoice, pickupLabel } from "../../fulfillment/pickup-choice";
 import type { MenuProduct, PublicMenu } from "../api/menu";
 import { availabilityText, menuCollections, menuJumps, menuSections } from "../menu-sections";
 
 interface BranchMenuProps {
   branch: PublicBranch;
   menu: PublicMenu;
+  /** The pickup time chosen on this device (FE #85); `null`: the earliest pickup. */
+  pickup?: PickupChoice | null;
   now?: Date;
 }
 
 /**
- * D3a screen 2: a Branch's menu by Category, with a sticky bar that jumps to each root Category.
- * Server-rendered (no client JS): the bar is plain links to anchors.
+ * D3a screen 2: a Branch's menu by Category, with a sticky bar that jumps to each root Category. Server-rendered;
+ * the pickup chip (D3g) is the one client island in the header.
  */
-export function BranchMenu({ branch, menu, now = new Date() }: BranchMenuProps) {
+export function BranchMenu({ branch, menu, pickup = null, now = new Date() }: BranchMenuProps) {
   const sections = menuSections(menu);
   const jumps = menuJumps(menu);
-  const pickup = pickupText(branch.earliestPickupAt, now);
+  const earliest = pickupText(branch.earliestPickupAt, now);
   const collections = menuCollections(menu);
   const productHref = (product: MenuProduct) => `/b/${encodeURIComponent(branch.branchCode)}/p/${encodeURIComponent(product.slug)}`;
 
@@ -39,7 +43,7 @@ export function BranchMenu({ branch, menu, now = new Date() }: BranchMenuProps) 
               {branch.name} <span aria-hidden="true">▾</span>
             </span>
           </Link>
-          <span className={cn("ml-auto text-label tabular-nums", pickup.today ? "font-medium" : "text-ink-muted")}>{pickup.text}</span>
+          <PickupChip branchId={branch.branchId} branchName={branch.name} label={pickup ? pickupLabel(pickup, now) : earliest.text} />
         </div>
         {jumps.length > 0 ? (
           <nav aria-label="Danh mục" className="mx-auto w-full max-w-content">
@@ -111,7 +115,7 @@ export function BranchMenu({ branch, menu, now = new Date() }: BranchMenuProps) 
           )
         )}
       </main>
-      <CartButton branchId={branch.branchId} branchCode={branch.branchCode} />
+      <CartButton branchId={branch.branchId} branchCode={branch.branchCode} earliestPickupAt={branch.earliestPickupAt} />
       <TabBar current="menu" menuHref={`/b/${encodeURIComponent(branch.branchCode)}/menu`} />
     </>
   );

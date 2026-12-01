@@ -349,7 +349,8 @@ export interface paths {
         /**
          * Activate a DRAFT or INACTIVE Branch
          * @description `BRANCH_MANAGE` at that Branch. `DRAFT/INACTIVE → ACTIVE` (Branch §4.3); sets `activatedAt` to now.
-         *     Any other status → `409 BRANCH_INVALID_TRANSITION`. Optional `If-Match`. Audited. Requires `X-CSRF-Token`.
+         *     Any other status → `409 BRANCH_INVALID_TRANSITION`. Optional `If-Match`. Optional `Idempotency-Key`: a replay
+         *     neither transitions nor audits again. Audited. Requires `X-CSRF-Token`.
          */
         post: operations["activateBranch"];
         delete?: never;
@@ -374,7 +375,7 @@ export interface paths {
          * Deactivate an ACTIVE Branch
          * @description `BRANCH_MANAGE` at that Branch. `ACTIVE → INACTIVE` (Branch §4.3). Blocked while other modules report open
          *     commitments → `409 BRANCH_HAS_OPEN_COMMITMENTS` with `conflicts[]` (Decision P3). Optional `If-Match`.
-         *     Audited. Requires `X-CSRF-Token`.
+         *     Optional `Idempotency-Key`: a replay neither transitions nor audits again. Audited. Requires `X-CSRF-Token`.
          */
         post: operations["deactivateBranch"];
         delete?: never;
@@ -399,7 +400,9 @@ export interface paths {
          * Close a Branch for good
          * @description `BRANCH_MANAGE` at that Branch **with a fresh step-up** (missing → `403 STEP_UP_REQUIRED`, Decision P4).
          *     `DRAFT/ACTIVE/INACTIVE → CLOSED`, terminal; sets `closedAt`. Blocked by open commitments like deactivate.
-         *     Optional `If-Match`. Audited. Requires `X-CSRF-Token`.
+         *     Optional `If-Match`. Optional `Idempotency-Key`: a replay neither transitions nor audits again; after
+         *     `403 STEP_UP_REQUIRED` the client steps up and resends the same key (API 01 §8). Audited. Requires
+         *     `X-CSRF-Token`.
          */
         post: operations["closeBranch"];
         delete?: never;
@@ -1532,7 +1535,9 @@ export interface paths {
          *     assignments → `422 ASSIGNMENT_PRIMARY_CONFLICT`, two at one Branch → `422 ASSIGNMENT_DUPLICATE_ACTIVE`, unknown
          *     Branch → `404 BRANCH_NOT_FOUND`, closed → `409 BRANCH_INVALID_TRANSITION`. `INVITATION` →
          *     `422 STAFF_INVITATION_UNAVAILABLE`. A new User gets a temporary password, returned once and never logged; it
-         *     must be changed at first login (K3). No `Idempotency-Key` yet (S5). Audited. Requires `X-CSRF-Token`.
+         *     must be changed at first login (K3). Optional `Idempotency-Key`: a replay returns the first `201` and body but
+         *     `temporaryPassword: null`, as the password is never stored (Decision AY2); a lost first response is recovered
+         *     with `POST /staff/{staffId}/reset-password`. Audited. Requires `X-CSRF-Token`.
          */
         post: operations["createStaff"];
         delete?: never;
@@ -2239,7 +2244,7 @@ export interface components {
             /** Format: uuid */
             userId: string;
             linkedExistingUser: boolean;
-            /** @description Shown once, for a new User only. */
+            /** @description Shown once, for a new User only; `null` on an `Idempotency-Key` replay. */
             temporaryPassword: string | null;
             mfaEnrollmentRequired: boolean;
         };
@@ -3421,6 +3426,14 @@ export interface components {
          *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
          */
         IfMatch: string;
+        /**
+         * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+         *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+         *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+         *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+         *     again (e.g. after `403 STEP_UP_REQUIRED`).
+         */
+        IdempotencyKeyOptional: string;
         /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
         IfMatchOptional: string;
         /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
@@ -3885,6 +3898,14 @@ export interface operations {
                 "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
             };
             path: {
                 /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
@@ -3904,6 +3925,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -3919,6 +3941,14 @@ export interface operations {
                 "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
             };
             path: {
                 /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
@@ -3938,6 +3968,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -3953,6 +3984,14 @@ export interface operations {
                 "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
             };
             path: {
                 /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
@@ -3972,6 +4011,7 @@ export interface operations {
                     "application/json": components["schemas"]["Branch"];
                 };
             };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
@@ -5812,6 +5852,14 @@ export interface operations {
             header?: {
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
             };
             path?: never;
             cookie?: never;

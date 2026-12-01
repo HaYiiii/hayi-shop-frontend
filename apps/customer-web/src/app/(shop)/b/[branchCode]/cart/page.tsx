@@ -25,5 +25,5 @@ export default async function CartPage({ params }: { params: Promise<{ branchCod
   }
   const branch = branchOf(result, branchCode);
   if (!branch) notFound();
-  return <CartScreen branchId={branch.branchId} branchCode={branch.branchCode} branchName={branch.name} />;
+  return <CartScreen branchId={branch.branchId} branchCode={branch.branchCode} branchName={branch.name} earliestPickupAt={branch.earliestPickupAt} />;
 }

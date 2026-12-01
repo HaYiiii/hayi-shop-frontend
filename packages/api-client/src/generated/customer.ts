@@ -470,6 +470,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Place a PICKUP order from the caller's Cart at a Branch
+         * @description Creates the Order from the **server-side Cart** of `branchId` (API 03 §3, Aggregate Map T1, Decision E1); the
+         *     client never sends lines or prices. One transaction revalidates the Catalog, reprices, checks the slot,
+         *     compares the fingerprint, claims slot capacity atomically, creates the Order `PENDING` and its Payment, and
+         *     writes the `OrderCreated` outbox event; after the commit the Cart becomes `CONVERTED` (Decision BA4). A failed
+         *     create leaves the Cart unchanged.
+         *     S5 scope (Decision BA5): PICKUP `SCHEDULED` only; `PAY_AT_STORE` only (`MANUAL_QR_TRANSFER` →
+         *     `422 CHECKOUT_BLOCKED` with `PAYMENT_METHOD_NOT_AVAILABLE`); no coupon (`couponCode` set → `400`).
+         *     `Idempotency-Key` is **required** (missing → `428 IDEMPOTENCY_KEY_REQUIRED`; API README §7). `cartVersion` other
+         *     than the Cart's, or no Cart → `409 CART_CHANGED` (preview again). Any `BLOCKING` issue → `422 CHECKOUT_BLOCKED`
+         *     with `issues[]`. A price increase not acknowledged with the current fingerprint → `422 PRICING_ACK_REQUIRED`
+         *     with the new `pricing` (a `CheckoutPricingResult`). The slot filled since the preview → `422 SLOT_FULL` (no
+         *     other slot is chosen). A price that cannot be determined → `503 PRICING_UNAVAILABLE`. Branch unknown or not
+         *     `ACTIVE` → `404`. Requires `X-CSRF-Token`.
+         */
+        post: operations["createOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -848,6 +880,76 @@ export interface components {
             cart: components["schemas"]["Cart"];
             mergeResults: components["schemas"]["CartMergeLineResult"][];
         };
+        CreateOrderRequest: {
+            /** Format: uuid */
+            branchId: string;
+            /**
+             * Format: int64
+             * @description The `cartVersion` of the preview the Customer saw.
+             */
+            cartVersion: number;
+            fulfillment: {
+                /** @enum {string} */
+                type: "PICKUP";
+                /** @enum {string} */
+                timing: "SCHEDULED" | "ASAP";
+                /** Format: date */
+                requestedDate: string;
+                /** @description `HH:mm`, the start of a slot that day. */
+                slotStart: string;
+            };
+            recipient?: {
+                name: string;
+                /** @description A Vietnamese phone. */
+                phone: string;
+            } | null;
+            /** @description Not accepted until S11: any value → `400`. */
+            couponCode?: string | null;
+            /**
+             * @description Default `PAY_AT_STORE`.
+             * @enum {string}
+             */
+            paymentMethod?: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            customerNote?: string | null;
+            /** @description The preview's `fingerprint`, sent when the Customer agreed to a price increase. */
+            acknowledgedFingerprint?: string | null;
+        };
+        OrderPaymentSummary: {
+            /** Format: uuid */
+            paymentId: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** @enum {string} */
+            settlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            /**
+             * Format: date-time
+             * @description `null` for `PAY_AT_STORE`.
+             */
+            paymentDueAt: string | null;
+            /**
+             * @description `null` for `PAY_AT_STORE`.
+             * @enum {string|null}
+             */
+            nextAction: "PAY_BY_QR" | null;
+        };
+        OrderPlaced: {
+            /** Format: uuid */
+            orderId: string;
+            /** @description `HY` + `yyMMdd` + 5 random base32 characters (ERD README O1). */
+            orderCode: string;
+            /** @enum {string} */
+            status: "PENDING";
+            /** Format: int64 */
+            grandTotal: number;
+            payment: components["schemas"]["OrderPaymentSummary"];
+        };
+        CheckoutProblem: components["schemas"]["Problem"] & {
+            /** @description With `CHECKOUT_BLOCKED`. */
+            issues?: components["schemas"]["CheckoutIssue"][];
+            pricing?: components["schemas"]["CheckoutPricingResult"];
+        };
         CartItemProblem: components["schemas"]["Problem"] & {
             issues?: components["schemas"]["CartIssue"][];
         };
@@ -1002,6 +1104,14 @@ export interface components {
     parameters: {
         /** @description Opaque refresh token; missing or unknown → `401 AUTH_REQUIRED`. */
         RefreshTokenCookie: string;
+        /**
+         * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+         *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+         *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+         *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+         *     same key runs again.
+         */
+        IdempotencyKeyRequired: string;
         /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
         CsrfHeader: string;
         BranchIdPath: string;
@@ -1631,6 +1741,83 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["BranchNotFound"];
+        };
+    };
+    createOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order was placed. */
+            201: {
+                headers: {
+                    /** @description URL of the new Order. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPlaced"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
+            /** @description `CART_CHANGED`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `CHECKOUT_BLOCKED` with `issues[]`, `PRICING_ACK_REQUIRED` with `pricing`, or `SLOT_FULL` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["CheckoutProblem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PRICING_UNAVAILABLE` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

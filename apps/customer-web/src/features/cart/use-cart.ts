@@ -134,7 +134,9 @@ const serverItem = (item: ServerCartItem): CartItemView => {
  * sign-in, this device's cart for the Branch is merged into the account's once (Cart §6.8) and then cleared; the
  * device's carts for other Branches stay.
  */
-export function useCart(branchId: string): CartView {
+export function useCart(branchId: string, at?: string): CartView {
+  // `at`: the pickup time the cart is priced at (FE #85, Decision AV / AK4); none = now.
+  const atKey = at ?? "now";
   const api = useCustomerApi();
   const queryClient = useQueryClient();
   const source = useCartSource();
@@ -149,7 +151,7 @@ export function useCart(branchId: string): CartView {
         : [],
     [source, local.lines],
   );
-  const resolve = useResolve(branchId, request);
+  const resolve = useResolve(branchId, request, at);
 
   // The latest merge of this Branch's device cart, whichever island on the page started it.
   const mergeKey = ["cart", "merge", branchId] as const;
@@ -158,14 +160,14 @@ export function useCart(branchId: string): CartView {
   // The account's cart is read only once this device's cart has joined it (or the merge failed): a read that started
   // before the merge could answer after it and show the cart without the merged items.
   const waitingForMerge = mergeStatus === "pending" || (local.lines.length > 0 && !mergeFailed);
-  const server = useQuery({ ...serverCartQuery(api, branchId), enabled: source === "server" && !waitingForMerge });
+  const server = useQuery({ ...serverCartQuery(api, branchId, at), enabled: source === "server" && !waitingForMerge });
 
   const merge = useMutation({
     mutationKey: mergeKey,
-    mutationFn: (lines: CartLine[]) => mergeGuestCart(api, branchId, toMergeLines(lines)),
+    mutationFn: (lines: CartLine[]) => mergeGuestCart(api, branchId, toMergeLines(lines), at),
     onSuccess: async (answer, lines) => {
       await queryClient.cancelQueries({ queryKey: serverCartKey(branchId) });
-      queryClient.setQueryData(serverCartKey(branchId), answer.cart);
+      queryClient.setQueryData(serverCartKey(branchId, atKey), answer.cart);
       void queryClient.invalidateQueries({ queryKey: cartsKey });
       const notes = mergeNotes(lines, answer.mergeResults);
       if (notes.length > 0) queryClient.setQueryData(mergeNotesKey(branchId), notes);
@@ -185,15 +187,16 @@ export function useCart(branchId: string): CartView {
   const notes = useQuery({ queryKey: mergeNotesKey(branchId), queryFn: () => [] as MergeNote[], enabled: false });
 
   const setCart = (cart: ServerCart) => {
-    queryClient.setQueryData(serverCartKey(branchId), cart);
+    queryClient.setQueryData(serverCartKey(branchId, atKey), cart);
     void queryClient.invalidateQueries({ queryKey: cartsKey });
   };
   const change = useMutation({
     mutationFn: (action: { id: string; quantity?: number; remove?: boolean }) =>
       action.remove
-        ? removeCartItem(api, branchId, action.id)
-        : updateCartItem(api, branchId, action.id, { quantity: action.quantity }).then((r) => r.cart),
-    onSuccess: setCart,
+        ? removeCartItem(api, branchId, action.id).then(() => null)
+        : updateCartItem(api, branchId, action.id, { quantity: action.quantity, ...(at && { at }) }).then((r) => r.cart),
+    // A removal answers with the cart priced now: read it again at the pickup time instead.
+    onSuccess: (cart) => (cart ? setCart(cart) : void queryClient.invalidateQueries({ queryKey: serverCartKey(branchId) })),
     // Whatever was refused, show the cart as the server has it now.
     onError: () => void queryClient.invalidateQueries({ queryKey: serverCartKey(branchId) }),
   });
@@ -255,7 +258,7 @@ export function useCart(branchId: string): CartView {
  * signed in (`POST …/cart/items`, or `PATCH` for "Sửa món"). Server refusals come back as `ApiError` (`code`, and
  * `issues[]` on `422 CART_ITEM_INVALID`).
  */
-export function useAddToCart(branchId: string) {
+export function useAddToCart(branchId: string, at?: string) {
   const api = useCustomerApi();
   const queryClient = useQueryClient();
   const source = useCartSource();
@@ -268,9 +271,9 @@ export function useAddToCart(branchId: string) {
       }
       const { productId, variantId, optionItemIds, quantity, note } = intent;
       const cart = editId
-        ? (await updateCartItem(api, branchId, editId, { variantId, optionItemIds, quantity })).cart
-        : await addCartItem(api, branchId, { productId, variantId, optionItemIds, quantity, note });
-      queryClient.setQueryData(serverCartKey(branchId), cart);
+        ? (await updateCartItem(api, branchId, editId, { variantId, optionItemIds, quantity, ...(at && { at }) })).cart
+        : await addCartItem(api, branchId, { productId, variantId, optionItemIds, quantity, note, ...(at && { at }) });
+      queryClient.setQueryData(serverCartKey(branchId, at ?? "now"), cart);
       void queryClient.invalidateQueries({ queryKey: cartsKey });
     },
   });

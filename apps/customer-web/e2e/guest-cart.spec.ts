@@ -56,6 +56,8 @@ function pickupSlots() {
 
 let server: Server;
 const resolved: ResolveBody[] = [];
+/** The `at` of each menu request (FE #85). */
+const menuAts: (string | null)[] = [];
 
 test.beforeAll(async () => {
   server = createServer((req, res) => {
@@ -75,7 +77,10 @@ test.beforeAll(async () => {
       return;
     }
     if (path === "/branches") return send(200, { items: [branch] });
-    if (path === "/branches/b-q1/menu") return send(200, aMenu());
+    if (path === "/branches/b-q1/menu") {
+      menuAts.push(new URL(req.url ?? "/", "http://mock").searchParams.get("at"));
+      return send(200, aMenu());
+    }
     if (path === "/branches/b-q1/products/matcha-latte-nong") return send(200, aProductDetail());
     if (path === "/branches/b-q1/fulfillment/slots") return send(200, pickupSlots());
     send(404, { status: 404, code: "NOT_FOUND" });
@@ -261,4 +266,23 @@ test("Signed in: from the cart to checkout, previews the first open slot and agr
   // A new preview needs agreeing again.
   await expect(agree).not.toBeChecked();
   await expect(page.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
+});
+
+test("Guest: picks a pickup time from the menu chip; the menu is evaluated then (FE #85)", async ({ page }) => {
+  await page.route("https://cdn.hayi.test/**", (route) => route.fulfill({ status: 204 }));
+  await page.goto("/b/Q1-LELOI/menu");
+  await page.getByRole("button", { name: /^Lấy sớm nhất|^Hôm nay hết nhận đơn/ }).click();
+
+  const sheet = page.getByRole("dialog", { name: "Giờ lấy" });
+  await expect(sheet).toBeVisible();
+  await sheet.getByRole("button", { name: /^Mai / }).click();
+  await sheet.getByRole("button", { name: "09:30 · sắp đầy" }).click();
+  await snap(page, "2c-pickup-sheet");
+  const before = menuAts.length;
+  await sheet.getByRole("button", { name: /^Lấy lúc 09:30 · Mai / }).click();
+
+  // The page renders again with the chosen time on the chip and in the menu request.
+  await expect(page.getByRole("button", { name: /^Lấy 09:30 · Mai / })).toBeVisible();
+  await expect.poll(() => menuAts.length).toBeGreaterThan(before);
+  expect(menuAts.at(-1)).toMatch(/T02:30:00\.000Z$/);
 });

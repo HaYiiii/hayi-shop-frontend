@@ -2,6 +2,7 @@ import { formatBranchTime } from "@hayi/domain-utils";
 import { StatusBadge, cn, focusRing } from "@hayi/ui";
 import Link from "next/link";
 import type { ProductDetail } from "../option-selection";
+import { ChangePickupLink } from "../../fulfillment/components/pickup-sheet";
 import { ProductOrder } from "./product-order";
 
 const blockedText = {
@@ -11,7 +12,7 @@ const blockedText = {
 
 interface ProductDetailViewProps {
   product: ProductDetail;
-  branch: { branchId: string; branchCode: string };
+  branch: { branchId: string; branchCode: string; name: string; earliestPickupAt?: string | null };
   menuHref: string;
   /** "Sửa món" from the cart: the line to change (`?edit=`). */
   editRef?: string | undefined;
@@ -68,8 +69,8 @@ export function ProductDetailView({ product, branch, menuHref, editRef, now = ne
           </div>
         ) : (
           <>
-            {outside ? <OutsideHours summary={product.sellingSchedule?.summary ?? null} now={now} /> : null}
-            <ProductOrder product={product} branchId={branch.branchId} branchCode={branch.branchCode} locked={outside} editRef={editRef} />
+            {outside ? <OutsideHours summary={product.sellingSchedule?.summary ?? null} now={now} branch={branch} /> : null}
+            <ProductOrder product={product} branchId={branch.branchId} branchCode={branch.branchCode} earliestPickupAt={branch.earliestPickupAt ?? null} locked={outside} editRef={editRef} />
           </>
         )}
       </div>
@@ -81,7 +82,7 @@ export function ProductDetailView({ product, branch, menuHref, editRef, now = ne
  * D3a screen 3b: the product is outside its selling schedule now (AK3). The selling hours come as the API's
  * summary; changing the pickup time comes with S4 (agreed 2026-11-20).
  */
-function OutsideHours({ summary, now }: { summary: string | null; now: Date }) {
+function OutsideHours({ summary, now, branch }: { summary: string | null; now: Date; branch: { branchId: string; name: string } }) {
   return (
     <div role="status" className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 gap-y-1 rounded-lg bg-warning-soft p-3 text-ink">
       <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" className="mt-px text-warning">
@@ -91,6 +92,7 @@ function OutsideHours({ summary, now }: { summary: string | null; now: Date }) {
       <div className="grid gap-0.5">
         <p className="text-body-lg font-semibold text-warning tabular-nums">{`Không bán lúc ${formatBranchTime(now.toISOString())} hôm nay`}</p>
         {summary ? <p className="text-body tabular-nums">{`Giờ bán: ${summary}.`}</p> : null}
+        <ChangePickupLink branchId={branch.branchId} branchName={branch.name} />
       </div>
     </div>
   );

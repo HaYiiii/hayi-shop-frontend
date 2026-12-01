@@ -7,6 +7,8 @@ import { branchOf } from "../../../../../features/branch/find-branch";
 import { loadMenu } from "../../../../../features/menu/api/menu";
 import { BranchMenu } from "../../../../../features/menu/components/branch-menu";
 import { MenuError } from "../../../../../features/menu/components/menu-error";
+import { pickupAt } from "../../../../../features/fulfillment/pickup-choice";
+import { readPickupChoice } from "../../../../../features/fulfillment/pickup-cookie.server";
 import { publicApi } from "../../../../../lib/api";
 
 export const metadata: Metadata = { title: "Menu · HaYi Shop" };
@@ -27,7 +29,9 @@ export default async function MenuPage({ params }: { params: Promise<{ branchCod
   const branch = branchOf(result, branchCode);
   if (!branch) notFound();
 
-  const menu = await loadMenu(api, branch.branchId);
+  // The pickup time chosen on this device (else the earliest pickup): the menu is evaluated then (FE #85, AK2).
+  const pickup = await readPickupChoice(branch.branchId);
+  const menu = await loadMenu(api, branch.branchId, pickupAt(pickup, branch.earliestPickupAt));
   if (!menu.ok) {
     // Closed or deactivated since the Branch list was cached (W6): the Branch is gone for customers.
     if (menu.code === "BRANCH_NOT_FOUND") notFound();
@@ -37,5 +41,5 @@ export default async function MenuPage({ params }: { params: Promise<{ branchCod
       </main>
     );
   }
-  return <BranchMenu branch={branch} menu={menu.menu} />;
+  return <BranchMenu branch={branch} menu={menu.menu} pickup={pickup} />;
 }

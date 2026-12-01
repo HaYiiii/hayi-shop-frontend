@@ -10,6 +10,7 @@ import { useResolve } from "../../cart/api/resolve";
 import { type ItemIssue, type ItemNames, issueSentence, priceErrorText } from "../../cart/cart-view";
 import { type CartIntent, MAX_QUANTITY } from "../../cart/local-cart";
 import { useAddToCart, useCart } from "../../cart/use-cart";
+import { usePickupAt } from "../../fulfillment/use-pickup-choice";
 import { type ProductDetail, type Selection, initialSelection, missing, pickedItems, selectionFrom } from "../option-selection";
 import { ProductOptions } from "./product-options";
 
@@ -21,6 +22,8 @@ interface ProductOrderProps {
   locked: boolean;
   /** "Sửa món": the cart line being changed (`?edit=`); unknown refs just add. */
   editRef?: string | undefined;
+  /** The Branch's earliest pickup: prices and the cart use it when no time is chosen (FE #85). */
+  earliestPickupAt?: string | null;
 }
 
 /** Why the account's cart refused the item (Problem `code`; `issues[]` on `422 CART_ITEM_INVALID`, API 03 §1). */
@@ -59,10 +62,11 @@ function useSettled<T>(value: T, ms = 250): T {
  * `lineTotal` for the choice (resolve, API 02 §2.3), never worked out here. Adding saves the intent in the guest
  * cart (Cart §6.3: an equal item adds its quantity) and opens the cart (screen 4).
  */
-export function ProductOrder({ product, branchId, branchCode, locked, editRef }: ProductOrderProps) {
+export function ProductOrder({ product, branchId, branchCode, locked, editRef, earliestPickupAt = null }: ProductOrderProps) {
+  const at = usePickupAt(branchId, earliestPickupAt);
   const router = useRouter();
-  const cart = useCart(branchId);
-  const addToCart = useAddToCart(branchId);
+  const cart = useCart(branchId, at);
+  const addToCart = useAddToCart(branchId, at);
   const { reset: resetAdd } = addToCart;
   const editing = editRef ? cart.items.find((i) => i.id === editRef && i.productId === product.productId) : undefined;
 
@@ -89,7 +93,7 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef }:
     [complete, selection.variantId, product.productId, picked, quantity],
   );
   const settled = useSettled(request);
-  const priced = useResolve(branchId, settled);
+  const priced = useResolve(branchId, settled, at);
   // A total for an older choice (still settling, or the previous answer kept while re-pricing) is never shown.
   const current = settled === request && !priced.isPlaceholderData && !priced.isError;
   const lineTotal = complete && current ? priced.data?.get("detail")?.lineTotal : undefined;
