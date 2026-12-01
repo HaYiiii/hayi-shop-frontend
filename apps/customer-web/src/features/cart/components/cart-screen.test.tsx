@@ -36,7 +36,7 @@ const oat: CartLine = {
 
 const store = (...lines: CartLine[]) => localStorage.setItem(cartKey("b-q1"), JSON.stringify({ v: 1, lines }));
 
-type Body = { lines: { ref: string; quantity: number }[] };
+type Body = { lines: { ref: string; quantity: number }[]; at?: string };
 
 /** Answers resolve like the server would: 65.000 per hot latte, the oat one has a sold-out option. */
 function serveResolve() {
@@ -118,6 +118,29 @@ describe("Cart screen for a guest (D3a screen 4)", () => {
 
     await waitFor(() => expect(screen.queryByRole("article", { name: "Oat matcha latte" })).not.toBeInTheDocument());
     expect(await screen.findByRole("link", { name: "Tiếp tục đặt đơn" })).toBeInTheDocument();
+  });
+
+  it("prices the cart at the chosen pickup time, else at the Branch's earliest pickup (FE #85)", async () => {
+    const bodies = serveResolve();
+    store(hot);
+    document.cookie = `hy_pickup=${encodeURIComponent("b-q1|2099-12-02|09:30")}; Path=/`;
+    const { unmount } = render(
+      <ShopProviders>
+        <CartScreen branchId="b-q1" branchCode="Q1-LELOI" branchName="Quận 1 · Lê Lợi" earliestPickupAt="2099-12-01T08:00:00Z" />
+      </ShopProviders>,
+    );
+    await screen.findByText(/^130\.000\s₫$/, { selector: "dd" });
+    expect(bodies.at(-1)?.at).toBe("2099-12-02T02:30:00.000Z");
+    unmount();
+
+    document.cookie = "hy_pickup=; Path=/; Max-Age=0";
+    render(
+      <ShopProviders>
+        <CartScreen branchId="b-q1" branchCode="Q1-LELOI" branchName="Quận 1 · Lê Lợi" earliestPickupAt="2099-12-01T08:00:00Z" />
+      </ShopProviders>,
+    );
+    await screen.findByText(/^130\.000\s₫$/, { selector: "dd" });
+    expect(bodies.at(-1)?.at).toBe("2099-12-01T08:00:00Z");
   });
 
   it("says the cart is empty, and pricing failures can be retried", async () => {

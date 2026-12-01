@@ -10,21 +10,24 @@ export type ResolveLine = Schemas["ResolveLine"];
 export type ResolveIssue = Schemas["ResolveIssue"];
 export type ResolveLineRequest = Schemas["ResolveLineRequest"];
 
-/** `POST /branches/{branchId}/catalog/resolve` (API 02 §2.3, Decision AJ): prices and issues now; writes nothing. */
-export function resolveLines(api: BrowserPublicClient, branchId: string, lines: ResolveLineRequest[]) {
-  return unwrap(api.POST("/branches/{branchId}/catalog/resolve", { params: { path: { branchId } }, body: { lines } }));
+/**
+ * `POST /branches/{branchId}/catalog/resolve` (API 02 §2.3, Decision AJ): prices and issues at `at` (the pickup time,
+ * AK4; none = now); writes nothing.
+ */
+export function resolveLines(api: BrowserPublicClient, branchId: string, lines: ResolveLineRequest[], at?: string) {
+  return unwrap(api.POST("/branches/{branchId}/catalog/resolve", { params: { path: { branchId } }, body: { lines, ...(at && { at }) } }));
 }
 
 /**
- * Server prices for these lines, by `ref`. Off while there is nothing to price. The previous answer stays on screen
- * while a changed cart is priced again, so totals do not blink.
+ * Server prices for these lines at the pickup time `at`, by `ref`. Off while there is nothing to price. The previous
+ * answer stays on screen while a changed cart is priced again, so totals do not blink.
  */
-export function useResolve(branchId: string, lines: ResolveLineRequest[]) {
+export function useResolve(branchId: string, lines: ResolveLineRequest[], at?: string) {
   const api = usePublicApi();
   return useQuery({
-    queryKey: ["catalog", "resolve", branchId, lines],
+    queryKey: ["catalog", "resolve", branchId, at ?? "now", lines],
     queryFn: async () => {
-      const answer = await resolveLines(api, branchId, lines);
+      const answer = await resolveLines(api, branchId, lines, at);
       return new Map(answer.lines.map((l) => [l.ref, l]));
     },
     enabled: lines.length > 0,

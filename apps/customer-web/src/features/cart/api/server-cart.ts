@@ -12,16 +12,23 @@ export type AddCartItem = Schemas["AddCartItemRequest"];
 export type CartItemPatch = Schemas["CartItemPatch"];
 export type CartMergeLine = Schemas["CartMergeLine"];
 
-/** The signed-in Customer's cart at a Branch (API 03 §1; one ACTIVE cart per Customer–Branch). */
-export const serverCartKey = (branchId: string) => ["cart", "server", branchId] as const;
+/**
+ * The signed-in Customer's cart at a Branch (API 03 §1; one ACTIVE cart per Customer–Branch), as priced at the
+ * pickup time `at`. Without `at`: every pricing of it (prefix, for invalidating).
+ */
+export const serverCartKey = (branchId: string, at?: string) =>
+  (at === undefined ? ["cart", "server", branchId] : ["cart", "server", branchId, at]) as readonly unknown[];
 /** All the Customer's carts, for the item count (`GET /carts`). */
 export const cartsKey = ["cart", "list"] as const;
 
-/** `GET /branches/{branchId}/cart`: an empty cart when there is none yet (Decision AV); writes nothing. */
-export function serverCartQuery(api: CustomerClient, branchId: string) {
+/**
+ * `GET /branches/{branchId}/cart?at=`: an empty cart when there is none yet; items resolved at the pickup time
+ * (Decision AV, default now); writes nothing.
+ */
+export function serverCartQuery(api: CustomerClient, branchId: string, at: string | undefined) {
   return queryOptions({
-    queryKey: serverCartKey(branchId),
-    queryFn: () => unwrap(api.GET("/branches/{branchId}/cart", { params: { path: { branchId } } })),
+    queryKey: serverCartKey(branchId, at ?? "now"),
+    queryFn: () => unwrap(api.GET("/branches/{branchId}/cart", { params: { path: { branchId }, ...(at && { query: { at } }) } })),
   });
 }
 
@@ -48,6 +55,6 @@ export function removeCartItem(api: CustomerClient, branchId: string, cartItemId
  * Merges this device's guest cart for the Branch after sign-in (Cart §6.8, Decision AX). Sending the same lines again
  * changes nothing (`quantity = max(server, local)`).
  */
-export function mergeGuestCart(api: CustomerClient, branchId: string, lines: CartMergeLine[]) {
-  return unwrap(api.POST("/branches/{branchId}/cart/merge", { params: { path: { branchId } }, body: { lines } }));
+export function mergeGuestCart(api: CustomerClient, branchId: string, lines: CartMergeLine[], at?: string) {
+  return unwrap(api.POST("/branches/{branchId}/cart/merge", { params: { path: { branchId } }, body: { lines, ...(at && { at }) } }));
 }

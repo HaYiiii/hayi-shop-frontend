@@ -12,7 +12,7 @@ const blockedText = {
 
 interface ProductDetailViewProps {
   product: ProductDetail;
-  branch: { branchId: string; branchCode: string; name: string };
+  branch: { branchId: string; branchCode: string; name: string; earliestPickupAt?: string | null };
   menuHref: string;
   /** "Sửa món" from the cart: the line to change (`?edit=`). */
   editRef?: string | undefined;
@@ -70,7 +70,7 @@ export function ProductDetailView({ product, branch, menuHref, editRef, now = ne
         ) : (
           <>
             {outside ? <OutsideHours summary={product.sellingSchedule?.summary ?? null} now={now} branch={branch} /> : null}
-            <ProductOrder product={product} branchId={branch.branchId} branchCode={branch.branchCode} locked={outside} editRef={editRef} />
+            <ProductOrder product={product} branchId={branch.branchId} branchCode={branch.branchCode} earliestPickupAt={branch.earliestPickupAt ?? null} locked={outside} editRef={editRef} />
           </>
         )}
       </div>

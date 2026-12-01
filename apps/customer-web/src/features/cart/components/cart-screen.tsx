@@ -6,12 +6,15 @@ import Link from "next/link";
 import { errorCode } from "../../../lib/customer-api";
 import { priceErrorText } from "../cart-view";
 import { MAX_QUANTITY } from "../local-cart";
+import { usePickupAt } from "../../fulfillment/use-pickup-choice";
 import { type CartItemView, type CartView, useCart } from "../use-cart";
 
 interface CartScreenProps {
   branchId: string;
   branchCode: string;
   branchName: string;
+  /** The Branch's earliest pickup: the cart is priced then when no time is chosen (FE #85). */
+  earliestPickupAt?: string | null;
 }
 
 /** Why a change to the account's cart was refused (Problem `code`, API 03 §1). */
@@ -33,8 +36,8 @@ function changeErrorText(code: string | undefined): string {
  * signed in it is the account's cart (API 03 §1), with this device's cart merged into it once (Cart §6.8). Every
  * price, the subtotal and each issue come from the server.
  */
-export function CartScreen({ branchId, branchCode, branchName }: CartScreenProps) {
-  const cart = useCart(branchId);
+export function CartScreen({ branchId, branchCode, branchName, earliestPickupAt = null }: CartScreenProps) {
+  const cart = useCart(branchId, usePickupAt(branchId, earliestPickupAt));
   const base = `/b/${encodeURIComponent(branchCode)}`;
   const menuHref = `${base}/menu`;
   const cartHref = `${base}/cart`;

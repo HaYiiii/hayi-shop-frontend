@@ -92,6 +92,17 @@ describe("Menu — pickup time (FE #85, Decision AK2)", () => {
     vi.useRealTimers();
   });
 
+  it("forgets a chosen time that has passed: the earliest pickup again", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T08:00:00Z")); // 15:00 Branch time
+    pickupCookie = "b-q1|2026-12-01|09:00";
+    const ats = serveAt("2026-12-01T08:30:00Z");
+    renderPage(await MenuPage(params("Q1-LELOI")));
+    expect(ats).toEqual(["2026-12-01T08:30:00Z"]);
+    expect(screen.queryByRole("button", { name: /09:00/ })).not.toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
   it("ignores a time chosen at another Branch", async () => {
     pickupCookie = "b-q3|2026-12-02|09:30";
     const ats = serveAt(null);

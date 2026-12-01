@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useSyncExternalStore } from "react";
-import { PICKUP_COOKIE, type PickupChoice, parsePickupCookie, serializePickup } from "./pickup-choice";
+import { PICKUP_COOKIE, type PickupChoice, currentChoice, parsePickupCookie, pickupAt, serializePickup } from "./pickup-choice";
 
 const listeners = new Set<() => void>();
 
@@ -31,4 +31,13 @@ export function savePickupChoice(branchId: string, choice: PickupChoice | null) 
 export function usePickupChoice(branchId: string): PickupChoice | null {
   const raw = useSyncExternalStore(subscribe, readCookie, () => undefined);
   return useMemo(() => parsePickupCookie(raw, branchId), [raw, branchId]);
+}
+
+/**
+ * `at` for pricing the cart in the browser, as the menu is evaluated (FE #85): the chosen time while it is ahead, else
+ * the Branch's earliest pickup, else none (now).
+ */
+export function usePickupAt(branchId: string, earliestPickupAt: string | null): string | undefined {
+  const choice = usePickupChoice(branchId);
+  return pickupAt(currentChoice(choice), earliestPickupAt);
 }

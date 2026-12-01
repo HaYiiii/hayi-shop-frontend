@@ -145,6 +145,8 @@ describe("Checkout screen — the shared pickup time (FE #85)", () => {
     renderCheckout();
     await screen.findByText(/^140\.000\s₫$/);
     expect(previews[0]?.fulfillment.slotStart).toBe("15:00");
+    // Said, not switched silently.
+    expect(screen.getByText("Giờ lấy 15:30 hôm nay không còn nhận đơn, đã chuyển sang 15:00 hôm nay.")).toHaveAttribute("role", "status");
   });
 });
 

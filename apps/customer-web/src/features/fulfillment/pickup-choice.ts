@@ -34,6 +34,11 @@ const BRANCH_OFFSET = "+07:00";
 /** The slot start as an instant (ISO, UTC): what `at` takes (API 02 §2.4, Decision AK2). */
 export const pickupInstant = (choice: PickupChoice) => new Date(`${choice.date}T${choice.slotStart}:00${BRANCH_OFFSET}`).toISOString();
 
+/** The choice while its time is still ahead; a past one (the cookie lives a day) counts as no choice. */
+export function currentChoice(choice: PickupChoice | null, now: Date = new Date()): PickupChoice | null {
+  return choice && Date.parse(pickupInstant(choice)) >= now.getTime() ? choice : null;
+}
+
 /** `at` for the menu: the chosen slot, else the Branch's earliest pickup, else none (the server uses now). */
 export function pickupAt(choice: PickupChoice | null, earliestPickupAt: string | null): string | undefined {
   if (choice) return pickupInstant(choice);

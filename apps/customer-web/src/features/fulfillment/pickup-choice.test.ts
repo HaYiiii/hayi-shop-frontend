@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parsePickupCookie, pickupAt, pickupInstant, pickupLabel, serializePickup } from "./pickup-choice";
+import { currentChoice, parsePickupCookie, pickupAt, pickupInstant, pickupLabel, serializePickup } from "./pickup-choice";
 
 describe("shared pickup choice (FE #85)", () => {
   it("round-trips through the cookie for its Branch", () => {
@@ -24,6 +24,13 @@ describe("shared pickup choice (FE #85)", () => {
     expect(pickupAt({ date: "2026-12-02", slotStart: "09:30" }, "2026-12-01T08:00:00Z")).toBe("2026-12-02T02:30:00.000Z");
     expect(pickupAt(null, "2026-12-01T08:00:00Z")).toBe("2026-12-01T08:00:00Z");
     expect(pickupAt(null, null)).toBeUndefined();
+  });
+
+  it("forgets a choice whose time has passed (the cookie lives a day)", () => {
+    const choice = { date: "2026-12-01", slotStart: "09:00" };
+    expect(currentChoice(choice, new Date("2026-12-01T01:00:00Z"))).toEqual(choice); // 08:00 Branch time
+    expect(currentChoice(choice, new Date("2026-12-01T08:00:00Z"))).toBeNull(); // 15:00 Branch time
+    expect(currentChoice(null)).toBeNull();
   });
 
   it("names the chosen time for the menu chip", () => {

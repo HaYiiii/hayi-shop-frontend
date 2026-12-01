@@ -115,7 +115,7 @@ export function BranchMenu({ branch, menu, pickup = null, now = new Date() }: Br
           )
         )}
       </main>
-      <CartButton branchId={branch.branchId} branchCode={branch.branchCode} />
+      <CartButton branchId={branch.branchId} branchCode={branch.branchCode} earliestPickupAt={branch.earliestPickupAt} />
       <TabBar current="menu" menuHref={`/b/${encodeURIComponent(branch.branchCode)}/menu`} />
     </>
   );
