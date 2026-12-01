@@ -120,6 +120,32 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  document.cookie = "hy_pickup=; Path=/; Max-Age=0";
+});
+
+describe("Checkout screen — the shared pickup time (FE #85)", () => {
+  it("opens with the time chosen on the menu, and a time picked here is the one the menu uses", async () => {
+    document.cookie = `hy_pickup=${encodeURIComponent("b-q1|2026-12-01|16:00")}; Path=/`;
+    const previews = serve();
+    const user = userEvent.setup();
+    renderCheckout();
+
+    await screen.findByText(/^140\.000\s₫$/);
+    expect(previews[0]?.fulfillment.slotStart).toBe("16:00");
+    expect(screen.getByRole("button", { name: "16:00" })).toHaveAttribute("aria-pressed", "true");
+
+    await user.click(screen.getByRole("button", { name: "Mai 02/12" }));
+    await waitFor(() => expect(previews.at(-1)?.fulfillment).toMatchObject({ requestedDate: "2026-12-02", slotStart: "09:00" }));
+    expect(document.cookie).toContain(`hy_pickup=${encodeURIComponent("b-q1|2026-12-02|09:00")}`);
+  });
+
+  it("falls back to the first open slot when the chosen one is no longer open", async () => {
+    document.cookie = `hy_pickup=${encodeURIComponent("b-q1|2026-12-01|15:30")}; Path=/`; // FULL now
+    const previews = serve();
+    renderCheckout();
+    await screen.findByText(/^140\.000\s₫$/);
+    expect(previews[0]?.fulfillment.slotStart).toBe("15:00");
+  });
 });
 
 describe("Checkout screen (D3a screen 5, API 03 §2)", () => {

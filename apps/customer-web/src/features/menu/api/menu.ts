@@ -11,9 +11,10 @@ type PublicClient = ReturnType<typeof createPublicClient>;
 export type MenuResult = { ok: true; menu: PublicMenu } | { ok: false; code: string };
 
 /** `GET /branches/{branchId}/menu` (API 02 §2.1, Decision AH); the client decides caching (`lib/api.ts`, X1). */
-export async function loadMenu(api: PublicClient, branchId: string): Promise<MenuResult> {
+export async function loadMenu(api: PublicClient, branchId: string, at?: string): Promise<MenuResult> {
   try {
-    const { data, error, response } = await api.GET("/branches/{branchId}/menu", { params: { path: { branchId } } });
+    // `at`: the pickup time the menu is evaluated at (selling hours, Decision AK2); none = now.
+    const { data, error, response } = await api.GET("/branches/{branchId}/menu", { params: { path: { branchId }, ...(at && { query: { at } }) } });
     if (data) return { ok: true, menu: data };
     return { ok: false, code: toProblem(response.status, error).code };
   } catch {

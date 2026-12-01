@@ -23,6 +23,8 @@ import {
   hasDiscount,
   paymentText,
 } from "../checkout-view";
+import { stillBookable } from "../../fulfillment/pickup-choice";
+import { savePickupChoice, usePickupChoice } from "../../fulfillment/use-pickup-choice";
 import { type Recipient, useCheckoutPreview } from "../use-checkout-preview";
 
 interface CheckoutScreenProps {
@@ -105,10 +107,11 @@ export function CheckoutScreen({ branchId, branchCode, branchName }: CheckoutScr
 function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: string; branchName: string; cart: CartView; cartHref: string }) {
   const publicApi = usePublicApi();
   const slots = useQuery(pickupSlotsQuery(publicApi, branchId, cart.itemCount));
-  const [chosen, setChosen] = useState<PickupChoice | null>(null);
+  // The pickup time chosen on the menu (D3g) or here, shared (FE #85); the earliest open slot when none is still open.
+  const saved = usePickupChoice(branchId);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("PAY_AT_STORE");
   const [recipient, setRecipient] = useState<Recipient | null>(null);
-  const pickup = chosen ?? (slots.data ? firstOpenSlot(slots.data) : null);
+  const pickup = slots.data ? (saved && stillBookable(slots.data, saved) ? saved : firstOpenSlot(slots.data)) : null;
   const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient });
   const { preview } = checkout;
 
@@ -122,7 +125,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   return (
     <>
       <main className="grid content-start gap-3 px-4 py-3 pb-48">
-        <PickupCard branchName={branchName} slots={slots} pickup={pickup} onPick={setChosen} />
+        <PickupCard branchName={branchName} slots={slots} pickup={pickup} onPick={(choice) => savePickupChoice(branchId, choice)} />
         <RecipientCard current={preview?.recipient ?? null} chosen={recipient} invalid={recipientInvalid} onChange={setRecipient} />
 
         <Card role="group" aria-labelledby="h-pay" className="gap-2">
