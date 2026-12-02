@@ -1,15 +1,16 @@
 import { cn, focusRing } from "@hayi/ui";
 import Link from "next/link";
 
-type Tab = "menu" | "account";
+type Tab = "menu" | "orders" | "account";
 
 /**
- * Bottom tab bar (D3a screen 2). Only the tabs whose screens exist (agreed 2026-11-22 on #70): Menu and Tài khoản;
- * Đơn của tôi and Thông báo come with screens 9 and 10. A Server Component: plain links.
+ * Bottom tab bar (D3a screen 2). Only the tabs whose screens exist (agreed 2026-11-22 on #70): Menu, Đơn của tôi
+ * (screen 9, FE #94) and Tài khoản; Thông báo comes with screen 10. A Server Component: plain links.
  */
 export function TabBar({ current, menuHref }: { current: Tab; menuHref: string }) {
   const tabs: { id: Tab; label: string; href: string; icon: string }[] = [
     { id: "menu", label: "Menu", href: menuHref, icon: "M4 6h12M4 10h12M4 14h8" },
+    { id: "orders", label: "Đơn của tôi", href: "/orders", icon: "M6 3.5h8l1.5 2V16a.5.5 0 0 1-.5.5H5a.5.5 0 0 1-.5-.5V5.5L6 3.5ZM7.5 9h5M7.5 12h5" },
     { id: "account", label: "Tài khoản", href: "/account", icon: "M10 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM4.5 16.5a5.5 5.5 0 0 1 11 0" },
   ];
   return (

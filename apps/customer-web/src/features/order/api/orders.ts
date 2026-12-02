@@ -1,7 +1,7 @@
 "use client";
 
 import { ApiError, type CustomerComponents, toProblem } from "@hayi/api-client";
-import { queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { type CustomerClient, unwrap } from "../../../lib/customer-api";
 import type { OrderPlaced } from "../order-view";
 
@@ -22,6 +22,35 @@ export async function placeOrder(api: CustomerClient, body: CreateOrderRequest, 
 }
 
 export const orderKey = (orderId: string) => ["order", orderId] as const;
+
+/** The history filters of D3h screen 9b. */
+export type OrderFilter = "all" | "active" | "cancelled";
+
+const FILTER_STATUSES: Record<OrderFilter, CustomerComponents["schemas"]["OrderStatus"][] | undefined> = {
+  all: undefined,
+  active: ["PENDING", "CONFIRMED", "PREPARING", "READY", "DELIVERING"],
+  cancelled: ["CANCELLED"],
+};
+
+/**
+ * `GET /orders` (API 04 §2): the Customer's history, newest first, one cursor page at a time. `status` is sent as one
+ * comma-separated value (`style: form, explode: false` in the spec).
+ */
+export function ordersInfiniteQuery(api: CustomerClient, filter: OrderFilter) {
+  const status = FILTER_STATUSES[filter];
+  return infiniteQueryOptions({
+    queryKey: ["orders", filter] as const,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      unwrap(
+        api.GET("/orders", {
+          params: { query: { ...(status && { status }), ...(pageParam && { cursor: pageParam }), limit: 20 } },
+          querySerializer: { array: { style: "form", explode: false } },
+        }),
+      ),
+    getNextPageParam: (page) => page.page.nextCursor ?? undefined,
+  });
+}
 
 const TERMINAL = new Set(["COMPLETED", "CANCELLED"]);
 
