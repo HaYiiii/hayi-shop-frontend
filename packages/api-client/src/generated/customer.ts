@@ -477,7 +477,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * The caller's order history, newest first
+         * @description Only the caller's own Orders (API README §3.2), newest `placedAt` first, keyset-paged (API README §5): pass
+         *     `page.nextCursor` back as `cursor` for the next page; `null` = no more. A cursor that was not given by this
+         *     endpoint → `400`. `itemCount` is the sum of quantities; `paymentSettlementStatus` comes from the Payment
+         *     (API 04 §2).
+         */
+        get: operations["listMyOrders"];
         put?: never;
         /**
          * Place a PICKUP order from the caller's Cart at a Branch
@@ -496,6 +503,62 @@ export interface paths {
          *     `ACTIVE` → `404`. Requires `X-CSRF-Token`.
          */
         post: operations["createOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One of the caller's Orders
+         * @description The Order representation of API 04 §1. `payment` is composed from the Payment (Order §7.5). `allowedActions`
+         *     is computed by the server: `CANCEL` while the Customer may still cancel it (`PENDING`, or `CONFIRMED` before
+         *     `selfCancelDeadline`; Order §7.6, Decision BA1). `ETag` is `"v{version}"` (API README §8). Another Customer's
+         *     Order, or an unknown id → `404 ORDER_NOT_FOUND` (API README §3.2).
+         */
+        get: operations["getMyOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel one of the caller's Orders
+         * @description Self-cancel (API 04 §2, Order §7.6): `PENDING`, or `CONFIRMED` before `selfCancelDeadline` (`null` = no
+         *     cutoff); anything else, including an Order already cancelled → `409 ORDER_SELF_CANCEL_NOT_ALLOWED`. The whole
+         *     Order is cancelled in one transaction with its consequences (AGGREGATE-MAP T5): the slot is released, a
+         *     Payment with nothing collected becomes `CANCELLED`, the timeline records `CANCELLED`, `OrderCancelled` is
+         *     published and the cancellation is audited. Promotion usage is restored from S11; collected money gets a Refund
+         *     from S8 (Decision G6). `reasonCode` ∈ {`CHANGED_MIND`, `OTHER`}, `reasonText` ≤ 500 (Decision BA2); wrong →
+         *     `400`. `If-Match` is optional (API README §8, O5): stale → `412 VERSION_CONFLICT`; without it, losing to a
+         *     concurrent change → `409 CONCURRENT_MODIFICATION`. Another Customer's Order → `404 ORDER_NOT_FOUND`. Answers
+         *     the cancelled Order. `Idempotency-Key` is optional (API README §7): the same key and request replay the first
+         *     `200`. Requires `X-CSRF-Token`.
+         */
+        post: operations["cancelMyOrder"];
         delete?: never;
         options?: never;
         head?: never;
@@ -945,6 +1008,143 @@ export interface components {
             grandTotal: number;
             payment: components["schemas"]["OrderPaymentSummary"];
         };
+        /** @enum {string} */
+        OrderStatus: "PENDING" | "CONFIRMED" | "PREPARING" | "READY" | "DELIVERING" | "COMPLETED" | "CANCELLED";
+        /** @enum {string} */
+        SettlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
+        OrderSummary: {
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            branchName: string;
+            status: components["schemas"]["OrderStatus"];
+            /** Format: date */
+            requestedDate: string;
+            /** @description `HH:mm`, Branch time. */
+            slotStart: string | null;
+            /** Format: int64 */
+            grandTotal: number;
+            /** @description Sum of the quantities. */
+            itemCount: number;
+            paymentSettlementStatus: components["schemas"]["SettlementStatus"];
+        };
+        OrderSummaryPage: {
+            items: components["schemas"]["OrderSummary"][];
+            page: components["schemas"]["CursorPage"];
+        };
+        OrderBranch: {
+            /** Format: uuid */
+            branchId: string;
+            name: string;
+            timezone: string;
+        };
+        OrderFulfillment: {
+            /** @enum {string} */
+            type: "PICKUP" | "DELIVERY";
+            /** @enum {string} */
+            timing: "ASAP" | "SCHEDULED";
+            /** Format: date */
+            requestedDate: string;
+            /** @description `HH:mm`, Branch time. */
+            slotStart: string | null;
+            /** @description `HH:mm`, Branch time. */
+            slotEnd: string | null;
+        };
+        OrderRecipient: {
+            name: string;
+            phone: string;
+        };
+        OrderLineOption: {
+            optionGroupName: string;
+            optionItemName: string;
+            /** Format: int64 */
+            extraPrice: number;
+        };
+        OrderLine: {
+            /** Format: uuid */
+            orderItemId: string;
+            lineNo: number;
+            productName: string;
+            variantName: string | null;
+            options: components["schemas"]["OrderLineOption"][];
+            note: string | null;
+            quantity: number;
+            /** Format: int64 */
+            unitPrice: number;
+            /** Format: int64 */
+            grossLineTotal: number;
+            /** Format: int64 */
+            productDiscountAmount: number;
+            /** Format: int64 */
+            orderDiscountAllocated: number;
+            /** Format: int64 */
+            netLineTotal: number;
+            /** @description Group orders (S14); always `null` for now. */
+            participant: Record<string, never> | null;
+        };
+        OrderDiscount: {
+            promotionName: string;
+            scope: string;
+            /** Format: int64 */
+            amount: number;
+        };
+        /** @description Composed from the Payment (Order §7.5); `outstandingAmount` = payable − net paid, never below 0. */
+        OrderPayment: {
+            /** Format: uuid */
+            paymentId: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            settlementStatus: components["schemas"]["SettlementStatus"];
+            workflowState: string;
+            /** Format: int64 */
+            payableAmount: number;
+            /** Format: int64 */
+            paidAmount: number;
+            /** Format: int64 */
+            refundedAmount: number;
+            /** Format: int64 */
+            outstandingAmount: number;
+        };
+        OrderTimelineEntry: {
+            status: components["schemas"]["OrderStatus"];
+            /** Format: date-time */
+            at: string;
+        };
+        CancelOrderRequest: {
+            /** @enum {string} */
+            reasonCode: "CHANGED_MIND" | "OTHER";
+            reasonText?: string | null;
+        };
+        OrderDetail: {
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            /** @enum {string} */
+            orderType: "INDIVIDUAL" | "GROUP";
+            source: string;
+            branch: components["schemas"]["OrderBranch"];
+            status: components["schemas"]["OrderStatus"];
+            fulfillment: components["schemas"]["OrderFulfillment"];
+            recipient: components["schemas"]["OrderRecipient"];
+            customerNote: string | null;
+            items: components["schemas"]["OrderLine"][];
+            /** @description Applied promotions (S11); empty for now. */
+            discounts: components["schemas"]["OrderDiscount"][];
+            totals: components["schemas"]["CheckoutTotals"];
+            payment: components["schemas"]["OrderPayment"];
+            /** @description Status changes, oldest first. */
+            timeline: components["schemas"]["OrderTimelineEntry"][];
+            /** @description Staff amendments (G5, Phase 2); always `null` for now. */
+            pendingRevision: Record<string, never> | null;
+            allowedActions: "CANCEL"[];
+            /**
+             * Format: date-time
+             * @description Slot start − the PICKUP cancel cutoff (Decision BA1); `null` = no cutoff.
+             */
+            selfCancelDeadline: string | null;
+            /** Format: int64 */
+            version: number;
+        };
         CheckoutProblem: components["schemas"]["Problem"] & {
             /** @description With `CHECKOUT_BLOCKED`. */
             issues?: components["schemas"]["CheckoutIssue"][];
@@ -964,6 +1164,10 @@ export interface components {
         };
         CartSummaryList: {
             items: components["schemas"]["CartSummary"][];
+        };
+        CursorPage: {
+            nextCursor?: string | null;
+            limit: number;
         };
     };
     responses: {
@@ -1112,6 +1316,14 @@ export interface components {
          *     same key runs again.
          */
         IdempotencyKeyRequired: string;
+        /**
+         * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+         *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+         *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+         *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+         *     again.
+         */
+        IdempotencyKeyOptional: string;
         /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
         CsrfHeader: string;
         BranchIdPath: string;
@@ -1743,6 +1955,34 @@ export interface operations {
             404: components["responses"]["BranchNotFound"];
         };
     };
+    listMyOrders: {
+        parameters: {
+            query?: {
+                /** @description Only Orders in these statuses, e.g. `status=PENDING,CONFIRMED`. */
+                status?: components["schemas"]["OrderStatus"][];
+                branchId?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderSummaryPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
     createOrder: {
         parameters: {
             query?: never;
@@ -1818,6 +2058,101 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getMyOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Order. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelMyOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /** @description `"v{version}"` the change is based on (API README §8); stale → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancelOrderRequest"];
+            };
+        };
+        responses: {
+            /** @description The cancelled Order. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_SELF_CANCEL_NOT_ALLOWED`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["VersionConflict"];
         };
     };
 }
