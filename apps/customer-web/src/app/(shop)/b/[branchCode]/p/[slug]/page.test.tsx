@@ -10,6 +10,11 @@ import ProductPage from "./page";
 const push = vi.fn();
 const replace = vi.fn();
 vi.mock("next/server", () => ({ connection: () => Promise.resolve() }));
+/** The visitor's pickup-choice cookie (FE #85/#101), as the Server Component reads it. */
+let pickupCookie: string | undefined;
+vi.mock("next/headers", () => ({
+  cookies: () => Promise.resolve({ get: (name: string) => (name === "hy_pickup" && pickupCookie ? { value: pickupCookie } : undefined) }),
+}));
 vi.mock("next/navigation", () => ({
   notFound: () => {
     throw new Error("NOT_FOUND");
@@ -348,5 +353,65 @@ describe("Product page — outside selling hours (D3a screen 3b, FE #54)", () =>
     ]);
     expect(screen.queryByText(/Còn thiếu/)).not.toBeInTheDocument();
     expect(within(screen.getByRole("group", { name: "Thêm" })).getByRole("checkbox", { name: /Thêm 1 shot matcha/ })).toHaveAttribute("aria-disabled", "true");
+  });
+});
+
+describe("Product page — evaluated at the pickup time (FE #101, Decision AK2)", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    pickupCookie = undefined;
+  });
+
+  /** Records the product request's `at`; the Branch has `earliestPickupAt`. */
+  function serveAt(earliestPickupAt: string | null, product = aProductDetail()) {
+    const ats: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string) => {
+        const url = new URL(typeof input === "string" ? input : input.url);
+        const session = signedOutAnswer(url);
+        if (session) return session;
+        if (url.pathname.includes("/products/")) {
+          ats.push(url.searchParams.get("at"));
+          return Response.json(product);
+        }
+        if (url.pathname.endsWith("/catalog/resolve")) return Response.json({ fingerprint: "f", lines: [] });
+        return Response.json({ items: [{ ...branch, earliestPickupAt }] });
+      }),
+    );
+    return ats;
+  }
+
+  it("asks for the product at the chosen time, else the earliest pickup, and ignores another Branch's choice", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T03:00:00Z"));
+
+    pickupCookie = "b-q1|2026-12-02|09:30";
+    let ats = serveAt("2026-12-01T08:00:00Z");
+    renderPage(await ProductPage(params()));
+    expect(ats).toEqual(["2026-12-02T02:30:00.000Z"]);
+
+    pickupCookie = undefined;
+    ats = serveAt("2026-12-01T08:00:00Z");
+    await ProductPage(params());
+    expect(ats).toEqual(["2026-12-01T08:00:00Z"]);
+
+    pickupCookie = "b-q3|2026-12-02|09:30";
+    ats = serveAt(null);
+    await ProductPage(params());
+    expect(ats).toEqual([null]);
+  });
+
+  it("names the chosen time in the 3b banner", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T03:00:00Z"));
+    pickupCookie = "b-q1|2026-12-02|06:00";
+    const product = aProductDetail({ availability: "OUTSIDE_SELLING_HOURS", sellingSchedule: { summary: "07:00–14:00 hằng ngày" } });
+    serveAt(null, { ...product, variants: product.variants.map((v) => ({ ...v, availability: "OUTSIDE_SELLING_HOURS" })) });
+
+    renderPage(await ProductPage(params()));
+
+    expect(screen.getByRole("status")).toHaveTextContent("Không bán lúc 06:00 mai 02/12");
+    expect(screen.getByRole("button", { name: "Đổi giờ lấy món" })).toHaveAttribute("aria-haspopup", "dialog");
   });
 });
