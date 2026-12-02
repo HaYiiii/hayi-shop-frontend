@@ -373,3 +373,64 @@ test("Signed in: places the order (one order even after a 503 and a retry) and l
   expect(orderKeys).toHaveLength(2);
   expect(orderKeys[1]).toBe(orderKeys[0]);
 });
+
+test("Signed in: Đơn của tôi from the tab bar, more pages, then one order (FE #94)", async ({ page }) => {
+  const summary = (id: string, status: string, requestedDate: string) => ({
+    orderId: id,
+    orderCode: `HY2612${id.toUpperCase()}`,
+    branchName: "Quận 1 · Lê Lợi",
+    status,
+    requestedDate,
+    slotStart: "15:00",
+    grandTotal: 110000,
+    itemCount: 2,
+    paymentSettlementStatus: "UNPAID",
+  });
+  await page.route("**/api/customer/v1/**", async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const key = `${request.method()} ${url.pathname.replace("/api/customer/v1", "")}`;
+    if (key === "GET /auth/me") return route.fulfill({ json: { userId: "u", customerId: "c", displayName: "Ngọc Hà", phoneMasked: "+8490*****567" } });
+    if (key === "GET /me/profile") return route.fulfill({ json: { customerId: "c", displayName: "Ngọc Hà", phoneMasked: "+8490*****567", loyalty: null }, headers: { ETag: '"1"' } });
+    if (key === "GET /auth/sessions") return route.fulfill({ json: { items: [] } });
+    if (key === "GET /orders") {
+      const cursor = url.searchParams.get("cursor");
+      return route.fulfill({
+        json: cursor
+          ? { items: [summary("p1", "COMPLETED", "2026-11-28")], page: { nextCursor: null, limit: 20 } }
+          : { items: [summary("a1", "PENDING", "2099-12-02")], page: { nextCursor: "c-2", limit: 20 } },
+      });
+    }
+    if (key === "GET /orders/a1") {
+      return route.fulfill({
+        json: {
+          orderId: "a1", orderCode: "HY2612A1", orderType: "INDIVIDUAL", source: "CUSTOMER_WEB",
+          branch: { branchId: "b-q1", name: "Quận 1 · Lê Lợi", timezone: "Asia/Ho_Chi_Minh" },
+          status: "PENDING",
+          fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2099-12-02", slotStart: "15:00", slotEnd: "15:30" },
+          recipient: { name: "Ngọc Hà", phone: "0901234567" }, customerNote: null,
+          items: [{ orderItemId: "oi-1", lineNo: 1, productName: "Matcha latte nóng", variantName: "M", options: [], note: null, quantity: 2, unitPrice: 55000, grossLineTotal: 110000, productDiscountAmount: 0, orderDiscountAllocated: 0, netLineTotal: 110000, participant: null }],
+          discounts: [],
+          totals: { grossProductSubtotal: 110000, productDiscountTotal: 0, orderDiscountTotal: 0, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 110000 },
+          payment: { paymentId: "p-1", method: "PAY_AT_STORE", settlementStatus: "UNPAID", workflowState: "NONE", payableAmount: 110000, paidAmount: 0, refundedAmount: 0, outstandingAmount: 110000 },
+          timeline: [{ status: "PENDING", at: "2026-12-01T05:01:00Z" }], pendingRevision: null, allowedActions: ["CANCEL"], selfCancelDeadline: null, version: 1,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ status: 404, code: "NOT_FOUND" }) });
+  });
+
+  await page.goto("/account");
+  await page.getByRole("navigation", { name: "Điều hướng" }).getByRole("link", { name: "Đơn của tôi" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Đơn của tôi" })).toBeVisible();
+  await expect(page.getByRole("link", { name: /HY2612A1/ })).toBeVisible();
+  await page.getByRole("button", { name: "Xem thêm đơn" }).click();
+  await expect(page.getByRole("region", { name: "Trước đây" }).getByRole("link", { name: /HY2612P1/ })).toBeVisible();
+  await snap(page, "9b-orders");
+
+  await page.getByRole("link", { name: /HY2612A1/ }).click();
+  await expect(page).toHaveURL(/\/orders\/a1$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Đơn HY2612A1" })).toBeVisible();
+  await page.getByRole("link", { name: "Về danh sách đơn" }).click();
+  await expect(page).toHaveURL(/\/orders$/);
+});

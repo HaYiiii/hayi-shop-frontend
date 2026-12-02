@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { usePublicApi } from "../../../lib/public-query";
 import { pickupSlotsQuery } from "../api/slots";
-import { type PickupChoice, type SlotStatus, bookable, dayLabel, firstOpenSlot, pickupLabel, stillBookable } from "../pickup-choice";
+import { type PickupChoice, type SlotStatus, bookable, dayLabel, dayPhrase, firstOpenSlot, pickupLabel, stillBookable } from "../pickup-choice";
 import { savePickupChoice, usePickupChoice } from "../use-pickup-choice";
 
 /** What a slot that cannot be picked says (D3g legend). */
@@ -86,7 +86,7 @@ function PickupSheetBody({ branchId, branchName, onDone }: { branchId: string; b
         <>
           {!current && earliest && !picked ? (
             <p className="rounded-md bg-cream px-3 py-2.5 text-body font-medium">
-              {`Chưa chọn giờ: menu đang hiện theo giờ lấy sớm nhất, ${earliest.slotStart} ${dayLabel(earliest.date).toLowerCase()}.`}
+              {`Chưa chọn giờ: menu đang hiện theo giờ lấy sớm nhất, ${earliest.slotStart} ${dayPhrase(earliest.date)}.`}
             </p>
           ) : null}
           <div role="group" aria-label="Ngày lấy" className="flex gap-2 overflow-x-auto overscroll-x-contain">
@@ -98,7 +98,7 @@ function PickupSheetBody({ branchId, branchName, onDone }: { branchId: string; b
           </div>
           {day && day.isOpen && day.slots.length > 0 ? (
             <div className="grid gap-2.5">
-              <div role="group" aria-label={`Khung giờ ${dayLabel(day.date).toLowerCase()}`} className="grid grid-cols-3 gap-2">
+              <div role="group" aria-label={`Khung giờ ${dayPhrase(day.date)}`} className="grid grid-cols-3 gap-2">
                 {day.slots.map((s) => {
                   const note = slotNote[s.status] ?? (s.status === "NEARLY_FULL" ? "sắp đầy" : null);
                   const can = bookable(s.status);

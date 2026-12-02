@@ -23,6 +23,7 @@ import {
   bookable,
   checkoutNotes,
   dayLabel,
+  dayPhrase,
   firstOpenSlot,
   hasDiscount,
   paymentText,
@@ -178,7 +179,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         {failure ? <PlaceFailure failure={failure} onReview={reviewAgain} /> : null}
         {moved && pickup ? (
           <p role="status" className="rounded-md bg-info-soft px-3 py-2 text-body">
-            {`Giờ lấy ${moved.slotStart} ${dayLabel(moved.date).toLowerCase()} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayLabel(pickup.date).toLowerCase()}.`}
+            {`Giờ lấy ${moved.slotStart} ${dayPhrase(moved.date)} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayPhrase(pickup.date)}.`}
           </p>
         ) : null}
         <PickupCard branchName={branchName} slots={slots} pickup={pickup} onPick={(choice) => savePickupChoice(branchId, choice)} />

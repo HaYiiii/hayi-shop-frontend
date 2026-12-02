@@ -2,7 +2,7 @@ import { ApiError, type CustomerComponents } from "@hayi/api-client";
 import { formatBranchTime } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import type { CheckoutIssue, CheckoutPreview } from "../checkout/checkout-view";
-import { dayLabel } from "../fulfillment/pickup-choice";
+import { dayPhrase } from "../fulfillment/pickup-choice";
 
 type Schemas = CustomerComponents["schemas"];
 export type OrderDetail = Schemas["OrderDetail"];
@@ -69,7 +69,7 @@ export const isActive = (status: OrderStatus) => status !== "COMPLETED" && statu
 export function historyLine(order: OrderSummary, now: Date = new Date()): string {
   const rest = `${order.branchName} · ${order.itemCount} món`;
   if (isActive(order.status)) {
-    const day = dayLabel(order.requestedDate, now).toLowerCase();
+    const day = dayPhrase(order.requestedDate, now);
     return order.slotStart ? `Lấy ${order.slotStart} ${day} · ${rest}` : `Lấy ${day} · ${rest}`;
   }
   const [, month, date] = order.requestedDate.split("-");
