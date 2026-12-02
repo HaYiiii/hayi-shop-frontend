@@ -2,6 +2,7 @@ import { ApiError, type CustomerComponents } from "@hayi/api-client";
 import { formatBranchTime } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import type { CheckoutIssue, CheckoutPreview } from "../checkout/checkout-view";
+import { dayPhrase } from "../fulfillment/pickup-choice";
 
 type Schemas = CustomerComponents["schemas"];
 export type OrderDetail = Schemas["OrderDetail"];
@@ -48,10 +49,32 @@ const statuses: Record<OrderStatus, { label: string; tone: StatusBadgeTone }> = 
   READY: { label: "Sẵn sàng lấy", tone: "success" },
   DELIVERING: { label: "Đang giao", tone: "info" },
   COMPLETED: { label: "Đã nhận nước", tone: "neutral" },
-  CANCELLED: { label: "Đã huỷ", tone: "neutral" },
+  CANCELLED: { label: "Đã huỷ", tone: "danger" },
 };
 
 export const statusText = (status: OrderStatus) => statuses[status];
+
+/** The list's shorter badge words (D3h screen 9b). */
+export const shortStatus = (status: OrderStatus) => (status === "PENDING" ? "Chờ xác nhận" : status === "COMPLETED" ? "Đã nhận" : statuses[status].label);
+
+export type OrderSummary = Schemas["OrderSummary"];
+
+/** Not finished yet: the "Đang hoạt động" group of the history. */
+export const isActive = (status: OrderStatus) => status !== "COMPLETED" && status !== "CANCELLED";
+
+/**
+ * One history line (D3h screen 9b): when to pick up an active order ("Lấy 15:00 hôm nay · Quận 1 · 2 món"), the date
+ * of a past one ("28/11 · Quận 1 · 2 món").
+ */
+export function historyLine(order: OrderSummary, now: Date = new Date()): string {
+  const rest = `${order.branchName} · ${order.itemCount} món`;
+  if (isActive(order.status)) {
+    const day = dayPhrase(order.requestedDate, now);
+    return order.slotStart ? `Lấy ${order.slotStart} ${day} · ${rest}` : `Lấy ${day} · ${rest}`;
+  }
+  const [, month, date] = order.requestedDate.split("-");
+  return `${date}/${month} · ${rest}`;
+}
 
 /** The pickup progress (D3h screen 7b), in order. */
 const STEPS: { status: OrderStatus; label: string }[] = [

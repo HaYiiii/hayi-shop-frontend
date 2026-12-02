@@ -57,6 +57,12 @@ export function dayLabel(date: string, now: Date = new Date()): string {
   return `${weekday[day.getUTCDay()] ?? ""} ${dm}`;
 }
 
+/** `dayLabel` inside a sentence: "hôm nay", "mai 02/12", but "T7 05/12" keeps its capital (a weekday short name). */
+export function dayPhrase(date: string, now: Date = new Date()): string {
+  const label = dayLabel(date, now);
+  return label === "Hôm nay" || label.startsWith("Mai ") ? label.charAt(0).toLowerCase() + label.slice(1) : label;
+}
+
 /** The menu chip's words for a chosen time: "Lấy 15:00 hôm nay", "Lấy 09:30 · Mai 02/12". */
 export function pickupLabel(choice: PickupChoice, now: Date = new Date()): string {
   const day = dayLabel(choice.date, now);

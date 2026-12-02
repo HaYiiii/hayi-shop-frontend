@@ -2,7 +2,7 @@ import type { CustomerComponents } from "@hayi/api-client";
 import { formatVnd } from "@hayi/domain-utils";
 import { type ItemNames, issueSentence } from "../cart/cart-view";
 
-export { type PickupChoice, type PickupSlots, bookable, dayLabel, firstOpenSlot } from "../fulfillment/pickup-choice";
+export { type PickupChoice, type PickupSlots, bookable, dayLabel, dayPhrase, firstOpenSlot } from "../fulfillment/pickup-choice";
 
 export type CheckoutPreview = CustomerComponents["schemas"]["CheckoutPricingResult"];
 export type CheckoutIssue = CustomerComponents["schemas"]["CheckoutIssue"];
