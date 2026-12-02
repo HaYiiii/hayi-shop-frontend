@@ -112,3 +112,27 @@ describe("Đơn của tôi (D3h screen 9b, FE #94, API 04 §2)", () => {
     expect(await screen.findByRole("link", { name: "Đăng nhập" })).toHaveAttribute("href", "/login?next=%2Forders%3Ffilter%3Dcancelled");
   });
 });
+
+describe("Đơn của tôi — the sign-in check fails", () => {
+  it("says so with Thử lại instead of loading forever", async () => {
+    let fail = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const url = new URL(input.url);
+        if (url.pathname === "/api/customer/v1/auth/me") {
+          if (fail) throw new TypeError("Failed to fetch");
+          return Response.json(me);
+        }
+        if (url.pathname === "/api/customer/v1/orders") return Response.json({ items: [summary("a1")], page: { nextCursor: null, limit: 20 } });
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderOrders();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Chưa tải được đơn.");
+    fail = false;
+    await user.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(await screen.findByRole("link", { name: /HY2612A1/ })).toBeInTheDocument();
+  });
+});
