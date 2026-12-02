@@ -1,7 +1,7 @@
 "use client";
 
 import type { CustomerComponents } from "@hayi/api-client";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { type CustomerClient, unwrap, useCustomerApi } from "../../lib/customer-api";
 import type { CheckoutPreview, PaymentMethod, PickupChoice } from "./checkout-view";
@@ -41,6 +41,7 @@ export const previewKey = (branchId: string, input: CheckoutInput) => ["checkout
  */
 export function useCheckoutPreview(branchId: string, input: CheckoutInput) {
   const api = useCustomerApi();
+  const queryClient = useQueryClient();
   const { pickup } = input;
   const query = useQuery({
     queryKey: previewKey(branchId, input),
@@ -61,7 +62,9 @@ export function useCheckoutPreview(branchId: string, input: CheckoutInput) {
     fingerprint,
     agreed,
     agree: (yes: boolean) => setAcknowledged(yes ? fingerprint : null),
-    /** Ordering would be allowed by the preview (the button itself waits for Create Order in S5). */
+    /** Ordering is allowed by the preview: `VALID`, or `REQUIRES_ACKNOWLEDGMENT` agreed to. */
     canOrder,
+    /** Show a preview the server sent with a Create Order refusal (`pricing`, API 03 §3) as the current one. */
+    replace: (pricing: CheckoutPreview) => queryClient.setQueryData(previewKey(branchId, input), pricing),
   };
 }
