@@ -67,6 +67,8 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
               className="grid gap-3.5"
               onSubmit={(event) => {
                 event.preventDefault();
+                // Enter while the first cancel is on its way must not send a second one (it would answer 409).
+                if (cancel.isPending) return;
                 cancel.mutate();
               }}
             >
