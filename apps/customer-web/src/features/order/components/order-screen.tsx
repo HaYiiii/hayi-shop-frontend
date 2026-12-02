@@ -9,6 +9,7 @@ import { dayLabel } from "../../fulfillment/pickup-choice";
 import { meQuery } from "../../identity/api/session";
 import { orderQuery } from "../api/orders";
 import { type OrderDetail, orderSteps, statusText } from "../order-view";
+import { CancelOrder } from "./cancel-order";
 
 interface OrderScreenProps {
   orderId: string;
@@ -18,7 +19,7 @@ interface OrderScreenProps {
 
 /**
  * D3h screen 7b: one of the Customer's orders (API 04 §1), pay at store. Refreshed every 30 s until it is finished.
- * Self-cancel comes with FE #95.
+ * "Huỷ đơn" when the server allows it (FE #95).
  */
 export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
   const api = useCustomerApi();
@@ -163,6 +164,8 @@ function OrderDetails({ order, placed }: { order: OrderDetail; placed: boolean }
           ))}
         </ul>
       </Card>
+
+      <CancelOrder order={order} />
     </>
   );
 }

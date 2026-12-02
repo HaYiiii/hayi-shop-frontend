@@ -1,9 +1,12 @@
 import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerProviders } from "../../../lib/customer-api";
 import { me, signedOutAnswer } from "../../../test/customer-session";
 import { anOrder } from "../test/order";
+import type { OrderDetail } from "../order-view";
 import { OrderScreen } from "./order-screen";
+import { OrdersScreen } from "./orders-screen";
 
 function serve(order: () => Response, signedIn = true) {
   vi.stubGlobal(
@@ -68,5 +71,78 @@ describe("Order screen, pay at store (D3h screen 7b, FE #93)", () => {
     serve(() => Response.json({}), false);
     renderOrder();
     expect(await screen.findByRole("link", { name: "Đăng nhập" })).toHaveAttribute("href", "/login?next=%2Forders%2Fo-1");
+  });
+});
+
+describe("Self-cancel (D3h screen 7c, FE #95, API 04 §2)", () => {
+  /** The order and its cancel endpoint; the history answers with the order's current status. */
+  function serveCancel(cancel: () => Response) {
+    let current = anOrder();
+    const bodies: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const url = new URL(input.url);
+        if (url.pathname === "/api/customer/v1/auth/me") return Response.json(me);
+        if (url.pathname === "/api/customer/v1/orders/o-1/cancel") {
+          bodies.push(await input.json());
+          const answer = cancel();
+          if (answer.ok) current = (await answer.clone().json()) as OrderDetail;
+          return answer;
+        }
+        if (url.pathname === "/api/customer/v1/orders/o-1") return Response.json(current);
+        if (url.pathname === "/api/customer/v1/orders") {
+          return Response.json({
+            items: [{ orderId: "o-1", orderCode: current.orderCode, branchName: "Quận 1", status: current.status, requestedDate: "2026-12-02", slotStart: "15:00", grandTotal: 110000, itemCount: 2, paymentSettlementStatus: "UNPAID" }],
+            page: { nextCursor: null, limit: 20 },
+          });
+        }
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+    return bodies;
+  }
+
+  it("cancels with a reason; the order and the history show CANCELLED without a reload", async () => {
+    const bodies = serveCancel(() => Response.json(anOrder({ status: "CANCELLED", allowedActions: [], timeline: [{ status: "PENDING", at: "2026-12-02T05:01:00Z" }, { status: "CANCELLED", at: "2026-12-02T05:03:00Z" }] })));
+    const user = userEvent.setup();
+    render(
+      <CustomerProviders>
+        <OrderScreen orderId="o-1" />
+        <OrdersScreen filter="all" />
+      </CustomerProviders>,
+    );
+    expect(await screen.findByRole("link", { name: /HY261202K7Q2M/ })).toHaveTextContent("Chờ xác nhận");
+
+    const cancel = await screen.findByRole("button", { name: "Huỷ đơn" });
+    expect(cancel).toHaveAccessibleDescription("Tự huỷ được đến 14:00 hôm nay.");
+    await user.click(cancel);
+    const dialog = within(screen.getByRole("dialog", { name: /Huỷ đơn HY261202K7Q2M\?/ }));
+    expect(dialog.getByText("Khung giờ 15:00 hôm nay sẽ được nhả cho người khác. Đơn trả tại quầy nên bạn chưa trả gì.")).toBeInTheDocument();
+    await user.click(dialog.getByRole("radio", { name: "Lý do khác" }));
+    await user.type(dialog.getByRole("textbox", { name: "Ghi thêm (không bắt buộc)" }), "Đặt nhầm chi nhánh");
+    await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
+
+    expect(await screen.findByRole("heading", { name: "Đã huỷ đơn HY261202K7Q2M" })).toBeInTheDocument();
+    expect(bodies).toEqual([{ reasonCode: "OTHER", reasonText: "Đặt nhầm chi nhánh" }]);
+    expect(within(screen.getByRole("region", { name: "Lấy lúc" })).getByText("Đã huỷ")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /HY261202K7Q2M/ })).toHaveTextContent("Đã huỷ");
+    expect(screen.getByRole("link", { name: "Về menu" })).toHaveAttribute("href", "/");
+  });
+
+  it("says it is too late on 409 ORDER_SELF_CANCEL_NOT_ALLOWED", async () => {
+    serveCancel(() => Response.json({ status: 409, code: "ORDER_SELF_CANCEL_NOT_ALLOWED" }, { status: 409, headers: { "Content-Type": "application/problem+json" } }));
+    const user = userEvent.setup();
+    renderOrder();
+    await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Huỷ đơn" }));
+    expect(await screen.findByRole("heading", { name: "Không tự huỷ được nữa" })).toBeInTheDocument();
+  });
+
+  it("shows no Huỷ đơn when the server does not allow it", async () => {
+    serve(() => Response.json(anOrder({ status: "PREPARING", allowedActions: [], selfCancelDeadline: null })));
+    renderOrder();
+    await screen.findByRole("heading", { level: 1, name: "Đơn HY261202K7Q2M" });
+    expect(screen.queryByRole("button", { name: "Huỷ đơn" })).not.toBeInTheDocument();
   });
 });

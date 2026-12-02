@@ -23,6 +23,16 @@ export async function placeOrder(api: CustomerClient, body: CreateOrderRequest, 
 
 export const orderKey = (orderId: string) => ["order", orderId] as const;
 
+export type CancelOrderRequest = CustomerComponents["schemas"]["CancelOrderRequest"];
+
+/**
+ * `POST /orders/{orderId}/cancel` (API 04 §2, Order §7.6): `200` + the order, now CANCELLED. Too late (CONFIRMED past
+ * `selfCancelDeadline`, PREPARING or later) → `409 ORDER_SELF_CANCEL_NOT_ALLOWED`.
+ */
+export function cancelOrder(api: CustomerClient, orderId: string, body: CancelOrderRequest) {
+  return unwrap(api.POST("/orders/{orderId}/cancel", { params: { path: { orderId } }, body }));
+}
+
 /** The history filters of D3h screen 9b. */
 export type OrderFilter = "all" | "active" | "cancelled";
 
