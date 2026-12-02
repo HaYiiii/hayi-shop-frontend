@@ -434,3 +434,49 @@ test("Signed in: Đơn của tôi from the tab bar, more pages, then one order (
   await page.getByRole("link", { name: "Về danh sách đơn" }).click();
   await expect(page).toHaveURL(/\/orders$/);
 });
+
+test("Signed in: cancels an order from the order screen with the real dialog (FE #95)", async ({ page }) => {
+  let status = "PENDING";
+  let cancelBody: unknown = null;
+  const order = () => ({
+    orderId: "a1", orderCode: "HY2612A1", orderType: "INDIVIDUAL", source: "CUSTOMER_WEB",
+    branch: { branchId: "b-q1", name: "Quận 1 · Lê Lợi", timezone: "Asia/Ho_Chi_Minh" },
+    status,
+    fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2099-12-02", slotStart: "15:00", slotEnd: "15:30" },
+    recipient: { name: "Ngọc Hà", phone: "0901234567" }, customerNote: null,
+    items: [{ orderItemId: "oi-1", lineNo: 1, productName: "Matcha latte nóng", variantName: "M", options: [], note: null, quantity: 2, unitPrice: 55000, grossLineTotal: 110000, productDiscountAmount: 0, orderDiscountAllocated: 0, netLineTotal: 110000, participant: null }],
+    discounts: [],
+    totals: { grossProductSubtotal: 110000, productDiscountTotal: 0, orderDiscountTotal: 0, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 110000 },
+    payment: { paymentId: "p-1", method: "PAY_AT_STORE", settlementStatus: status === "CANCELLED" ? "CANCELLED" : "UNPAID", workflowState: "NONE", payableAmount: 110000, paidAmount: 0, refundedAmount: 0, outstandingAmount: status === "CANCELLED" ? 0 : 110000 },
+    timeline: [{ status: "PENDING", at: "2026-12-01T05:01:00Z" }, ...(status === "CANCELLED" ? [{ status: "CANCELLED", at: "2026-12-01T05:03:00Z" }] : [])],
+    pendingRevision: null,
+    allowedActions: status === "CANCELLED" ? [] : ["CANCEL"],
+    selfCancelDeadline: "2099-12-02T07:00:00Z",
+    version: status === "CANCELLED" ? 2 : 1,
+  });
+  await page.route("**/api/customer/v1/**", async (route) => {
+    const request = route.request();
+    const key = `${request.method()} ${new URL(request.url()).pathname.replace("/api/customer/v1", "")}`;
+    if (key === "GET /auth/me") return route.fulfill({ json: { userId: "u", customerId: "c", displayName: "Ngọc Hà", phoneMasked: "+8490*****567" } });
+    if (key === "GET /orders/a1") return route.fulfill({ json: order() });
+    if (key === "POST /orders/a1/cancel") {
+      cancelBody = request.postDataJSON();
+      status = "CANCELLED";
+      return route.fulfill({ json: order(), headers: { ETag: '"v2"' } });
+    }
+    return route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ status: 404, code: "NOT_FOUND" }) });
+  });
+
+  await page.goto("/orders/a1");
+  await page.getByRole("button", { name: "Huỷ đơn" }).click();
+  const dialog = page.getByRole("dialog", { name: /Huỷ đơn HY2612A1\?/ });
+  await expect(dialog).toBeVisible();
+  await snap(page, "7c-cancel");
+  await dialog.getByRole("button", { name: "Huỷ đơn" }).click();
+
+  await expect(page.getByRole("heading", { name: "Đã huỷ đơn HY2612A1" })).toBeVisible();
+  expect(cancelBody).toEqual({ reasonCode: "CHANGED_MIND", reasonText: null });
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("region", { name: "Lấy lúc" }).getByText("Đã huỷ")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Huỷ đơn" })).toHaveCount(0);
+});
