@@ -3,9 +3,13 @@
 import { ApiError } from "@hayi/api-client";
 import { formatVnd } from "@hayi/domain-utils";
 import { Button, Card, Chip, Field, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
-import { type FormEvent, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { type FormEvent, useEffect, useMemo, useState } from "react";
+import type { CreateOrderRequest } from "../../order/api/orders";
+import { type PlaceError, placeError } from "../../order/order-view";
+import { usePlaceOrder } from "../../order/use-place-order";
 import { errorCode } from "../../../lib/customer-api";
 import { usePublicApi } from "../../../lib/public-query";
 import { type CartView, useCart } from "../../cart/use-cart";
@@ -117,6 +121,50 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient });
   const { preview } = checkout;
 
+  // "Đặt đơn" (FE #93, API 03 §3, D3h 5b).
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const placing = usePlaceOrder();
+  const failure = placing.error ? placeError(placing.error) : null;
+  const { reset: resetPlacing } = placing;
+  // A refusal is about the request that was sent: it goes once the pickup time, payment or recipient changes.
+  useEffect(() => resetPlacing(), [pickup?.date, pickup?.slotStart, paymentMethod, recipient, resetPlacing]);
+  // The server's answer to a refusal: the new preview (prices, issues) or a fresh look at slots and the cart.
+  const { replace, retry: refreshPreview } = checkout;
+  useEffect(() => {
+    if (!failure) return;
+    if (failure.kind === "PRICING_ACK_REQUIRED") replace(failure.pricing);
+    else if (failure.kind === "CHECKOUT_BLOCKED") {
+      if (failure.pricing) replace(failure.pricing);
+      else refreshPreview();
+      void slots.refetch();
+    } else if (failure.kind === "SLOT_FULL") void slots.refetch();
+    // `failure` is a new object each render; the error itself is what changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placing.error]);
+
+  function order() {
+    if (!preview || !pickup || !checkout.canOrder) return;
+    const body: CreateOrderRequest = {
+      branchId,
+      cartVersion: preview.cartVersion,
+      fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: pickup.date, slotStart: pickup.slotStart },
+      paymentMethod,
+      ...(recipient && { recipient }),
+      ...(preview.pricingResult === "REQUIRES_ACKNOWLEDGMENT" && { acknowledgedFingerprint: preview.fingerprint }),
+    };
+    placing.place(body, (placed) => {
+      // The cart became the order (Decision BA4): read it again wherever it shows.
+      void queryClient.invalidateQueries({ queryKey: ["cart"] });
+      router.push(`/orders/${encodeURIComponent(placed.orderId)}?placed=1`);
+    });
+  }
+  function reviewAgain() {
+    resetPlacing();
+    refreshPreview();
+    void queryClient.invalidateQueries({ queryKey: ["cart"] });
+  }
+
   const names = useMemo(
     () => new Map<string, ItemLabel>(cart.items.map((i) => [i.id, { productName: i.productName, variantName: i.variantName, options: i.options }])),
     [cart.items],
@@ -127,6 +175,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   return (
     <>
       <main className="grid content-start gap-3 px-4 py-3 pb-48">
+        {failure ? <PlaceFailure failure={failure} onReview={reviewAgain} /> : null}
         {moved && pickup ? (
           <p role="status" className="rounded-md bg-info-soft px-3 py-2 text-body">
             {`Giờ lấy ${moved.slotStart} ${dayLabel(moved.date).toLowerCase()} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayLabel(pickup.date).toLowerCase()}.`}
@@ -213,7 +262,14 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         ) : null}
       </main>
 
-      <OrderBar preview={preview} loading={checkout.loading} />
+      <OrderBar
+        preview={preview}
+        loading={checkout.loading}
+        canOrder={checkout.canOrder && !checkout.loading}
+        placing={placing.placing}
+        retry={failure?.kind === "RETRY"}
+        onOrder={order}
+      />
     </>
   );
 }
@@ -372,8 +428,73 @@ function RecipientCard({ current, chosen, invalid, onChange }: RecipientCardProp
   );
 }
 
-/** Total from the server, and "Đặt đơn", which Create Order turns on in S5. */
-function OrderBar({ preview, loading }: { preview: CheckoutPreview | undefined; loading: boolean }) {
+/**
+ * Why the order was not created (D3h screen 5b). The details that need acting on (new prices to agree to, blocking
+ * issues, the slot that filled up) show in the cards below, from the server's new preview and slots.
+ */
+function PlaceFailure({ failure, onReview }: { failure: PlaceError; onReview: () => void }) {
+  const box = "grid justify-items-start gap-2 rounded-md p-3 text-body";
+  switch (failure.kind) {
+    case "SLOT_FULL":
+      return (
+        <div role="alert" className={cn(box, "bg-warning-soft")}>
+          <p className="font-semibold">Khung giờ vừa đầy</p>
+          <p>Đơn chưa được tạo, giỏ hàng vẫn giữ nguyên. Chọn một giờ khác rồi đặt lại.</p>
+        </div>
+      );
+    case "CART_CHANGED":
+      return (
+        <div role="alert" className={cn(box, "bg-warning-soft")}>
+          <p className="font-semibold">Giỏ hàng vừa thay đổi</p>
+          <p>Giỏ đã được sửa ở nơi khác (thiết bị khác hoặc tab khác). Xem lại đơn rồi đặt.</p>
+          <Button variant="outline" density="compact" onClick={onReview}>
+            Xem lại đơn
+          </Button>
+        </div>
+      );
+    case "PRICING_ACK_REQUIRED":
+      return (
+        <div role="alert" className={cn(box, "bg-warning-soft")}>
+          <p className="font-semibold">Giá vừa thay đổi</p>
+          <p>Xem giá mới bên dưới, đồng ý rồi đặt lại.</p>
+        </div>
+      );
+    case "CHECKOUT_BLOCKED":
+      return (
+        <div role="alert" className={cn(box, "bg-danger-soft")}>
+          <p className="font-semibold">Chưa đặt được đơn</p>
+          <p>Xem lý do bên dưới, sửa rồi đặt lại.</p>
+        </div>
+      );
+    case "RETRY":
+      return (
+        <div role="alert" className={cn(box, "bg-sunken")}>
+          <p className="font-semibold">Chưa kết nối được tới tiệm</p>
+          <p>Đơn chưa được tạo. Bấm “Thử lại”: dù bấm mấy lần cũng chỉ có một đơn.</p>
+        </div>
+      );
+    case "OTHER":
+      return (
+        <div role="alert" className={cn(box, "bg-sunken")}>
+          <p>{failure.code === "RATE_LIMITED" ? "Bạn thao tác hơi nhanh. Đợi một chút rồi thử lại nhé." : "Chưa đặt được đơn. Thử lại sau nhé."}</p>
+        </div>
+      );
+  }
+}
+
+interface OrderBarProps {
+  preview: CheckoutPreview | undefined;
+  loading: boolean;
+  /** The preview allows ordering (`VALID`, or a price increase agreed to). */
+  canOrder: boolean;
+  placing: boolean;
+  /** The last attempt did not reach the server: "Thử lại" sends the same request (same key, one order). */
+  retry: boolean;
+  onOrder: () => void;
+}
+
+/** Total from the server, and "Đặt đơn" (API 03 §3). */
+function OrderBar({ preview, loading, canOrder, placing, retry, onOrder }: OrderBarProps) {
   const discount = preview && hasDiscount(preview) ? preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal : 0;
   return (
     <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -392,12 +513,9 @@ function OrderBar({ preview, loading }: { preview: CheckoutPreview | undefined; 
             {preview ? formatVnd(preview.totals.grandTotal) : "…"}
           </span>
         </div>
-        <Button block density="touch" disabled aria-describedby="order-note">
-          Đặt đơn
+        <Button block density="touch" disabled={!canOrder} busy={placing} onClick={onOrder}>
+          {placing ? "Đang đặt đơn…" : retry ? "Thử lại" : "Đặt đơn"}
         </Button>
-        <span id="order-note" className="text-center text-caption text-ink-muted">
-          Nút Đặt đơn sẽ mở trong bản cập nhật tới.
-        </span>
       </div>
     </div>
   );

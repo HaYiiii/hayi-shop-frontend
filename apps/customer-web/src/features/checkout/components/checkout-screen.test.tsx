@@ -6,6 +6,9 @@ import { me, signedOutAnswer } from "../../../test/customer-session";
 import type { CheckoutPreview } from "../checkout-view";
 import { CheckoutScreen } from "./checkout-screen";
 
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, replace: vi.fn(), refresh: vi.fn() }) }));
+
 const cart = {
   cartId: "cart-1",
   branchId: "b-q1",
@@ -81,14 +84,28 @@ const basePreview = (body: PreviewBody): CheckoutPreview => ({
   issues: [],
 });
 
-/** A signed-in Customer with a one-item cart; `preview` answers each checkout preview. */
-function serve(preview: (body: PreviewBody) => CheckoutPreview = basePreview) {
+interface OrderCall {
+  body: Record<string, unknown>;
+  key: string | null;
+}
+
+/** A signed-in Customer with a one-item cart; `preview` answers each checkout preview, `order` each `POST /orders`. */
+function serve(
+  preview: (body: PreviewBody) => CheckoutPreview = basePreview,
+  order: (call: OrderCall, n: number) => Response | Promise<Response> = () => Response.json(placed, { status: 201 }),
+) {
   const previews: PreviewBody[] = [];
+  const orders: OrderCall[] = [];
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: Request) => {
       const url = new URL(input.url);
       const path = url.pathname;
+      if (path === "/api/customer/v1/orders" && input.method === "POST") {
+        const call = { body: (await input.json()) as Record<string, unknown>, key: input.headers.get("Idempotency-Key") };
+        orders.push(call);
+        return order(call, orders.length);
+      }
       if (path === "/api/customer/v1/auth/me") return Response.json(me);
       if (path === "/api/customer/v1/branches/b-q1/cart") return Response.json(cart);
       if (path === "/api/customer/v1/branches/b-q1/checkout/preview") {
@@ -103,8 +120,19 @@ function serve(preview: (body: PreviewBody) => CheckoutPreview = basePreview) {
       return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
     }),
   );
-  return previews;
+  return Object.assign(previews, { orders });
 }
+
+const placed = {
+  orderId: "o-1",
+  orderCode: "HY261201K7Q2M",
+  status: "PENDING",
+  grandTotal: 140000,
+  payment: { paymentId: "pay-1", method: "PAY_AT_STORE", settlementStatus: "UNPAID", requiredPrepaymentAmount: 0, paymentDueAt: null, nextAction: null },
+};
+
+const problem = (status: number, code: string, extra: Record<string, unknown> = {}) =>
+  Response.json({ status, code, ...extra }, { status, headers: { "Content-Type": "application/problem+json" } });
 
 const renderCheckout = () =>
   render(
@@ -121,6 +149,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   document.cookie = "hy_pickup=; Path=/; Max-Age=0";
+  push.mockReset();
 });
 
 describe("Checkout screen — the shared pickup time (FE #85)", () => {
@@ -171,8 +200,7 @@ describe("Checkout screen (D3a screen 5, API 03 §2)", () => {
       "Trả tại quầyTiền mặt hoặc thẻ khi lấy nước.",
     ]);
     expect(screen.queryByText("Khuyến mãi")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Đặt đơn" })).toHaveAccessibleDescription("Nút Đặt đơn sẽ mở trong bản cập nhật tới.");
+    expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeEnabled();
   });
 
   it("asks for a new preview whenever the pickup time or the recipient changes", async () => {
@@ -288,5 +316,130 @@ describe("Checkout screen (D3a screen 5, API 03 §2)", () => {
     vi.stubGlobal("fetch", vi.fn(async (input: Request) => signedOutAnswer(new URL(input.url)) ?? Response.json({})));
     renderCheckout();
     expect(await screen.findByRole("link", { name: "Đăng nhập" })).toHaveAttribute("href", "/login?next=%2Fb%2FQ1-LELOI%2Fcheckout");
+  });
+});
+
+describe("Checkout — placing the order (FE #93, API 03 §3, D3h 5b)", () => {
+  const order = async (user: ReturnType<typeof userEvent.setup>) => {
+    await screen.findByText(/^140\.000\s₫$/);
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+  };
+
+  it("creates the order from the previewed cart with an Idempotency-Key, then opens the order", async () => {
+    const calls = serve();
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orders/o-1?placed=1"));
+    expect(calls.orders).toHaveLength(1);
+    expect(calls.orders[0]?.body).toEqual({
+      branchId: "b-q1",
+      cartVersion: 3,
+      fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2026-12-01", slotStart: "15:00" },
+      paymentMethod: "PAY_AT_STORE",
+    });
+    expect(calls.orders[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it("sends the agreed fingerprint when a price increase was agreed to", async () => {
+    const calls = serve((body) => ({
+      ...basePreview(body),
+      pricingResult: "REQUIRES_ACKNOWLEDGMENT",
+      fingerprint: "f-agreed",
+      issues: [{ code: "PRICE_INCREASED", severity: "ACK_REQUIRED", cartItemId: "ci-1" }],
+    }));
+    const user = userEvent.setup();
+    renderCheckout();
+    await screen.findByText(/^140\.000\s₫$/);
+    expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
+    await user.click(screen.getByRole("checkbox", { name: "Tôi đồng ý với giá mới" }));
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders[0]?.body.acknowledgedFingerprint).toBe("f-agreed"));
+  });
+
+  it("retries with the same key after 503, so there is only ever one order", async () => {
+    const calls = serve(basePreview, (_, n) => (n === 1 ? problem(503, "SERVICE_UNAVAILABLE") : Response.json(placed, { status: 201, headers: { "Idempotent-Replayed": "true" } })));
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+
+    expect(await screen.findByText("Chưa kết nối được tới tiệm")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Thử lại" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orders/o-1?placed=1"));
+    expect(calls.orders.map((o) => o.key)).toEqual([calls.orders[0]?.key, calls.orders[0]?.key]);
+  });
+
+  it("sends one request for a double tap", async () => {
+    let release: (r: Response) => void = () => {};
+    const calls = serve(basePreview, () => new Promise<Response>((done) => (release = done)));
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+    await user.click(screen.getByRole("button", { name: "Đang đặt đơn…" }));
+    release(Response.json(placed, { status: 201 }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    expect(calls.orders).toHaveLength(1);
+  });
+
+  it("SLOT_FULL: says the slot just filled up and looks at the slots again", async () => {
+    serve(basePreview, () => problem(422, "SLOT_FULL"));
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Khung giờ vừa đầy");
+    expect(alert).toHaveTextContent("Đơn chưa được tạo, giỏ hàng vẫn giữ nguyên.");
+  });
+
+  it("CART_CHANGED: asks to look at the order again, which previews again", async () => {
+    const calls = serve(basePreview, () => problem(409, "CART_CHANGED"));
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+    const alert = within(await screen.findByRole("alert"));
+    expect(alert.getByText("Giỏ hàng vừa thay đổi")).toBeInTheDocument();
+    const before = calls.length;
+    await user.click(alert.getByRole("button", { name: "Xem lại đơn" }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
+    expect(screen.queryByText("Giỏ hàng vừa thay đổi")).not.toBeInTheDocument();
+  });
+
+  it("PRICING_ACK_REQUIRED: shows the new prices from the refusal and asks to agree again", async () => {
+    serve(basePreview, () =>
+      problem(422, "PRICING_ACK_REQUIRED", {
+        pricing: {
+          ...basePreview({ fulfillment: { requestedDate: "2026-12-01", slotStart: "15:00" }, paymentMethod: "PAY_AT_STORE" }),
+          pricingResult: "REQUIRES_ACKNOWLEDGMENT",
+          fingerprint: "f-new",
+          lines: [{ ...basePreview({ fulfillment: { requestedDate: "2026-12-01", slotStart: "15:00" }, paymentMethod: "PAY_AT_STORE" }).lines[0]!, previousUnitPrice: 65000, priceChange: "INCREASED" }],
+          issues: [{ code: "PRICE_INCREASED", severity: "ACK_REQUIRED", cartItemId: "ci-1" }],
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+    expect(await screen.findByText("Giá vừa thay đổi")).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Tôi đồng ý với giá mới" })).not.toBeChecked();
+    expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
+  });
+
+  it("CHECKOUT_BLOCKED: shows the issues the server found", async () => {
+    serve(basePreview, () =>
+      problem(422, "CHECKOUT_BLOCKED", {
+        issues: [{ code: "SLOT_CUTOFF_PASSED", severity: "BLOCKING" }],
+        pricing: {
+          ...basePreview({ fulfillment: { requestedDate: "2026-12-01", slotStart: "15:00" }, paymentMethod: "PAY_AT_STORE" }),
+          pricingResult: "BLOCKED",
+          issues: [{ code: "SLOT_CUTOFF_PASSED", severity: "BLOCKING" }],
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+    await order(user);
+    expect(await screen.findByText("Chưa đặt được đơn")).toBeInTheDocument();
+    expect(screen.getByText("Đã quá giờ nhận đơn cho khung giờ này. Bạn chọn giờ khác nhé.")).toBeInTheDocument();
   });
 });
