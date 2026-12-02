@@ -286,3 +286,90 @@ test("Guest: picks a pickup time from the menu chip; the menu is evaluated then 
   await expect.poll(() => menuAts.length).toBeGreaterThan(before);
   expect(menuAts.at(-1)).toMatch(/T02:30:00\.000Z$/);
 });
+
+test("Signed in: places the order (one order even after a 503 and a retry) and lands on the order screen (FE #93)", async ({ page }) => {
+  const orderKeys: (string | null)[] = [];
+  const cart = {
+    cartId: "cart-1",
+    branchId: "b-q1",
+    version: 2,
+    items: [
+      { cartItemId: "ci-1", productId: "p-hot", productName: "Matcha latte nóng", variantId: "v-m", variantName: "M", options: [], note: null, quantity: 2, unitPrice: 55000, lineTotal: 110000, issues: [] },
+    ],
+    couponCode: null,
+    provisionalSubtotal: 110000,
+    hasBlockingIssues: false,
+    updatedAt: "2026-12-01T02:00:00Z",
+  };
+  const order = {
+    orderId: "o-1",
+    orderCode: "HY261202K7Q2M",
+    orderType: "INDIVIDUAL",
+    source: "CUSTOMER_WEB",
+    branch: { branchId: "b-q1", name: "Quận 1 · Lê Lợi", timezone: "Asia/Ho_Chi_Minh" },
+    status: "PENDING",
+    fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2026-12-02", slotStart: "09:00", slotEnd: "09:30" },
+    recipient: { name: "Ngọc Hà", phone: "0901234567" },
+    customerNote: null,
+    items: [{ orderItemId: "oi-1", lineNo: 1, productName: "Matcha latte nóng", variantName: "M", options: [], note: null, quantity: 2, unitPrice: 55000, grossLineTotal: 110000, productDiscountAmount: 0, orderDiscountAllocated: 0, netLineTotal: 110000, participant: null }],
+    discounts: [],
+    totals: { grossProductSubtotal: 110000, productDiscountTotal: 0, orderDiscountTotal: 0, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 110000 },
+    payment: { paymentId: "p-1", method: "PAY_AT_STORE", settlementStatus: "UNPAID", workflowState: "NONE", payableAmount: 110000, paidAmount: 0, refundedAmount: 0, outstandingAmount: 110000 },
+    timeline: [{ status: "PENDING", at: new Date().toISOString() }],
+    pendingRevision: null,
+    allowedActions: ["CANCEL"],
+    selfCancelDeadline: null,
+    version: 1,
+  };
+  await page.route("**/api/customer/v1/**", async (route) => {
+    const request = route.request();
+    const key = `${request.method()} ${new URL(request.url()).pathname.replace("/api/customer/v1", "")}`;
+    if (key === "GET /auth/me") return route.fulfill({ json: { userId: "u", customerId: "c", displayName: "Ngọc Hà", phoneMasked: "+8490*****567" } });
+    if (key === "GET /branches/b-q1/cart") return route.fulfill({ json: cart });
+    if (key === "GET /carts") return route.fulfill({ json: { items: [] } });
+    if (key === "POST /branches/b-q1/checkout/preview") {
+      const f = (request.postDataJSON() as { fulfillment: { requestedDate: string; slotStart: string } }).fulfillment;
+      return route.fulfill({
+        json: {
+          pricingResult: "VALID",
+          fingerprint: "fp",
+          cartVersion: 2,
+          lines: [{ cartItemId: "ci-1", quantity: 2, unitPrice: 55000, previousUnitPrice: 55000, priceChange: "UNCHANGED", grossLineTotal: 110000, productDiscountAmount: 0, orderDiscountAllocated: 0, netLineTotal: 110000, issues: [] }],
+          appliedPromotions: [],
+          coupon: null,
+          totals: { grossProductSubtotal: 110000, productDiscountTotal: 0, orderDiscountTotal: 0, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 110000 },
+          fulfillment: { status: "OK", requestedDate: f.requestedDate, slotStart: f.slotStart, slotEnd: "09:30" },
+          recipient: { name: "Ngọc Hà", phone: "0901234567" },
+          payment: { method: "PAY_AT_STORE", prepaymentRequirement: "NOT_REQUIRED", requiredPrepaymentAmount: 0 },
+          availablePaymentMethods: [{ method: "PAY_AT_STORE", prepaymentRequirement: "NOT_REQUIRED", requiredPrepaymentAmount: 0 }],
+          issues: [],
+        },
+      });
+    }
+    if (key === "POST /orders") {
+      orderKeys.push(await request.headerValue("Idempotency-Key"));
+      if (orderKeys.length === 1) return route.fulfill({ status: 503, contentType: "application/problem+json", body: JSON.stringify({ status: 503, code: "SERVICE_UNAVAILABLE" }) });
+      return route.fulfill({
+        status: 201,
+        headers: { "Idempotent-Replayed": "false" },
+        json: { orderId: "o-1", orderCode: order.orderCode, status: "PENDING", grandTotal: 110000, payment: { paymentId: "p-1", method: "PAY_AT_STORE", settlementStatus: "UNPAID", requiredPrepaymentAmount: 0, paymentDueAt: null, nextAction: null } },
+      });
+    }
+    if (key === "GET /orders/o-1") return route.fulfill({ json: order });
+    return route.fulfill({ status: 404, contentType: "application/problem+json", body: JSON.stringify({ status: 404, code: "NOT_FOUND" }) });
+  });
+
+  await page.goto("/b/Q1-LELOI/checkout");
+  await expect(page.getByText(/^110\.000\s₫$/)).toBeVisible();
+  await page.getByRole("button", { name: "Đặt đơn" }).click();
+  await expect(page.getByText("Chưa kết nối được tới tiệm")).toBeVisible();
+  await snap(page, "5b-retry");
+  await page.getByRole("button", { name: "Thử lại" }).click();
+
+  await expect(page).toHaveURL(/\/orders\/o-1\?placed=1$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Đơn HY261202K7Q2M" })).toBeVisible();
+  await expect(page.getByText("Đã đặt đơn. Tiệm sẽ xác nhận trong ít phút.")).toBeVisible();
+  await snap(page, "7b-order");
+  expect(orderKeys).toHaveLength(2);
+  expect(orderKeys[1]).toBe(orderKeys[0]);
+});
