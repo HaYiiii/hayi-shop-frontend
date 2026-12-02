@@ -5,6 +5,8 @@ import { loadBranches } from "../../../../../../features/branch/api/branches";
 import { BranchListError } from "../../../../../../features/branch/components/branch-list";
 import { branchOf } from "../../../../../../features/branch/find-branch";
 import { MenuError } from "../../../../../../features/menu/components/menu-error";
+import { pickupAt } from "../../../../../../features/fulfillment/pickup-choice";
+import { readPickupChoice } from "../../../../../../features/fulfillment/pickup-cookie.server";
 import { loadProduct } from "../../../../../../features/product/api/product";
 import { ProductDetailView } from "../../../../../../features/product/components/product-detail-view";
 import { publicApi } from "../../../../../../lib/api";
@@ -45,7 +47,9 @@ export default async function ProductPage({
   const productSlug = slugOrNull(slug);
   if (!branch || productSlug === null) notFound();
 
-  const loaded = await loadProduct(api, branch.branchId, productSlug);
+  // The pickup time chosen on this device (else the earliest pickup): the product is evaluated then (FE #101, AK2).
+  const at = pickupAt(await readPickupChoice(branch.branchId), branch.earliestPickupAt);
+  const loaded = await loadProduct(api, branch.branchId, productSlug, at);
   if (!loaded.ok) {
     // Not on this Branch's menu (AI1), or the Branch closed meanwhile (W6).
     if (loaded.code === "CATALOG_PRODUCT_NOT_FOUND" || loaded.code === "BRANCH_NOT_FOUND") notFound();
@@ -55,5 +59,5 @@ export default async function ProductPage({
       </main>
     );
   }
-  return <ProductDetailView product={loaded.product} branch={branch} menuHref={menuHref} editRef={editRef} />;
+  return <ProductDetailView product={loaded.product} branch={branch} menuHref={menuHref} editRef={editRef} evaluatedAt={at} />;
 }
