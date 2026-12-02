@@ -20,14 +20,20 @@ export function usePlaceOrder() {
     return attempt.current.key;
   };
 
+  // Set before React re-renders, so two taps in the same frame still send one request.
+  const inFlight = useRef(false);
   const mutation = useMutation({
     mutationFn: (body: CreateOrderRequest) => placeOrder(api, body, keyFor(body)),
+    onSettled: () => {
+      inFlight.current = false;
+    },
   });
   return {
     /** Ignored while a request is on its way (no second order from a double tap). */
-    place: (body: CreateOrderRequest, onPlaced: (order: Awaited<ReturnType<typeof placeOrder>>["order"]) => void) => {
-      if (mutation.isPending) return;
-      mutation.mutate(body, { onSuccess: ({ order }) => onPlaced(order) });
+    place: (body: CreateOrderRequest, onPlaced: (order: Awaited<ReturnType<typeof placeOrder>>["order"]) => void, onRefused?: (error: Error) => void) => {
+      if (inFlight.current) return;
+      inFlight.current = true;
+      mutation.mutate(body, { onSuccess: ({ order }) => onPlaced(order), ...(onRefused && { onError: onRefused }) });
     },
     placing: mutation.isPending,
     error: mutation.error,
