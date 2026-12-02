@@ -56,10 +56,11 @@ export function OrdersScreen({ filter }: { filter: OrderFilter }) {
             Đăng nhập
           </Link>
         </div>
-      ) : orders.isError ? (
+      ) : me.isError || orders.isError ? (
         <div role="alert" className="grid justify-items-start gap-2">
           <p className="text-body">Chưa tải được đơn. Kiểm tra kết nối rồi thử lại.</p>
-          <Button variant="outline" density="compact" onClick={() => void orders.refetch()}>
+          {/* The sign-in check failing leaves the list off: try that first. */}
+          <Button variant="outline" density="compact" onClick={() => void (me.isError ? me.refetch() : orders.refetch())}>
             Thử lại
           </Button>
         </div>
