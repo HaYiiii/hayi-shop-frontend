@@ -93,6 +93,7 @@ interface OrderCall {
 function serve(
   preview: (body: PreviewBody) => CheckoutPreview = basePreview,
   order: (call: OrderCall, n: number) => Response | Promise<Response> = () => Response.json(placed, { status: 201 }),
+  slotsNow: () => typeof slots = () => slots,
 ) {
   const previews: PreviewBody[] = [];
   const orders: OrderCall[] = [];
@@ -115,7 +116,7 @@ function serve(
       }
       if (path === "/api/public/v1/branches/b-q1/fulfillment/slots") {
         expect(url.searchParams.get("itemCount")).toBe("2");
-        return Response.json(slots);
+        return Response.json(slotsNow());
       }
       return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
     }),
@@ -382,14 +383,33 @@ describe("Checkout — placing the order (FE #93, API 03 §3, D3h 5b)", () => {
     expect(calls.orders).toHaveLength(1);
   });
 
-  it("SLOT_FULL: says the slot just filled up and looks at the slots again", async () => {
-    serve(basePreview, () => problem(422, "SLOT_FULL"));
+  it("SLOT_FULL: keeps the chosen slot (now 'đầy') and the message, with no order button, until another time is picked", async () => {
+    let full = false;
+    const calls = serve(
+      basePreview,
+      () => {
+        full = true;
+        return problem(422, "SLOT_FULL");
+      },
+      // Read again after the refusal: 15:00 is now full.
+      () => (full ? { ...slots, days: slots.days.map((d) => ({ ...d, slots: d.slots.map((s) => (s.slotStart === "15:00" ? { ...s, status: "FULL" } : s)) })) } : slots),
+    );
     const user = userEvent.setup();
     renderCheckout();
     await order(user);
-    const alert = await screen.findByRole("alert");
+
+    expect(await screen.findByRole("button", { name: "15:00 · đầy" })).toHaveAttribute("aria-disabled", "true");
+    const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Khung giờ vừa đầy");
     expect(alert).toHaveTextContent("Đơn chưa được tạo, giỏ hàng vẫn giữ nguyên.");
+    // Not switched for another slot behind the customer's back.
+    expect(screen.queryByText(/đã chuyển sang/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Chọn giờ khác" })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "16:00" }));
+    await waitFor(() => expect(calls.at(-1)?.fulfillment.slotStart).toBe("16:00"));
+    expect(screen.queryByText("Khung giờ vừa đầy")).not.toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Đặt đơn" })).toBeEnabled();
   });
 
   it("CART_CHANGED: asks to look at the order again, which previews again", async () => {

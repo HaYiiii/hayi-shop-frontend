@@ -115,9 +115,12 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   const saved = usePickupChoice(branchId);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("PAY_AT_STORE");
   const [recipient, setRecipient] = useState<Recipient | null>(null);
-  const pickup = slots.data ? (saved && stillBookable(slots.data, saved) ? saved : firstOpenSlot(slots.data)) : null;
+  // The slot a Create Order found full (422 SLOT_FULL): kept as the choice, never switched for another (API 03 §3,
+  // D3h 5b) until the customer picks a time themselves.
+  const [fullSlot, setFullSlot] = useState<PickupChoice | null>(null);
+  const pickup = fullSlot ?? (slots.data ? (saved && stillBookable(slots.data, saved) ? saved : firstOpenSlot(slots.data)) : null);
   // The time chosen earlier is no longer open (full, past): say so rather than switching silently.
-  const moved = saved && slots.data && pickup && !stillBookable(slots.data, saved) ? saved : null;
+  const moved = !fullSlot && saved && slots.data && pickup && !stillBookable(slots.data, saved) ? saved : null;
   const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient });
   const { preview } = checkout;
 
@@ -138,7 +141,10 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       if (failure.pricing) replace(failure.pricing);
       else refreshPreview();
       void slots.refetch();
-    } else if (failure.kind === "SLOT_FULL") void slots.refetch();
+    } else if (failure.kind === "SLOT_FULL") {
+      // The slots again, so the one that filled up shows "đầy".
+      void slots.refetch();
+    }
     // `failure` is a new object each render; the error itself is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [placing.error]);
@@ -153,11 +159,19 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       ...(recipient && { recipient }),
       ...(preview.pricingResult === "REQUIRES_ACKNOWLEDGMENT" && { acknowledgedFingerprint: preview.fingerprint }),
     };
-    placing.place(body, (placed) => {
-      // The cart became the order (Decision BA4): read it again wherever it shows.
-      void queryClient.invalidateQueries({ queryKey: ["cart"] });
-      router.push(`/orders/${encodeURIComponent(placed.orderId)}?placed=1`);
-    });
+    const sentSlot = pickup;
+    placing.place(
+      body,
+      (placed) => {
+        // The cart became the order (Decision BA4): read it again wherever it shows.
+        void queryClient.invalidateQueries({ queryKey: ["cart"] });
+        router.push(`/orders/${encodeURIComponent(placed.orderId)}?placed=1`);
+      },
+      (error) => {
+        // Keep the slot that filled up as the choice (it will show "đầy"), until the customer picks another.
+        if (placeError(error).kind === "SLOT_FULL") setFullSlot(sentSlot);
+      },
+    );
   }
   function reviewAgain() {
     resetPlacing();
@@ -181,7 +195,15 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
             {`Giờ lấy ${moved.slotStart} ${dayLabel(moved.date).toLowerCase()} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayLabel(pickup.date).toLowerCase()}.`}
           </p>
         ) : null}
-        <PickupCard branchName={branchName} slots={slots} pickup={pickup} onPick={(choice) => savePickupChoice(branchId, choice)} />
+        <PickupCard
+          branchName={branchName}
+          slots={slots}
+          pickup={pickup}
+          onPick={(choice) => {
+            setFullSlot(null);
+            savePickupChoice(branchId, choice);
+          }}
+        />
         <RecipientCard current={preview?.recipient ?? null} chosen={recipient} invalid={recipientInvalid} onChange={setRecipient} />
 
         <Card role="group" aria-labelledby="h-pay" className="gap-2">
@@ -265,7 +287,8 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       <OrderBar
         preview={preview}
         loading={checkout.loading}
-        canOrder={checkout.canOrder && !checkout.loading}
+        canOrder={checkout.canOrder && !checkout.loading && !fullSlot}
+        slotFull={fullSlot !== null}
         placing={placing.placing}
         retry={failure?.kind === "RETRY"}
         onOrder={order}
@@ -490,11 +513,13 @@ interface OrderBarProps {
   placing: boolean;
   /** The last attempt did not reach the server: "Thử lại" sends the same request (same key, one order). */
   retry: boolean;
+  /** The chosen slot filled up: "Chọn giờ khác" until another time is picked (D3h 5b). */
+  slotFull: boolean;
   onOrder: () => void;
 }
 
 /** Total from the server, and "Đặt đơn" (API 03 §3). */
-function OrderBar({ preview, loading, canOrder, placing, retry, onOrder }: OrderBarProps) {
+function OrderBar({ preview, loading, canOrder, placing, retry, slotFull, onOrder }: OrderBarProps) {
   const discount = preview && hasDiscount(preview) ? preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal : 0;
   return (
     <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -514,7 +539,7 @@ function OrderBar({ preview, loading, canOrder, placing, retry, onOrder }: Order
           </span>
         </div>
         <Button block density="touch" disabled={!canOrder} busy={placing} onClick={onOrder}>
-          {placing ? "Đang đặt đơn…" : retry ? "Thử lại" : "Đặt đơn"}
+          {placing ? "Đang đặt đơn…" : slotFull ? "Chọn giờ khác" : retry ? "Thử lại" : "Đặt đơn"}
         </Button>
       </div>
     </div>

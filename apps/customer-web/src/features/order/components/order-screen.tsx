@@ -52,6 +52,13 @@ export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
               Đăng nhập
             </Link>
           </div>
+        ) : me.isError ? (
+          <div role="alert" className="grid justify-items-start gap-2">
+            <p className="text-body">Chưa tải được đơn. Kiểm tra kết nối rồi thử lại.</p>
+            <Button variant="outline" density="compact" onClick={() => void me.refetch()}>
+              Thử lại
+            </Button>
+          </div>
         ) : order.isError ? (
           <div role="alert" className="grid justify-items-start gap-2">
             <p className="text-body">
