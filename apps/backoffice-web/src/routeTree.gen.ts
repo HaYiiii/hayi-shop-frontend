@@ -35,6 +35,7 @@ import { Route as AppAdminProductsIdOptionsRouteImport } from './routes/_app/adm
 import { Route as AppAdminProductsIdScheduleRouteImport } from './routes/_app/admin/products/$id/schedule'
 import { Route as AppBranchesBranchIdOrdersIndexRouteImport } from './routes/_app/branches/$branchId/orders/index'
 import { Route as AppBranchesBranchIdOrdersOrderIdRouteImport } from './routes/_app/branches/$branchId/orders/$orderId'
+import { Route as AppBranchesBranchIdOrdersNewRouteImport } from './routes/_app/branches/$branchId/orders/new'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -175,6 +176,12 @@ const AppBranchesBranchIdOrdersOrderIdRoute =
     path: '/branches/$branchId/orders/$orderId',
     getParentRoute: () => AppRoute,
   } as any)
+const AppBranchesBranchIdOrdersNewRoute =
+  AppBranchesBranchIdOrdersNewRouteImport.update({
+    id: '/branches/$branchId/orders/new',
+    path: '/branches/$branchId/orders/new',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -199,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/admin/products/$id/options': typeof AppAdminProductsIdOptionsRoute
   '/admin/products/$id/schedule': typeof AppAdminProductsIdScheduleRoute
   '/branches/$branchId/orders/$orderId': typeof AppBranchesBranchIdOrdersOrderIdRoute
+  '/branches/$branchId/orders/new': typeof AppBranchesBranchIdOrdersNewRoute
   '/admin/branches/$id/': typeof AppAdminBranchesIdIndexRoute
   '/admin/products/$id/': typeof AppAdminProductsIdIndexRoute
   '/branches/$branchId/orders/': typeof AppBranchesBranchIdOrdersIndexRoute
@@ -224,6 +232,7 @@ export interface FileRoutesByTo {
   '/admin/products/$id/options': typeof AppAdminProductsIdOptionsRoute
   '/admin/products/$id/schedule': typeof AppAdminProductsIdScheduleRoute
   '/branches/$branchId/orders/$orderId': typeof AppBranchesBranchIdOrdersOrderIdRoute
+  '/branches/$branchId/orders/new': typeof AppBranchesBranchIdOrdersNewRoute
   '/admin/branches/$id': typeof AppAdminBranchesIdIndexRoute
   '/admin/products/$id': typeof AppAdminProductsIdIndexRoute
   '/branches/$branchId/orders': typeof AppBranchesBranchIdOrdersIndexRoute
@@ -253,6 +262,7 @@ export interface FileRoutesById {
   '/_app/admin/products/$id/options': typeof AppAdminProductsIdOptionsRoute
   '/_app/admin/products/$id/schedule': typeof AppAdminProductsIdScheduleRoute
   '/_app/branches/$branchId/orders/$orderId': typeof AppBranchesBranchIdOrdersOrderIdRoute
+  '/_app/branches/$branchId/orders/new': typeof AppBranchesBranchIdOrdersNewRoute
   '/_app/admin/branches/$id/': typeof AppAdminBranchesIdIndexRoute
   '/_app/admin/products/$id/': typeof AppAdminProductsIdIndexRoute
   '/_app/branches/$branchId/orders/': typeof AppBranchesBranchIdOrdersIndexRoute
@@ -282,6 +292,7 @@ export interface FileRouteTypes {
     | '/admin/products/$id/options'
     | '/admin/products/$id/schedule'
     | '/branches/$branchId/orders/$orderId'
+    | '/branches/$branchId/orders/new'
     | '/admin/branches/$id/'
     | '/admin/products/$id/'
     | '/branches/$branchId/orders/'
@@ -307,6 +318,7 @@ export interface FileRouteTypes {
     | '/admin/products/$id/options'
     | '/admin/products/$id/schedule'
     | '/branches/$branchId/orders/$orderId'
+    | '/branches/$branchId/orders/new'
     | '/admin/branches/$id'
     | '/admin/products/$id'
     | '/branches/$branchId/orders'
@@ -335,6 +347,7 @@ export interface FileRouteTypes {
     | '/_app/admin/products/$id/options'
     | '/_app/admin/products/$id/schedule'
     | '/_app/branches/$branchId/orders/$orderId'
+    | '/_app/branches/$branchId/orders/new'
     | '/_app/admin/branches/$id/'
     | '/_app/admin/products/$id/'
     | '/_app/branches/$branchId/orders/'
@@ -529,6 +542,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppBranchesBranchIdOrdersOrderIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/branches/$branchId/orders/new': {
+      id: '/_app/branches/$branchId/orders/new'
+      path: '/branches/$branchId/orders/new'
+      fullPath: '/branches/$branchId/orders/new'
+      preLoaderRoute: typeof AppBranchesBranchIdOrdersNewRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -580,6 +600,7 @@ interface AppRouteChildren {
   AppAdminBranchesIndexRoute: typeof AppAdminBranchesIndexRoute
   AppAdminProductsIndexRoute: typeof AppAdminProductsIndexRoute
   AppBranchesBranchIdOrdersOrderIdRoute: typeof AppBranchesBranchIdOrdersOrderIdRoute
+  AppBranchesBranchIdOrdersNewRoute: typeof AppBranchesBranchIdOrdersNewRoute
   AppBranchesBranchIdOrdersIndexRoute: typeof AppBranchesBranchIdOrdersIndexRoute
 }
 
@@ -601,6 +622,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminBranchesIndexRoute: AppAdminBranchesIndexRoute,
   AppAdminProductsIndexRoute: AppAdminProductsIndexRoute,
   AppBranchesBranchIdOrdersOrderIdRoute: AppBranchesBranchIdOrdersOrderIdRoute,
+  AppBranchesBranchIdOrdersNewRoute: AppBranchesBranchIdOrdersNewRoute,
   AppBranchesBranchIdOrdersIndexRoute: AppBranchesBranchIdOrdersIndexRoute,
 }
 
