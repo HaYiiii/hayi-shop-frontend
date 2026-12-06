@@ -117,8 +117,9 @@ describe("Order detail (D3i screen 30)", () => {
     expect(screen.getByText("Matcha latte · L")).toBeInTheDocument();
     expect(screen.getByText("090****567")).toBeInTheDocument();
     expect(screen.getByText("Số đã che: cần quyền xem thông tin khách.")).toBeInTheDocument();
-    const actions = within(screen.getByRole("list", { name: "Thao tác được phép" }));
-    expect(actions.getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Xác nhận đơn", "Huỷ đơn"]);
+    expect(screen.getByRole("button", { name: "Xác nhận đơn" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Huỷ đơn" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Bắt đầu pha" })).not.toBeInTheDocument();
   });
 
   it("shows the full phone without the masking note when the server sends it", async () => {

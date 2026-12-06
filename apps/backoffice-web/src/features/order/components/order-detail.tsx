@@ -6,7 +6,8 @@ import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { PermissionGuard } from "../../../lib/permission-guard";
 import { type BranchOrderDetail, orderDetailQuery } from "../api/orders";
-import { actionLabel, isMaskedPhone, orderStatusLabel, paymentLabel, slotLabel } from "../order-board";
+import { isMaskedPhone, orderStatusLabel, paymentLabel, slotLabel } from "../order-board";
+import { OrderActions } from "./order-actions";
 
 interface OrderDetailProps {
   branchId: string;
@@ -137,15 +138,7 @@ function Detail({ order, branchId }: { order: BranchOrderDetail; branchId: strin
           <h2 id="order-actions" className="text-title">
             Thao tác
           </h2>
-          {order.allowedActions.length ? (
-            <ul className="grid gap-1 text-body" aria-label="Thao tác được phép">
-              {order.allowedActions.map((action) => (
-                <li key={action}>{actionLabel(action)}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-caption text-ink-muted">Không còn thao tác nào cho đơn này.</p>
-          )}
+          <OrderActions order={order} branchId={branchId} />
           <StatusBadge tone={payment.tone} className="self-start justify-self-start">
             {payment.label}
           </StatusBadge>

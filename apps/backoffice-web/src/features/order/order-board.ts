@@ -104,3 +104,52 @@ export function groupByStatus(items: OrderBoardItem[]): { status: OrderStatus; i
 export function isMaskedPhone(phone: string): boolean {
   return phone.includes("*");
 }
+
+/** Why a command did not go through (API 04 §3.2), as a clause after the order code. */
+export function failureReason(code: string | null | undefined): string {
+  switch (code) {
+    case "ORDER_INVALID_TRANSITION":
+      return "đơn vừa đổi trạng thái ở nơi khác";
+    case "PREPAYMENT_NOT_SATISFIED":
+      return "chưa đủ điều kiện thanh toán trước";
+    case "CHECKLIST_INCOMPLETE":
+      return "checklist pha chế chưa xong";
+    case "CANCEL_REASON_REQUIRED":
+      return "cần ghi lý do huỷ";
+    case "PERMISSION_DENIED":
+      return "bạn không có quyền làm thao tác này ở trạng thái hiện tại";
+    case "ORDER_NOT_FOUND":
+      return "không tìm thấy đơn ở chi nhánh này";
+    default:
+      return "chưa thực hiện được, thử lại sau ít phút";
+  }
+}
+
+const doneLabels: Record<StaffOrderAction, string> = {
+  CONFIRM: "Đã xác nhận",
+  START_PREPARING: "Đã bắt đầu pha",
+  MARK_READY: "Đã báo sẵn sàng",
+  COMPLETE: "Đã giao cho khách",
+  CANCEL: "Đã huỷ",
+};
+
+/** "Đã xác nhận" — the success notice's verb for a command. */
+export function doneLabel(action: StaffOrderAction): string {
+  return doneLabels[action];
+}
+
+const cancelReasonLabels: Record<string, string> = {
+  CUSTOMER_REQUEST: "Khách gọi báo huỷ",
+  OUT_OF_STOCK: "Hết nguyên liệu",
+  STORE_ISSUE: "Sự cố tại tiệm",
+  OTHER: "Khác",
+};
+
+export function cancelReasonLabel(code: string): string {
+  return cancelReasonLabels[code] ?? code;
+}
+
+/** Cancelling from PREPARING or READY needs ORDER_CANCEL_PRIVILEGED and a written reason (Order §7.6). */
+export function isPrivilegedCancel(status: OrderStatus): boolean {
+  return status === "PREPARING" || status === "READY";
+}

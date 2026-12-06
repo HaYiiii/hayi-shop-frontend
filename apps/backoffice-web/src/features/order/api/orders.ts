@@ -18,6 +18,10 @@ export interface BoardFilters {
   view?: "STATUS";
   status?: OrderStatus;
   date?: string;
+  /** `slotStart` (`HH:mm`) of one slot. */
+  slot?: string;
+  /** Payment settlement filter: not paid yet, or paid. */
+  pay?: "UNPAID" | "PAID";
   q?: string;
   page?: number;
 }
@@ -31,7 +35,7 @@ export const orderKeys = {
 
 /** `GET /branches/{branchId}/orders`: `date` is the filter's day or the Branch's today. */
 export function boardQuery(api: BackofficeClient, branchId: string, filters: BoardFilters, date: string) {
-  const { view, status, q, page } = filters;
+  const { view, status, slot, pay, q, page } = filters;
   return queryOptions({
     queryKey: orderKeys.board(branchId, filters, date),
     queryFn: () =>
@@ -44,6 +48,8 @@ export function boardQuery(api: BackofficeClient, branchId: string, filters: Boa
               requestedDate: date,
               size: ORDER_PAGE_SIZE,
               ...(status && { status: [status] }),
+              ...(slot && { slotStart: slot }),
+              ...(pay && { paymentState: [pay] }),
               ...(q && { q }),
               ...(page && { page }),
             },
@@ -51,6 +57,8 @@ export function boardQuery(api: BackofficeClient, branchId: string, filters: Boa
         }),
       ),
     placeholderData: keepPreviousData,
+    // Keeps the slot countdown and late flags current until live updates (#107).
+    refetchInterval: 60_000,
   });
 }
 
@@ -60,4 +68,54 @@ export function orderDetailQuery(api: BackofficeClient, branchId: string, orderI
     queryKey: orderKeys.detail(branchId, orderId),
     queryFn: () => unwrap(api.GET("/branches/{branchId}/orders/{orderId}", { params: { path: { branchId, orderId } } })),
   });
+}
+
+export type OrderCommandBody = BackofficeComponents["schemas"]["OrderCommandRequest"];
+export type BulkResult = BackofficeComponents["schemas"]["BulkOrderCommandResult"]["results"][number];
+
+/** Staff cancel reasons (API 04 §3.2, BE #151). */
+export const cancelReasons = ["CUSTOMER_REQUEST", "OUT_OF_STOCK", "STORE_ISSUE", "OTHER"] as const;
+export type CancelReason = (typeof cancelReasons)[number];
+
+/** One semantic command (API 04 §3.2); one `Idempotency-Key` per attempt. Answers the Order as Staff see it. */
+export function runOrderCommand(
+  api: BackofficeClient,
+  branchId: string,
+  orderId: string,
+  action: StaffOrderAction,
+  body: OrderCommandBody,
+  idempotencyKey: string,
+) {
+  const params = { path: { branchId, orderId }, header: { "Idempotency-Key": idempotencyKey } };
+  switch (action) {
+    case "CONFIRM":
+      return unwrap(api.POST("/branches/{branchId}/orders/{orderId}/confirm", { params, body }));
+    case "START_PREPARING":
+      return unwrap(api.POST("/branches/{branchId}/orders/{orderId}/start-preparing", { params, body }));
+    case "MARK_READY":
+      return unwrap(api.POST("/branches/{branchId}/orders/{orderId}/mark-ready", { params, body }));
+    case "COMPLETE":
+      return unwrap(api.POST("/branches/{branchId}/orders/{orderId}/complete", { params, body }));
+    case "CANCEL":
+      return unwrap(api.POST("/branches/{branchId}/orders/{orderId}/cancel", { params, body }));
+  }
+}
+
+/** Bulk commands without a reason dialog (API 04 §3.2 "Quy tắc lệnh hàng loạt"). */
+export type BulkAction = Exclude<StaffOrderAction, "CANCEL">;
+
+/** One bulk command; the `Idempotency-Key` is required and new per attempt. Results come in request order. */
+export async function runBulkCommand(api: BackofficeClient, branchId: string, action: BulkAction, orderIds: string[], idempotencyKey: string) {
+  const params = { path: { branchId }, header: { "Idempotency-Key": idempotencyKey } };
+  const body = { orderIds, override: false };
+  switch (action) {
+    case "CONFIRM":
+      return unwrap(api.POST("/branches/{branchId}/orders/bulk/confirm", { params, body }));
+    case "START_PREPARING":
+      return unwrap(api.POST("/branches/{branchId}/orders/bulk/start-preparing", { params, body }));
+    case "MARK_READY":
+      return unwrap(api.POST("/branches/{branchId}/orders/bulk/mark-ready", { params, body }));
+    case "COMPLETE":
+      return unwrap(api.POST("/branches/{branchId}/orders/bulk/complete", { params, body }));
+  }
 }

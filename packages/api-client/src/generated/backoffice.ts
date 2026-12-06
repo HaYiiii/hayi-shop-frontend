@@ -2562,9 +2562,14 @@ export interface components {
             /** Format: int64 */
             version: number;
         };
+        /**
+         * @description Cancel only, required there (API 04 §3.2, D3i 2026-12-06); any other value → `400`.
+         * @enum {string}
+         */
+        StaffCancelReason: "CUSTOMER_REQUEST" | "OUT_OF_STOCK" | "STORE_ISSUE" | "OTHER";
         BulkOrderCommandRequest: {
             orderIds: string[];
-            reasonCode?: string | null;
+            reasonCode?: components["schemas"]["StaffCancelReason"];
             reason?: string | null;
             /** @default false */
             override: boolean;
@@ -2611,8 +2616,7 @@ export interface components {
         };
         /** @description API 04 §3.2; fields a command does not use are ignored. */
         OrderCommandRequest: {
-            /** @description Cancel: required, e.g. `CUSTOMER_REQUEST`. */
-            reasonCode?: string | null;
+            reasonCode?: components["schemas"]["StaffCancelReason"];
             /** @description Cancel after `PREPARING`: required. `mark-ready` with `override`: required. */
             reason?: string | null;
             /**

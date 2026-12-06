@@ -36,13 +36,13 @@ const order = (orderId: string, orderCode: string, recipientName: string, status
   allowedActions: ["CANCEL"],
   ...extra,
 });
-const board = [
+const initialBoard = () => [
   order("o1", "HY261204K7Q2M", "Chị Lan", "PENDING", "14:30", "14:45", { allowedActions: ["CONFIRM", "CANCEL"] }),
-  order("o2", "HY261204AB12C", "Anh Huy", "CONFIRMED", "14:30", "14:45"),
-  order("o3", "HY261204PR33X", "Chị Ngân", "PREPARING", "15:00", "15:15", { minutesToSlot: 42, checklistProgress: { done: 1, total: 3 } }),
-  order("o4", "HY261204ZZ99Q", "Chị My", "READY", "14:00", "14:15", { minutesToSlot: -6, isLate: true }),
+  order("o2", "HY261204AB12C", "Anh Huy", "CONFIRMED", "14:30", "14:45", { allowedActions: ["START_PREPARING", "CANCEL"] }),
+  order("o3", "HY261204PR33X", "Chị Ngân", "PREPARING", "15:00", "15:15", { minutesToSlot: 42, checklistProgress: { done: 1, total: 3 }, allowedActions: ["MARK_READY", "CANCEL"] }),
+  order("o4", "HY261204ZZ99Q", "Chị My", "READY", "14:00", "14:15", { minutesToSlot: -6, isLate: true, allowedActions: ["COMPLETE", "CANCEL"] }),
 ];
-const detail = {
+const initialDetail = () => ({
   orderId: "o1",
   orderCode: "HY261204K7Q2M",
   orderType: "INDIVIDUAL",
@@ -77,9 +77,13 @@ const detail = {
   allowedActions: ["CONFIRM", "CANCEL"],
   selfCancelDeadline: null,
   version: 1,
-};
+});
+let board = initialBoard();
+let detail = initialDetail();
 
 async function mockApi(page: Page) {
+  board = initialBoard();
+  detail = initialDetail();
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -93,6 +97,16 @@ async function mockApi(page: Page) {
       return route.fulfill({ json: { items, page: { number: 0, size: 50, totalItems: items.length, totalPages: 1 } } });
     }
     if (key === "GET /branches/q1/orders/o1") return route.fulfill({ json: detail, headers: { ETag: '"v1"' } });
+    if (key === "POST /branches/q1/orders/o1/cancel") {
+      board = board.map((o) => (o.orderId === "o1" ? { ...o, status: "CANCELLED", allowedActions: [] } : o));
+      detail = { ...detail, status: "CANCELLED", allowedActions: [] };
+      return route.fulfill({ json: detail });
+    }
+    if (key === "POST /branches/q1/orders/bulk/start-preparing") {
+      const ids = (request.postDataJSON() as { orderIds: string[] }).orderIds;
+      board = board.map((o) => (ids.includes(o.orderId) ? { ...o, status: "PREPARING", allowedActions: ["MARK_READY", "CANCEL"] } : o));
+      return route.fulfill({ json: { results: ids.map((orderId) => ({ orderId, status: "SUCCEEDED", code: null })) } });
+    }
     return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
   });
 }
@@ -135,6 +149,25 @@ test("Staff read the board per slot and per status, filter, search and open an O
   await page.getByRole("link", { name: "HY261204K7Q2M" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Đơn HY261204K7Q2M" })).toBeVisible();
   await expect(page.getByText("Số đã che: cần quyền xem thông tin khách.")).toBeVisible();
-  await expect(page.getByRole("list", { name: "Thao tác được phép" })).toContainText("Xác nhận đơn");
+  await expect(page.getByRole("button", { name: "Xác nhận đơn" })).toBeVisible();
   await shot(page, "30-order-detail");
+});
+
+test("Staff start preparing in bulk and cancel an Order with a reason", async ({ page }) => {
+  await page.goto("/branches/q1/orders");
+  await page.getByRole("checkbox", { name: "Chọn HY261204AB12C" }).check();
+  await expect(page.getByRole("toolbar", { name: "Thao tác hàng loạt" })).toContainText("Đã chọn 1 đơn");
+  await shot(page, "31-order-board-bulk");
+  await page.getByRole("button", { name: "Bắt đầu pha 1 đơn" }).click();
+  await expect(page.getByText("Đã bắt đầu pha 1/1 đơn.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /HY261204AB12C/ })).toContainText("Đang pha");
+
+  await page.getByRole("link", { name: "HY261204K7Q2M" }).click();
+  await page.getByRole("button", { name: "Huỷ đơn" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("radio", { name: "Sự cố tại tiệm" }).check();
+  await shot(page, "30-order-cancel");
+  await dialog.getByRole("button", { name: "Huỷ đơn" }).click();
+  await expect(page.getByText("Đã huỷ đơn HY261204K7Q2M.")).toBeVisible();
+  await expect(page.getByText("Không còn thao tác nào cho đơn này.")).toBeVisible();
 });
