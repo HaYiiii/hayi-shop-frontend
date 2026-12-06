@@ -83,17 +83,26 @@ interface BulkOutcome {
 
 /** D3i screens 8–9, 31: the Branch's Orders of one day, per slot or per status (API 04 §3.1), with commands. */
 export function OrderBoard(props: OrderBoardProps) {
-  const { scope, branches } = useWorkspace();
+  const { scope, branches, permissions } = useWorkspace();
   const today = todayInBranch();
   const date = props.filters.date ?? today;
   return (
     <>
-      <div className="grid gap-1">
-        <h1 className="font-display text-heading-lg text-balance">Bảng đơn</h1>
-        <p className="text-label font-normal text-ink-muted">
-          <span>{scopeLabel(scope, branches)}</span>
-          {` · ${date === today ? `Hôm nay · ${formatIsoDate(date)}` : formatIsoDate(date)}`}
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="grid gap-1">
+          <h1 className="font-display text-heading-lg text-balance">Bảng đơn</h1>
+          <p className="text-label font-normal text-ink-muted">
+            <span>{scopeLabel(scope, branches)}</span>
+            {` · ${date === today ? `Hôm nay · ${formatIsoDate(date)}` : formatIsoDate(date)}`}
+          </p>
+        </div>
+        {permissions.has("ORDER_CREATE_ON_BEHALF") ? (
+          <Button asChild variant="outline">
+            <Link to="/branches/$branchId/orders/new" params={{ branchId: props.branchId }}>
+              + Tạo đơn hộ
+            </Link>
+          </Button>
+        ) : null}
       </div>
       <PermissionGuard permission="ORDER_VIEW">
         <BoardScreen {...props} />
