@@ -64,8 +64,9 @@ function useUnitToggle(branchId: string, date: string, onNotice: (n: Notice | nu
           ? `Đơn ${orderCode} vừa đổi trạng thái ở nơi khác. Màn đã tải lại.`
           : `Chưa lưu được ly vừa đánh dấu của đơn ${orderCode}. Bạn bấm lại nhé.`,
       });
-      void queryClient.invalidateQueries({ queryKey: key });
     },
+    // Reload once the tap is settled, so a refetch started meanwhile cannot bring back the old state for good.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: key }),
   });
 }
 
@@ -283,9 +284,21 @@ function Ticket({ item, busy, canOverride, onUnit, onStart, onReady, onOverride 
             {`Đã sẵn sàng · ${done}/${total}`}
           </Button>
         ) : (
-          <Button density="barista" variant="outline" className="w-full tabular-nums" aria-disabled onClick={() => {}}>
-            {`Đã sẵn sàng · ${done}/${total}`}
-          </Button>
+          <>
+            <Button
+              density="barista"
+              variant="outline"
+              className="w-full tabular-nums"
+              aria-disabled
+              aria-describedby={`ready-hint-${item.orderId}`}
+              onClick={() => {}}
+            >
+              {`Đã sẵn sàng · ${done}/${total}`}
+            </Button>
+            <p id={`ready-hint-${item.orderId}`} className="pt-2 text-body text-ink-muted">
+              Đánh dấu xong mọi ly để báo sẵn sàng.
+            </p>
+          </>
         )}
       </div>
     </article>
