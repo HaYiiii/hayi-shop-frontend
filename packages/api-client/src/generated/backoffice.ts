@@ -1868,6 +1868,482 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/customers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Find a Customer by phone, to place an order on their behalf
+         * @description `CUSTOMER_VIEW` (API 07 §2). Exact match on the normalized login phone only; no fuzzy search, no listing.
+         *     `phone` that is not a Vietnamese phone → `400`. `phoneMasked` keeps the first 3 and last 3 digits (`090****567`);
+         *     the full phone only with `CUSTOMER_PII_VIEW`. No match → `items: []` (API 04 §3.5 (e)).
+         */
+        get: operations["findCustomersByPhone"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One Order of the Branch in detail
+         * @description `ORDER_VIEW` (API 04 §3.1). The Order representation of API 04 §1 with Staff `allowedActions` (rules of §3.1).
+         *     `recipient.phone` is the full national phone with `CUSTOMER_PII_VIEW` at this Branch, masked otherwise
+         *     (`090****567`). An Order of another Branch, or unknown → `404 ORDER_NOT_FOUND` (README §3.1). `ETag` is
+         *     `"v{version}"` (README §8).
+         */
+        get: operations["getBranchOrder"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/bulk/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm many Orders
+         * @description Bulk `confirm` (API 04 §3.2 Bulk, Staff Ops §16.9), rules in "Quy tắc lệnh hàng loạt (BE #141)": `ORDER_CONFIRM`;
+         *     each Order runs the single command on its own transaction, so one failure never rolls back the others; the
+         *     result lists every Order in request order. `Idempotency-Key` is **required**: a replay returns the same results.
+         *     Requires `X-CSRF-Token`.
+         */
+        post: operations["bulkConfirmBranchOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/bulk/start-preparing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start preparing many Orders
+         * @description Bulk `start-preparing` (`ORDER_PREPARE`); as `bulk/confirm`. Requires `X-CSRF-Token`.
+         */
+        post: operations["bulkStartPreparingBranchOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/bulk/mark-ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark many Orders ready
+         * @description Bulk `mark-ready` (`ORDER_PREPARE`; `override` also needs `ORDER_READY_OVERRIDE` per Order, as the single
+         *     command); as `bulk/confirm`. Requires `X-CSRF-Token`.
+         */
+        post: operations["bulkMarkBranchOrdersReady"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/bulk/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete many Orders
+         * @description Bulk `complete` (`ORDER_COMPLETE`); as `bulk/confirm`. Requires `X-CSRF-Token`.
+         */
+        post: operations["bulkCompleteBranchOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/bulk/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel many Orders
+         * @description Bulk `cancel` (`ORDER_CANCEL`; after `PREPARING` each Order also needs `ORDER_CANCEL_PRIVILEGED` and a `reason`,
+         *     as the single command); as `bulk/confirm`. Requires `X-CSRF-Token`.
+         */
+        post: operations["bulkCancelBranchOrders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a PENDING Order
+         * @description `ORDER_CONFIRM` (API 04 §3.2): `PENDING` → `CONFIRMED` when the prepayment is eligible (Order §7.11; always with
+         *     `PAY_AT_STORE` in S6). Rules in API 04 §3.2 "Quy tắc lệnh (BE #138)". Requires `X-CSRF-Token`.
+         */
+        post: operations["confirmBranchOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/start-preparing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start preparing a CONFIRMED Order
+         * @description `ORDER_PREPARE` (API 04 §3.2): `CONFIRMED` → `PREPARING` when the prepayment is eligible for the current payable
+         *     (Order §7.12). Requires `X-CSRF-Token`.
+         */
+        post: operations["startPreparingBranchOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/mark-ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a PREPARING Order ready
+         * @description `ORDER_PREPARE` (API 04 §3.2, Staff Ops §16.5): `PREPARING` → `READY` when the checklist is done
+         *     (`422 CHECKLIST_INCOMPLETE` otherwise), or with `override: true` + `reason` under `ORDER_READY_OVERRIDE`
+         *     (missing → `403 PERMISSION_DENIED`; no `reason` → `400`), audited. Until the checklist exists (BE #139) an Order
+         *     has nothing to check. Requires `X-CSRF-Token`.
+         */
+        post: operations["markBranchOrderReady"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a READY Order
+         * @description `ORDER_COMPLETE` (API 04 §3.2): `READY` → `COMPLETED` (PICKUP). Requires `X-CSRF-Token`.
+         */
+        post: operations["completeBranchOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an Order of the Branch
+         * @description `ORDER_CANCEL` (API 04 §3.2, Order §7.6): the whole Order from `PENDING` to `READY`. `reasonCode` is required
+         *     (missing → `422 CANCEL_REASON_REQUIRED`). Once `PREPARING` or `READY` it is exceptional: `ORDER_CANCEL_PRIVILEGED`
+         *     (missing → `403 PERMISSION_DENIED`) and a `reason` (missing → `422 CANCEL_REASON_REQUIRED`). Same consequences as
+         *     T5: the slot is released, a Payment with nothing collected becomes `CANCELLED`, `OrderCancelled` is published.
+         *     Audited. `COMPLETED` / `CANCELLED` → `409 ORDER_INVALID_TRANSITION`. Requires `X-CSRF-Token`.
+         */
+        post: operations["cancelBranchOrder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The Server-Sent Events stream of a Branch
+         * @description `ORDER_VIEW`, checked when the stream opens (API 15 §4, Decision G9); rules in API 15 §4 "Quy tắc realtime
+         *     (BE #140)". Events of this Branch only: `order.changed` `{orderId, status, version}` and `checklist.changed`
+         *     `{orderId, status, version}`. Small signals: reload over REST. `id` is the outbox event id; send it back as
+         *     `Last-Event-ID` to get the recent events missed (the last 100 of the Branch). A comment line every 25 s keeps
+         *     the stream open. Implemented by hand (SSE), not through the generated interface.
+         */
+        get: operations["getBranchEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/preparation-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The Barista Screen of a Branch
+         * @description `ORDER_PREPARE` (API 04 §3.4, Staff Ops §16.4): what to make, by slot then `placedAt`, at most 200 Orders. Default
+         *     `status=CONFIRMED,PREPARING`. Each line has one unit per cup with its checklist status; an Order not yet
+         *     `PREPARING` has no checklist and shows every cup `NOT_STARTED`. Never a price, discount, payment, phone or
+         *     address.
+         */
+        get: operations["getPreparationQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/checklist/items/{orderItemId}/units/{unitIndex}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+                orderItemId: components["parameters"]["OrderItemId"];
+                /** @description The cup of the line, from 1 to its quantity. */
+                unitIndex: components["parameters"]["UnitIndex"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tick one cup as made
+         * @description `ORDER_PREPARE` (API 04 §3.4, Staff Ops §16.5): only while the Order is `PREPARING` (else
+         *     `409 ORDER_INVALID_TRANSITION`); a line or cup the Order does not have → `400`. Idempotent: ticking a done cup
+         *     changes nothing. A change publishes `ChecklistChanged`. Requires `X-CSRF-Token`.
+         */
+        post: operations["markChecklistUnitDone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/{orderId}/checklist/items/{orderItemId}/units/{unitIndex}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+                orderItemId: components["parameters"]["OrderItemId"];
+                /** @description The cup of the line, from 1 to its quantity. */
+                unitIndex: components["parameters"]["UnitIndex"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Untick one cup
+         * @description `ORDER_PREPARE` (API 04 §3.4): back to `NOT_STARTED`, same rules as `done`. Idempotent. Requires `X-CSRF-Token`.
+         */
+        post: operations["undoChecklistUnit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Price an order on a Customer's behalf, without placing it
+         * @description `ORDER_CREATE_ON_BEHALF` (API 04 §3.5). Prices the typed lines exactly like the Customer checkout preview
+         *     (API 03 §2), without a Cart: same issues, totals and `fingerprint`; claims nothing, writes nothing. Each line gets
+         *     an id of its own by position. S6 scope: PICKUP `SCHEDULED`, `PAY_AT_STORE` only (`MANUAL_QR_TRANSFER` → issue
+         *     `PAYMENT_METHOD_NOT_AVAILABLE`), no coupon (`couponCode` set → `400`). `recipient` is required. Unknown
+         *     `customerId` → `404 CUSTOMER_PROFILE_NOT_FOUND`; Branch unknown or not `ACTIVE` → `404`. Requires `X-CSRF-Token`.
+         */
+        post: operations["previewOrderOnBehalf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/orders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The Order Board of a Branch
+         * @description `ORDER_VIEW` (API 04 §3.1, Staff Ops §16.3); rules in API 04 §3.1 "Quy tắc Board (BE #137)". `view=SLOT`
+         *     (default) sorts by `requestedDate`, `slotStart`, `placedAt`; `view=STATUS` by lifecycle order, then slot. Filters
+         *     combine with AND; `paymentState` is the Payment `settlementStatus`. `q`: exactly 4 digits → the last 4 digits of
+         *     the recipient phone; otherwise the `orderCode`, case-insensitive, as a prefix when ≥ 6 characters. Offset paged
+         *     (README §5). `payment` is a projection of the Payment (Decision C): with `PAY_AT_STORE` only (S6) every Order
+         *     is `eligibleForConfirmation`. `checklistProgress.total` counts cups; `done` stays 0 until the checklist (BE #139).
+         *     `allowedActions` follow the state and the caller's permissions at this Branch (§3.2). The phone is always masked
+         *     on the Board.
+         */
+        get: operations["listBranchOrders"];
+        put?: never;
+        /**
+         * Place an order on a Customer's behalf
+         * @description `ORDER_CREATE_ON_BEHALF` (API 04 §3.5). The same one-transaction pipeline as Create Order (API 03 §3, T1), from
+         *     the typed lines instead of a Cart: reprice, fulfillment, fingerprint, slot claim, Order `PENDING` + Payment
+         *     `PAY_AT_STORE`, outbox `OrderCreated`. `acknowledgedFingerprint` is **required** and must be the preview's: any
+         *     change since the preview → `422 PRICING_ACK_REQUIRED` with the new `pricing`. `source` is `ADMIN` when the
+         *     caller may place orders on behalf at every Branch, otherwise `STAFF`; the timeline names the staff user. The
+         *     Customer may self-cancel it like their own (Order §7.6). `Idempotency-Key` is **required** (missing →
+         *     `428 IDEMPOTENCY_KEY_REQUIRED`). Other errors as Create Order: `422 CHECKOUT_BLOCKED` with `issues[]`,
+         *     `422 SLOT_FULL`, `503 PRICING_UNAVAILABLE`; unknown `customerId` → `404 CUSTOMER_PROFILE_NOT_FOUND`. Requires
+         *     `X-CSRF-Token`.
+         */
+        post: operations["createOrderOnBehalf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1887,6 +2363,315 @@ export interface components {
                 code: string;
                 message?: string;
             }[];
+        };
+        CheckoutPricingResult: {
+            /** @enum {string} */
+            pricingResult: "VALID" | "REQUIRES_ACKNOWLEDGMENT" | "BLOCKED";
+            /** @description SHA-256 hex (Decision AZ5). */
+            fingerprint: string;
+            /** Format: int64 */
+            cartVersion: number;
+            lines: components["schemas"]["CheckoutLine"][];
+            /** @description Always empty until S11. */
+            appliedPromotions: Record<string, never>[];
+            /** @description Always `null` until S11. */
+            coupon: Record<string, never> | null;
+            totals: components["schemas"]["CheckoutTotals"];
+            fulfillment: {
+                /** @enum {string} */
+                status: "OK" | "BLOCKED";
+                /** Format: date */
+                requestedDate: string | null;
+                slotStart: string | null;
+                slotEnd: string | null;
+            };
+            recipient: {
+                name: string | null;
+                phone: string | null;
+            };
+            payment: components["schemas"]["CheckoutPaymentOption"];
+            availablePaymentMethods: components["schemas"]["CheckoutPaymentOption"][];
+            issues: components["schemas"]["CheckoutIssue"][];
+        };
+        CheckoutProblem: components["schemas"]["Problem"] & {
+            /** @description With `CHECKOUT_BLOCKED`. */
+            issues?: components["schemas"]["CheckoutIssue"][];
+            pricing?: components["schemas"]["CheckoutPricingResult"];
+        };
+        OrderPlaced: {
+            /** Format: uuid */
+            orderId: string;
+            /** @description `HY` + `yyMMdd` + 5 random base32 characters (ERD README O1). */
+            orderCode: string;
+            /** @enum {string} */
+            status: "PENDING";
+            /** Format: int64 */
+            grandTotal: number;
+            payment: components["schemas"]["OrderPaymentSummary"];
+        };
+        /** @enum {string} */
+        OrderStatus: "PENDING" | "CONFIRMED" | "PREPARING" | "READY" | "DELIVERING" | "COMPLETED" | "CANCELLED";
+        /** @enum {string} */
+        SettlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
+        /** @enum {string} */
+        StaffOrderAction: "CONFIRM" | "START_PREPARING" | "MARK_READY" | "COMPLETE" | "CANCEL";
+        /** @description Projection of the Payment (Decision C), not an Order status. */
+        OrderBoardPayment: {
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            settlementStatus: components["schemas"]["SettlementStatus"];
+            workflowState: string;
+            eligibleForConfirmation: boolean;
+            ineligibleReasons: string[];
+        };
+        ChecklistProgress: {
+            done: number;
+            /** @description Cups (sum of quantities). */
+            total: number;
+        };
+        OrderBoardItem: {
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            status: components["schemas"]["OrderStatus"];
+            /** Format: date */
+            requestedDate: string;
+            /** @description `HH:mm`, Branch time. */
+            slotStart: string | null;
+            /** @description `HH:mm`, Branch time. */
+            slotEnd: string | null;
+            /** @description Whole minutes from now to the slot start; negative once passed. */
+            minutesToSlot: number;
+            isLate: boolean;
+            itemCount: number;
+            /** Format: int64 */
+            grandTotal: number;
+            recipientName: string;
+            recipientPhoneMasked: string;
+            payment: components["schemas"]["OrderBoardPayment"];
+            checklistProgress: components["schemas"]["ChecklistProgress"];
+            allowedActions: components["schemas"]["StaffOrderAction"][];
+        };
+        OrderLineOption: {
+            optionGroupName: string;
+            optionItemName: string;
+            /** Format: int64 */
+            extraPrice: number;
+        };
+        OrderLine: {
+            /** Format: uuid */
+            orderItemId: string;
+            lineNo: number;
+            productName: string;
+            variantName: string | null;
+            options: components["schemas"]["OrderLineOption"][];
+            note: string | null;
+            quantity: number;
+            /** Format: int64 */
+            unitPrice: number;
+            /** Format: int64 */
+            grossLineTotal: number;
+            /** Format: int64 */
+            productDiscountAmount: number;
+            /** Format: int64 */
+            orderDiscountAllocated: number;
+            /** Format: int64 */
+            netLineTotal: number;
+            /** @description Group orders (S14); always `null` for now. */
+            participant: Record<string, never> | null;
+        };
+        OrderTotals: {
+            /** Format: int64 */
+            grossProductSubtotal: number;
+            /** Format: int64 */
+            productDiscountTotal: number;
+            /** Format: int64 */
+            orderDiscountTotal: number;
+            /** Format: int64 */
+            deliveryFee: number;
+            /** Format: int64 */
+            deliveryDiscountTotal: number;
+            /** Format: int64 */
+            grandTotal: number;
+        };
+        /** @description Composed from the Payment (Order §7.5); `outstandingAmount` = payable − net paid, never below 0. */
+        OrderPayment: {
+            /** Format: uuid */
+            paymentId: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            settlementStatus: components["schemas"]["SettlementStatus"];
+            workflowState: string;
+            /** Format: int64 */
+            payableAmount: number;
+            /** Format: int64 */
+            paidAmount: number;
+            /** Format: int64 */
+            refundedAmount: number;
+            /** Format: int64 */
+            outstandingAmount: number;
+        };
+        OrderTimelineEntry: {
+            status: components["schemas"]["OrderStatus"];
+            /** Format: date-time */
+            at: string;
+        };
+        /** @description The Order representation of API 04 §1, as Staff see it. */
+        BranchOrderDetail: {
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            /** @enum {string} */
+            orderType: "INDIVIDUAL" | "GROUP";
+            /** @enum {string} */
+            source: "CUSTOMER_WEB" | "STAFF" | "ADMIN";
+            branch: {
+                /** Format: uuid */
+                branchId: string;
+                name: string;
+                timezone: string;
+            };
+            status: components["schemas"]["OrderStatus"];
+            fulfillment: {
+                /** @enum {string} */
+                type: "PICKUP" | "DELIVERY";
+                /** @enum {string} */
+                timing: "ASAP" | "SCHEDULED";
+                /** Format: date */
+                requestedDate: string;
+                slotStart: string | null;
+                slotEnd: string | null;
+            };
+            recipient: {
+                name: string;
+                /** @description Full national phone with `CUSTOMER_PII_VIEW`, else masked. */
+                phone: string;
+            };
+            customerNote: string | null;
+            items: components["schemas"]["OrderLine"][];
+            /** @description Applied promotions (S11); empty for now. */
+            discounts: Record<string, never>[];
+            totals: components["schemas"]["OrderTotals"];
+            payment: components["schemas"]["OrderPayment"];
+            timeline: components["schemas"]["OrderTimelineEntry"][];
+            /** @description Staff amendments (Phase 2); always `null` for now. */
+            pendingRevision: Record<string, never> | null;
+            allowedActions: components["schemas"]["StaffOrderAction"][];
+            /** Format: date-time */
+            selfCancelDeadline: string | null;
+            /** Format: int64 */
+            version: number;
+        };
+        BulkOrderCommandRequest: {
+            orderIds: string[];
+            reasonCode?: string | null;
+            reason?: string | null;
+            /** @default false */
+            override: boolean;
+        };
+        BulkOrderCommandResult: {
+            results: {
+                /** Format: uuid */
+                orderId: string;
+                /** @enum {string} */
+                status: "SUCCEEDED" | "FAILED";
+                /** @description The Problem `code` the single command would answer; `null` when it succeeded. */
+                code: string | null;
+            }[];
+        };
+        PreparationUnit: {
+            unitIndex: number;
+            /** @enum {string} */
+            status: "NOT_STARTED" | "IN_PROGRESS" | "DONE";
+        };
+        PreparationLine: {
+            /** Format: uuid */
+            orderItemId: string;
+            productName: string;
+            variantName: string | null;
+            options: string[];
+            note: string | null;
+            quantity: number;
+            /** @description Group orders (S15); always `null` for now. */
+            participantName: string | null;
+            units: components["schemas"]["PreparationUnit"][];
+        };
+        PreparationQueueItem: {
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            status: components["schemas"]["OrderStatus"];
+            slotStart: string | null;
+            minutesToSlot: number;
+            isLate: boolean;
+            lines: components["schemas"]["PreparationLine"][];
+        };
+        PreparationQueue: {
+            items: components["schemas"]["PreparationQueueItem"][];
+        };
+        /** @description API 04 §3.2; fields a command does not use are ignored. */
+        OrderCommandRequest: {
+            /** @description Cancel: required, e.g. `CUSTOMER_REQUEST`. */
+            reasonCode?: string | null;
+            /** @description Cancel after `PREPARING`: required. `mark-ready` with `override`: required. */
+            reason?: string | null;
+            /**
+             * @description `mark-ready` only: skip the checklist (`ORDER_READY_OVERRIDE`).
+             * @default false
+             */
+            override: boolean;
+        };
+        CustomerLookup: {
+            /** Format: uuid */
+            customerId: string;
+            displayName: string;
+            /** @description First 3 and last 3 digits, e.g. `090****567`. */
+            phoneMasked: string;
+            /** @description Full national phone; `null` without `CUSTOMER_PII_VIEW`. */
+            phone: string | null;
+        };
+        CustomerLookupList: {
+            items: components["schemas"]["CustomerLookup"][];
+        };
+        OrderOnBehalfLine: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            variantId: string;
+            optionItemIds?: string[];
+            quantity: number;
+            note?: string | null;
+        };
+        OrderOnBehalfPreviewRequest: {
+            /** Format: uuid */
+            customerId: string;
+            lines: components["schemas"]["OrderOnBehalfLine"][];
+            fulfillment: {
+                /** @enum {string} */
+                type: "PICKUP";
+                /** @enum {string} */
+                timing: "SCHEDULED";
+                /** Format: date */
+                requestedDate: string;
+                slotStart: string;
+            };
+            recipient: {
+                name: string;
+                /** @description A Vietnamese phone. */
+                phone: string;
+            };
+            /** @description Not accepted until S11: any value → `400`. */
+            couponCode?: string | null;
+            /**
+             * @description Default `PAY_AT_STORE`.
+             * @enum {string}
+             */
+            paymentMethod?: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            customerNote?: string | null;
+        };
+        OrderOnBehalfRequest: components["schemas"]["OrderOnBehalfPreviewRequest"] & {
+            /** @description The preview's `fingerprint` (API 04 §3.5 (b)). */
+            acknowledgedFingerprint: string;
         };
         /** @enum {string} */
         OptionSelectionType: "SINGLE" | "MULTIPLE";
@@ -2442,6 +3227,10 @@ export interface components {
         };
         ProductPage: {
             items: components["schemas"]["ProductSummary"][];
+            page: components["schemas"]["OffsetPage"];
+        };
+        OrderBoardPage: {
+            items: components["schemas"]["OrderBoardItem"][];
             page: components["schemas"]["OffsetPage"];
         };
         BranchListingPage: {
@@ -3018,6 +3807,85 @@ export interface components {
          * @description Amount in VND (đồng), integer only.
          */
         MoneyVnd: number;
+        /** @enum {string} */
+        CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY";
+        /** @enum {string} */
+        CheckoutIssueSeverity: "BLOCKING" | "ACK_REQUIRED" | "INFO";
+        CheckoutIssue: {
+            code: components["schemas"]["CheckoutIssueCode"];
+            severity: components["schemas"]["CheckoutIssueSeverity"];
+            /** Format: uuid */
+            cartItemId?: string | null;
+        };
+        CheckoutLine: {
+            /** Format: uuid */
+            cartItemId: string;
+            quantity: number;
+            /**
+             * Format: int64
+             * @description `null` when the Product or size is unknown.
+             */
+            unitPrice: number | null;
+            /**
+             * Format: int64
+             * @description The price the Customer last saw.
+             */
+            previousUnitPrice: number | null;
+            /** @enum {string} */
+            priceChange: "UNCHANGED" | "INCREASED" | "DECREASED";
+            /** Format: int64 */
+            grossLineTotal: number | null;
+            /** Format: int64 */
+            productDiscountAmount: number;
+            /** Format: int64 */
+            orderDiscountAllocated: number;
+            /** Format: int64 */
+            netLineTotal: number | null;
+            issues: components["schemas"]["CheckoutIssue"][];
+        };
+        CheckoutTotals: {
+            /** Format: int64 */
+            grossProductSubtotal: number;
+            /** Format: int64 */
+            productDiscountTotal: number;
+            /** Format: int64 */
+            orderDiscountTotal: number;
+            /** Format: int64 */
+            deliveryFee: number;
+            /** Format: int64 */
+            deliveryDiscountTotal: number;
+            /** Format: int64 */
+            grandTotal: number;
+        };
+        CheckoutPaymentOption: {
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** @enum {string} */
+            prepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED";
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            paymentDueInMinutes?: number | null;
+        };
+        OrderPaymentSummary: {
+            /** Format: uuid */
+            paymentId: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** @enum {string} */
+            settlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            /**
+             * Format: date-time
+             * @description `null` for `PAY_AT_STORE`.
+             */
+            paymentDueAt: string | null;
+            /**
+             * @description `null` for `PAY_AT_STORE`.
+             * @enum {string|null}
+             */
+            nextAction: "PAY_BY_QR" | null;
+        };
     };
     responses: {
         /** @description `VALIDATION_FAILED` */
@@ -3427,6 +4295,14 @@ export interface components {
          */
         IfMatch: string;
         /**
+         * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+         *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+         *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+         *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+         *     same key runs again.
+         */
+        IdempotencyKeyRequired: string;
+        /**
          * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
          *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
          *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
@@ -3438,6 +4314,10 @@ export interface components {
         IfMatchOptional: string;
         /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
         BranchId: string;
+        OrderId: string;
+        OrderItemId: string;
+        /** @description The cup of the line, from 1 to its quantity. */
+        UnitIndex: number;
         CategoryId: string;
         ProductId: string;
         UserId: string;
@@ -6368,6 +7248,1039 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["OptionConflict"];
             412: components["responses"]["VersionConflict"];
+        };
+    };
+    findCustomersByPhone: {
+        parameters: {
+            query: {
+                phone: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The matching Customers (zero or one). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerLookupList"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getBranchOrder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Order. */
+            200: {
+                headers: {
+                    /** @description `"v{version}"` of the Order. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOrderDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bulkConfirmBranchOrders: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per Order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderCommandResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bulkStartPreparingBranchOrders: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per Order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderCommandResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bulkMarkBranchOrdersReady: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per Order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderCommandResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bulkCompleteBranchOrders: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per Order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderCommandResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    bulkCancelBranchOrders: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkOrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description One result per Order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkOrderCommandResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    confirmBranchOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order after the command (API 04 §1). */
+            200: {
+                headers: {
+                    /** @description `"v{version}"` of the Order. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOrderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["VersionConflict"];
+            /** @description `PREPAYMENT_NOT_SATISFIED` (with `requiredPrepaymentAmount`, `verifiedNetPaidAmount`, `reasons`), `CHECKLIST_INCOMPLETE` or `CANCEL_REASON_REQUIRED` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    startPreparingBranchOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order after the command (API 04 §1). */
+            200: {
+                headers: {
+                    /** @description `"v{version}"` of the Order. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOrderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["VersionConflict"];
+            /** @description `PREPAYMENT_NOT_SATISFIED` (with `requiredPrepaymentAmount`, `verifiedNetPaidAmount`, `reasons`), `CHECKLIST_INCOMPLETE` or `CANCEL_REASON_REQUIRED` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    markBranchOrderReady: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order after the command (API 04 §1). */
+            200: {
+                headers: {
+                    /** @description `"v{version}"` of the Order. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOrderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["VersionConflict"];
+            /** @description `PREPAYMENT_NOT_SATISFIED` (with `requiredPrepaymentAmount`, `verifiedNetPaidAmount`, `reasons`), `CHECKLIST_INCOMPLETE` or `CANCEL_REASON_REQUIRED` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    completeBranchOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["OrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order after the command (API 04 §1). */
+            200: {
+                headers: {
+                    /** @description `"v{version}"` of the Order. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOrderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["VersionConflict"];
+            /** @description `PREPAYMENT_NOT_SATISFIED` (with `requiredPrepaymentAmount`, `verifiedNetPaidAmount`, `reasons`), `CHECKLIST_INCOMPLETE` or `CANCEL_REASON_REQUIRED` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    cancelBranchOrder: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderCommandRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order after the command (API 04 §1). */
+            200: {
+                headers: {
+                    /** @description `"v{version}"` of the Order. */
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchOrderDetail"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            412: components["responses"]["VersionConflict"];
+            /** @description `PREPAYMENT_NOT_SATISFIED` (with `requiredPrepaymentAmount`, `verifiedNetPaidAmount`, `reasons`), `CHECKLIST_INCOMPLETE` or `CANCEL_REASON_REQUIRED` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getBranchEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getPreparationQueue: {
+        parameters: {
+            query?: {
+                requestedDate?: string;
+                slotStart?: string;
+                status?: components["schemas"]["OrderStatus"][];
+            };
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The queue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreparationQueue"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    markChecklistUnitDone: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+                orderItemId: components["parameters"]["OrderItemId"];
+                /** @description The cup of the line, from 1 to its quantity. */
+                unitIndex: components["parameters"]["UnitIndex"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cup is done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    undoChecklistUnit: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                orderId: components["parameters"]["OrderId"];
+                orderItemId: components["parameters"]["OrderItemId"];
+                /** @description The cup of the line, from 1 to its quantity. */
+                unitIndex: components["parameters"]["UnitIndex"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The cup is not done. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    previewOrderOnBehalf: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderOnBehalfPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The priced order. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutPricingResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listBranchOrders: {
+        parameters: {
+            query?: {
+                view?: "SLOT" | "STATUS";
+                /** @description Only Orders in these statuses, e.g. `status=PENDING,CONFIRMED`. */
+                status?: components["schemas"]["OrderStatus"][];
+                requestedDate?: string;
+                slotStart?: string;
+                /** @description Only Orders whose Payment is in these settlement statuses. */
+                paymentState?: components["schemas"]["SettlementStatus"][];
+                q?: string;
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the Board. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderBoardPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createOrderOnBehalf: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrderOnBehalfRequest"];
+            };
+        };
+        responses: {
+            /** @description The Order was placed. */
+            201: {
+                headers: {
+                    /** @description URL of the new Order in this Branch. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrderPlaced"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `CHECKOUT_BLOCKED` with `issues[]`, `PRICING_ACK_REQUIRED` with `pricing`, or `SLOT_FULL` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["CheckoutProblem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PRICING_UNAVAILABLE` */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

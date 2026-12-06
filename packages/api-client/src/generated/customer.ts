@@ -509,6 +509,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in Customer's Server-Sent Events stream
+         * @description API 15 §4 (Decision G9), rules in "Quy tắc realtime (BE #140)": `order.changed` `{orderId, status, version}` of the
+         *     caller's own Orders only (whose they are comes from the session). Reload the Order over REST. `id` is the
+         *     outbox event id; send it back as `Last-Event-ID` to get the recent events missed. A comment line every 25 s keeps
+         *     the stream open. Implemented by hand (SSE), not through the generated interface.
+         */
+        get: operations["getMyEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{orderId}": {
         parameters: {
             query?: never;
@@ -2058,6 +2081,29 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getMyEvents: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Last-Event-ID"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The event stream. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
         };
     };
     getMyOrder: {

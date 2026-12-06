@@ -1,0 +1,106 @@
+import type { StatusBadgeTone } from "@hayi/ui";
+import type { OrderBoardItem, OrderStatus, PaymentMethod, SettlementStatus, StaffOrderAction } from "./api/orders";
+
+interface Label {
+  label: string;
+  tone: StatusBadgeTone;
+}
+
+/** Lifecycle order: the STATUS view's columns (API 04 §3.1). */
+export const statusOrder: OrderStatus[] = ["PENDING", "CONFIRMED", "PREPARING", "READY", "DELIVERING", "COMPLETED", "CANCELLED"];
+
+/** Columns the STATUS view always shows; the others only when the page holds such an Order. */
+export const activeStatuses: OrderStatus[] = ["PENDING", "CONFIRMED", "PREPARING", "READY"];
+
+const statusLabels: Record<OrderStatus, Label> = {
+  PENDING: { label: "Chờ xác nhận", tone: "warning" },
+  CONFIRMED: { label: "Đã xác nhận", tone: "info" },
+  PREPARING: { label: "Đang pha", tone: "promo" },
+  READY: { label: "Sẵn sàng lấy", tone: "success" },
+  DELIVERING: { label: "Đang giao", tone: "info" },
+  COMPLETED: { label: "Hoàn tất", tone: "neutral" },
+  CANCELLED: { label: "Đã huỷ", tone: "danger" },
+};
+
+export function orderStatusLabel(status: OrderStatus): Label {
+  return statusLabels[status];
+}
+
+/** The payment as the Board shows it (D3i screen 8): method and how far it is settled. */
+export function paymentLabel(method: PaymentMethod, settlement: SettlementStatus): Label {
+  switch (settlement) {
+    case "PAID":
+      return { label: method === "PAY_AT_STORE" ? "Đã thu tại quầy" : "Đã chuyển khoản", tone: "success" };
+    case "PARTIALLY_PAID":
+      return { label: "Đã trả một phần", tone: "warning" };
+    case "PARTIALLY_REFUNDED":
+      return { label: "Đã hoàn một phần", tone: "neutral" };
+    case "REFUNDED":
+      return { label: "Đã hoàn tiền", tone: "neutral" };
+    case "CANCELLED":
+      return { label: "Thanh toán đã huỷ", tone: "neutral" };
+    case "UNPAID":
+      return method === "PAY_AT_STORE"
+        ? { label: "Trả tại quầy · chưa thu", tone: "neutral" }
+        : { label: "Chờ chuyển khoản", tone: "warning" };
+  }
+}
+
+const actionLabels: Record<StaffOrderAction, string> = {
+  CONFIRM: "Xác nhận đơn",
+  START_PREPARING: "Bắt đầu pha",
+  MARK_READY: "Báo sẵn sàng",
+  COMPLETE: "Khách đã nhận",
+  CANCEL: "Huỷ đơn",
+};
+
+export function actionLabel(action: StaffOrderAction): string {
+  return actionLabels[action];
+}
+
+/** "14:30 – 14:45", or the ASAP wording when the Order has no slot. */
+export function slotLabel(slotStart: string | null, slotEnd: string | null): string {
+  if (!slotStart) return "Lấy sớm nhất";
+  return slotEnd ? `${slotStart} – ${slotEnd}` : slotStart;
+}
+
+/** How far the slot is: "Còn 12 phút", "Còn 2 giờ 5 phút", or past it. */
+export function slotCountdown(minutesToSlot: number): Label {
+  if (minutesToSlot < 0) return { label: "Đã qua giờ hẹn", tone: "danger" };
+  if (minutesToSlot < 60) return { label: `Còn ${minutesToSlot} phút`, tone: minutesToSlot <= 15 ? "warning" : "neutral" };
+  const hours = Math.floor(minutesToSlot / 60);
+  const minutes = minutesToSlot % 60;
+  return { label: minutes ? `Còn ${hours} giờ ${minutes} phút` : `Còn ${hours} giờ`, tone: "neutral" };
+}
+
+export interface SlotGroup {
+  key: string;
+  slotStart: string | null;
+  slotEnd: string | null;
+  minutesToSlot: number;
+  items: OrderBoardItem[];
+}
+
+/** The SLOT view: the page's Orders per slot, in the server's order (API 04 §3.1 sorts by date, slot, placedAt). */
+export function groupBySlot(items: OrderBoardItem[]): SlotGroup[] {
+  const groups = new Map<string, SlotGroup>();
+  for (const item of items) {
+    const key = `${item.requestedDate}|${item.slotStart ?? ""}`;
+    const group = groups.get(key);
+    if (group) group.items.push(item);
+    else groups.set(key, { key, slotStart: item.slotStart, slotEnd: item.slotEnd, minutesToSlot: item.minutesToSlot, items: [item] });
+  }
+  return [...groups.values()];
+}
+
+/** The STATUS view: one column per active status, plus any other status present on the page. */
+export function groupByStatus(items: OrderBoardItem[]): { status: OrderStatus; items: OrderBoardItem[] }[] {
+  return statusOrder
+    .map((status) => ({ status, items: items.filter((i) => i.status === status) }))
+    .filter((column) => activeStatuses.includes(column.status) || column.items.length > 0);
+}
+
+/** A masked phone carries `*` (API 04 §3.1: full only with CUSTOMER_PII_VIEW). */
+export function isMaskedPhone(phone: string): boolean {
+  return phone.includes("*");
+}
