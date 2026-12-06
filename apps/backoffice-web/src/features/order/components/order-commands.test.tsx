@@ -204,6 +204,23 @@ describe("Commands on the board (D3i screens 8, 31)", () => {
     expect(screen.queryByRole("toolbar", { name: "Thao tác hàng loạt" })).not.toBeInTheDocument();
   });
 
+  it("says why a whole bulk request was refused", async () => {
+    const { user } = renderAdmin(
+      "/branches/b-q1/orders",
+      {
+        "GET /branches": branches,
+        "GET /branches/b-q1/orders": () => page(rows),
+        "POST /branches/b-q1/orders/bulk/confirm": () => problem(403, "PERMISSION_DENIED"),
+      },
+      staff(),
+    );
+    await user.click(await screen.findByRole("checkbox", { name: "Chọn HY261204K7Q2M" }));
+    await user.click(screen.getByRole("button", { name: "Xác nhận 1 đơn" }));
+    expect(
+      await screen.findByText("Chưa thực hiện được thao tác hàng loạt: bạn không có quyền làm thao tác này ở trạng thái hiện tại."),
+    ).toBeInTheDocument();
+  });
+
   it("filters by slot and by payment through the URL", async () => {
     const queries: URLSearchParams[] = [];
     const { router, user } = renderAdmin(
