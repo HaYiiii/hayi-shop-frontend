@@ -23,7 +23,6 @@ import { Route as AppAdminProductsIndexRouteImport } from './routes/_app/admin/p
 import { Route as AppAdminProductsIdRouteImport } from './routes/_app/admin/products/$id'
 import { Route as AppAdminProductsNewRouteImport } from './routes/_app/admin/products/new'
 import { Route as AppBranchesBranchIdListingsRouteImport } from './routes/_app/branches/$branchId/listings'
-import { Route as AppBranchesBranchIdOrdersRouteImport } from './routes/_app/branches/$branchId/orders'
 import { Route as AppBranchesBranchIdPaymentsRouteImport } from './routes/_app/branches/$branchId/payments'
 import { Route as AppBranchesBranchIdPreparationRouteImport } from './routes/_app/branches/$branchId/preparation'
 import { Route as AppBranchesBranchIdSlotsRouteImport } from './routes/_app/branches/$branchId/slots'
@@ -34,6 +33,8 @@ import { Route as AppAdminProductsIdIndexRouteImport } from './routes/_app/admin
 import { Route as AppAdminProductsIdImagesRouteImport } from './routes/_app/admin/products/$id/images'
 import { Route as AppAdminProductsIdOptionsRouteImport } from './routes/_app/admin/products/$id/options'
 import { Route as AppAdminProductsIdScheduleRouteImport } from './routes/_app/admin/products/$id/schedule'
+import { Route as AppBranchesBranchIdOrdersIndexRouteImport } from './routes/_app/branches/$branchId/orders/index'
+import { Route as AppBranchesBranchIdOrdersOrderIdRouteImport } from './routes/_app/branches/$branchId/orders/$orderId'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
@@ -105,12 +106,6 @@ const AppBranchesBranchIdListingsRoute =
     path: '/branches/$branchId/listings',
     getParentRoute: () => AppRoute,
   } as any)
-const AppBranchesBranchIdOrdersRoute =
-  AppBranchesBranchIdOrdersRouteImport.update({
-    id: '/branches/$branchId/orders',
-    path: '/branches/$branchId/orders',
-    getParentRoute: () => AppRoute,
-  } as any)
 const AppBranchesBranchIdPaymentsRoute =
   AppBranchesBranchIdPaymentsRouteImport.update({
     id: '/branches/$branchId/payments',
@@ -168,6 +163,18 @@ const AppAdminProductsIdScheduleRoute =
     path: '/schedule',
     getParentRoute: () => AppAdminProductsIdRoute,
   } as any)
+const AppBranchesBranchIdOrdersIndexRoute =
+  AppBranchesBranchIdOrdersIndexRouteImport.update({
+    id: '/branches/$branchId/orders/',
+    path: '/branches/$branchId/orders/',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppBranchesBranchIdOrdersOrderIdRoute =
+  AppBranchesBranchIdOrdersOrderIdRouteImport.update({
+    id: '/branches/$branchId/orders/$orderId',
+    path: '/branches/$branchId/orders/$orderId',
+    getParentRoute: () => AppRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
@@ -181,7 +188,6 @@ export interface FileRoutesByFullPath {
   '/admin/products/$id': typeof AppAdminProductsIdRouteWithChildren
   '/admin/products/new': typeof AppAdminProductsNewRoute
   '/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
-  '/branches/$branchId/orders': typeof AppBranchesBranchIdOrdersRoute
   '/branches/$branchId/payments': typeof AppBranchesBranchIdPaymentsRoute
   '/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
@@ -192,8 +198,10 @@ export interface FileRoutesByFullPath {
   '/admin/products/$id/images': typeof AppAdminProductsIdImagesRoute
   '/admin/products/$id/options': typeof AppAdminProductsIdOptionsRoute
   '/admin/products/$id/schedule': typeof AppAdminProductsIdScheduleRoute
+  '/branches/$branchId/orders/$orderId': typeof AppBranchesBranchIdOrdersOrderIdRoute
   '/admin/branches/$id/': typeof AppAdminBranchesIdIndexRoute
   '/admin/products/$id/': typeof AppAdminProductsIdIndexRoute
+  '/branches/$branchId/orders/': typeof AppBranchesBranchIdOrdersIndexRoute
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
@@ -205,7 +213,6 @@ export interface FileRoutesByTo {
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
   '/admin/products/new': typeof AppAdminProductsNewRoute
   '/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
-  '/branches/$branchId/orders': typeof AppBranchesBranchIdOrdersRoute
   '/branches/$branchId/payments': typeof AppBranchesBranchIdPaymentsRoute
   '/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
@@ -216,8 +223,10 @@ export interface FileRoutesByTo {
   '/admin/products/$id/images': typeof AppAdminProductsIdImagesRoute
   '/admin/products/$id/options': typeof AppAdminProductsIdOptionsRoute
   '/admin/products/$id/schedule': typeof AppAdminProductsIdScheduleRoute
+  '/branches/$branchId/orders/$orderId': typeof AppBranchesBranchIdOrdersOrderIdRoute
   '/admin/branches/$id': typeof AppAdminBranchesIdIndexRoute
   '/admin/products/$id': typeof AppAdminProductsIdIndexRoute
+  '/branches/$branchId/orders': typeof AppBranchesBranchIdOrdersIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -233,7 +242,6 @@ export interface FileRoutesById {
   '/_app/admin/products/$id': typeof AppAdminProductsIdRouteWithChildren
   '/_app/admin/products/new': typeof AppAdminProductsNewRoute
   '/_app/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
-  '/_app/branches/$branchId/orders': typeof AppBranchesBranchIdOrdersRoute
   '/_app/branches/$branchId/payments': typeof AppBranchesBranchIdPaymentsRoute
   '/_app/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/_app/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
@@ -244,8 +252,10 @@ export interface FileRoutesById {
   '/_app/admin/products/$id/images': typeof AppAdminProductsIdImagesRoute
   '/_app/admin/products/$id/options': typeof AppAdminProductsIdOptionsRoute
   '/_app/admin/products/$id/schedule': typeof AppAdminProductsIdScheduleRoute
+  '/_app/branches/$branchId/orders/$orderId': typeof AppBranchesBranchIdOrdersOrderIdRoute
   '/_app/admin/branches/$id/': typeof AppAdminBranchesIdIndexRoute
   '/_app/admin/products/$id/': typeof AppAdminProductsIdIndexRoute
+  '/_app/branches/$branchId/orders/': typeof AppBranchesBranchIdOrdersIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -261,7 +271,6 @@ export interface FileRouteTypes {
     | '/admin/products/$id'
     | '/admin/products/new'
     | '/branches/$branchId/listings'
-    | '/branches/$branchId/orders'
     | '/branches/$branchId/payments'
     | '/branches/$branchId/preparation'
     | '/branches/$branchId/slots'
@@ -272,8 +281,10 @@ export interface FileRouteTypes {
     | '/admin/products/$id/images'
     | '/admin/products/$id/options'
     | '/admin/products/$id/schedule'
+    | '/branches/$branchId/orders/$orderId'
     | '/admin/branches/$id/'
     | '/admin/products/$id/'
+    | '/branches/$branchId/orders/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
@@ -285,7 +296,6 @@ export interface FileRouteTypes {
     | '/admin/branches/new'
     | '/admin/products/new'
     | '/branches/$branchId/listings'
-    | '/branches/$branchId/orders'
     | '/branches/$branchId/payments'
     | '/branches/$branchId/preparation'
     | '/branches/$branchId/slots'
@@ -296,8 +306,10 @@ export interface FileRouteTypes {
     | '/admin/products/$id/images'
     | '/admin/products/$id/options'
     | '/admin/products/$id/schedule'
+    | '/branches/$branchId/orders/$orderId'
     | '/admin/branches/$id'
     | '/admin/products/$id'
+    | '/branches/$branchId/orders'
   id:
     | '__root__'
     | '/_app'
@@ -312,7 +324,6 @@ export interface FileRouteTypes {
     | '/_app/admin/products/$id'
     | '/_app/admin/products/new'
     | '/_app/branches/$branchId/listings'
-    | '/_app/branches/$branchId/orders'
     | '/_app/branches/$branchId/payments'
     | '/_app/branches/$branchId/preparation'
     | '/_app/branches/$branchId/slots'
@@ -323,8 +334,10 @@ export interface FileRouteTypes {
     | '/_app/admin/products/$id/images'
     | '/_app/admin/products/$id/options'
     | '/_app/admin/products/$id/schedule'
+    | '/_app/branches/$branchId/orders/$orderId'
     | '/_app/admin/branches/$id/'
     | '/_app/admin/products/$id/'
+    | '/_app/branches/$branchId/orders/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -432,13 +445,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppBranchesBranchIdListingsRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/branches/$branchId/orders': {
-      id: '/_app/branches/$branchId/orders'
-      path: '/branches/$branchId/orders'
-      fullPath: '/branches/$branchId/orders'
-      preLoaderRoute: typeof AppBranchesBranchIdOrdersRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/branches/$branchId/payments': {
       id: '/_app/branches/$branchId/payments'
       path: '/branches/$branchId/payments'
@@ -509,6 +515,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminProductsIdScheduleRouteImport
       parentRoute: typeof AppAdminProductsIdRoute
     }
+    '/_app/branches/$branchId/orders/': {
+      id: '/_app/branches/$branchId/orders/'
+      path: '/branches/$branchId/orders'
+      fullPath: '/branches/$branchId/orders/'
+      preLoaderRoute: typeof AppBranchesBranchIdOrdersIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/branches/$branchId/orders/$orderId': {
+      id: '/_app/branches/$branchId/orders/$orderId'
+      path: '/branches/$branchId/orders/$orderId'
+      fullPath: '/branches/$branchId/orders/$orderId'
+      preLoaderRoute: typeof AppBranchesBranchIdOrdersOrderIdRouteImport
+      parentRoute: typeof AppRoute
+    }
   }
 }
 
@@ -553,13 +573,14 @@ interface AppRouteChildren {
   AppAdminProductsIdRoute: typeof AppAdminProductsIdRouteWithChildren
   AppAdminProductsNewRoute: typeof AppAdminProductsNewRoute
   AppBranchesBranchIdListingsRoute: typeof AppBranchesBranchIdListingsRoute
-  AppBranchesBranchIdOrdersRoute: typeof AppBranchesBranchIdOrdersRoute
   AppBranchesBranchIdPaymentsRoute: typeof AppBranchesBranchIdPaymentsRoute
   AppBranchesBranchIdPreparationRoute: typeof AppBranchesBranchIdPreparationRoute
   AppBranchesBranchIdSlotsRoute: typeof AppBranchesBranchIdSlotsRoute
   AppBranchesBranchIdSoldOutRoute: typeof AppBranchesBranchIdSoldOutRoute
   AppAdminBranchesIndexRoute: typeof AppAdminBranchesIndexRoute
   AppAdminProductsIndexRoute: typeof AppAdminProductsIndexRoute
+  AppBranchesBranchIdOrdersOrderIdRoute: typeof AppBranchesBranchIdOrdersOrderIdRoute
+  AppBranchesBranchIdOrdersIndexRoute: typeof AppBranchesBranchIdOrdersIndexRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -573,13 +594,14 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminProductsIdRoute: AppAdminProductsIdRouteWithChildren,
   AppAdminProductsNewRoute: AppAdminProductsNewRoute,
   AppBranchesBranchIdListingsRoute: AppBranchesBranchIdListingsRoute,
-  AppBranchesBranchIdOrdersRoute: AppBranchesBranchIdOrdersRoute,
   AppBranchesBranchIdPaymentsRoute: AppBranchesBranchIdPaymentsRoute,
   AppBranchesBranchIdPreparationRoute: AppBranchesBranchIdPreparationRoute,
   AppBranchesBranchIdSlotsRoute: AppBranchesBranchIdSlotsRoute,
   AppBranchesBranchIdSoldOutRoute: AppBranchesBranchIdSoldOutRoute,
   AppAdminBranchesIndexRoute: AppAdminBranchesIndexRoute,
   AppAdminProductsIndexRoute: AppAdminProductsIndexRoute,
+  AppBranchesBranchIdOrdersOrderIdRoute: AppBranchesBranchIdOrdersOrderIdRoute,
+  AppBranchesBranchIdOrdersIndexRoute: AppBranchesBranchIdOrdersIndexRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

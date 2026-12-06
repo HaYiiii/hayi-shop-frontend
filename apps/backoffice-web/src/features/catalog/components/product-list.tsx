@@ -137,7 +137,19 @@ function CategoryFilter({
 }
 
 /** Typed text goes to the URL after a short pause, so each key does not load a page. */
-export function SearchFilter({ value, onChange }: { value: string | undefined; onChange: (q: string | undefined) => void }) {
+export function SearchFilter({
+  value,
+  onChange,
+  label = "Tìm món",
+  placeholder = "Tìm theo tên hoặc mã…",
+  maxLength = 100,
+}: {
+  value: string | undefined;
+  onChange: (q: string | undefined) => void;
+  label?: string;
+  placeholder?: string;
+  maxLength?: number;
+}) {
   const [text, setText] = useState(value ?? "");
   // `q` changed outside the box (the Món link, back/forward): show it, or the old text would come back.
   // Our own update arrives as the trimmed text, which must not eat a trailing space being typed.
@@ -155,14 +167,14 @@ export function SearchFilter({ value, onChange }: { value: string | undefined; o
 
   return (
     <Field.Root className="w-[240px]">
-      <Field.Label className="sr-only">Tìm món</Field.Label>
+      <Field.Label className="sr-only">{label}</Field.Label>
       <Field.Input
         type="search"
         name="q"
         autoComplete="off"
         spellCheck={false}
-        maxLength={100}
-        placeholder="Tìm theo tên hoặc mã…"
+        maxLength={maxLength}
+        placeholder={placeholder}
         value={text}
         onChange={(e) => setText(e.currentTarget.value)}
       />
@@ -255,19 +267,23 @@ export function Pager({
   totalItems,
   totalPages,
   onPage,
+  pageSize = PAGE_SIZE,
+  unit = "món",
 }: {
   page: number;
   totalItems: number;
   totalPages: number;
   onPage: (page: number) => void;
+  pageSize?: number;
+  unit?: string;
 }) {
-  const first = page * PAGE_SIZE + 1;
-  const last = Math.min(totalItems, (page + 1) * PAGE_SIZE);
+  const first = page * pageSize + 1;
+  const last = Math.min(totalItems, (page + 1) * pageSize);
   const hasPrevious = page > 0;
   const hasNext = page + 1 < totalPages;
   return (
     <div className="flex items-center gap-3">
-      <span className="text-caption text-ink-muted tabular-nums">{`${first}–${last} trên ${totalItems} món`}</span>
+      <span className="text-caption text-ink-muted tabular-nums">{`${first}–${last} trên ${totalItems} ${unit}`}</span>
       <div className="ml-auto flex gap-2">
         <Button
           variant="outline"
