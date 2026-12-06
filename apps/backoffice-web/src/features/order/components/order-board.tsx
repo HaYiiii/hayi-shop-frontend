@@ -2,14 +2,35 @@ import { formatIsoDate, formatVnd, todayInBranch } from "@hayi/domain-utils";
 import { Button, Card, Chip, ChipGroup, Field, Skeleton, StatusBadge, Table, Tabs } from "@hayi/ui";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useApi } from "../../../lib/api";
+import { useState } from "react";
+import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { PermissionGuard } from "../../../lib/permission-guard";
 import { scopeLabel } from "../../../lib/scope";
 import { useWorkspace } from "../../../lib/workspace";
 import { Pager, SearchFilter } from "../../catalog/components/product-list";
-import { type BoardFilters, ORDER_PAGE_SIZE, type OrderBoardItem, type OrderStatus, boardQuery } from "../api/orders";
-import { groupBySlot, groupByStatus, orderStatusLabel, paymentLabel, slotCountdown, slotLabel } from "../order-board";
+import {
+  type BoardFilters,
+  type BulkAction,
+  type BulkResult,
+  ORDER_PAGE_SIZE,
+  type OrderBoardItem,
+  type OrderStatus,
+  type StaffOrderAction,
+  boardQuery,
+} from "../api/orders";
+import {
+  actionLabel,
+  doneLabel,
+  failureReason,
+  groupBySlot,
+  groupByStatus,
+  orderStatusLabel,
+  paymentLabel,
+  slotCountdown,
+  slotLabel,
+} from "../order-board";
+import { useBulkCommand, useOrderCommand } from "./order-commands";
 
 interface OrderBoardProps {
   branchId: string;
@@ -28,7 +49,37 @@ const statusChips: { status: OrderStatus | undefined; label: string }[] = [
   { status: "CANCELLED", label: "Đã huỷ" },
 ];
 
-/** D3i screens 8–9: the Branch's Orders of one day, per slot or per status (API 04 §3.1). */
+/** Payment filters (`paymentState`, the Payment settlement status). */
+const payChips: { pay: BoardFilters["pay"]; label: string }[] = [
+  { pay: undefined, label: "Mọi thanh toán" },
+  { pay: "UNPAID", label: "Chưa thanh toán" },
+  { pay: "PAID", label: "Đã thanh toán" },
+];
+
+/** Commands the bulk bar offers (Staff Ops §16.9); cancelling needs a reason per order, so it stays per order. */
+const bulkActions: BulkAction[] = ["CONFIRM", "START_PREPARING", "MARK_READY", "COMPLETE"];
+
+const bulkVerb: Record<BulkAction, string> = {
+  CONFIRM: "Xác nhận",
+  START_PREPARING: "Bắt đầu pha",
+  MARK_READY: "Báo sẵn sàng",
+  COMPLETE: "Khách đã nhận",
+};
+
+/** The one forward command a row offers: the first allowed one that is not a cancel. */
+function rowAction(item: OrderBoardItem): Exclude<StaffOrderAction, "CANCEL"> | undefined {
+  return item.allowedActions.find((a): a is Exclude<StaffOrderAction, "CANCEL"> => a !== "CANCEL");
+}
+
+type Notice = { tone: "success" | "danger" | "warning"; text: string };
+
+interface BulkOutcome {
+  action: BulkAction;
+  results: BulkResult[];
+  codes: Map<string, string>;
+}
+
+/** D3i screens 8–9, 31: the Branch's Orders of one day, per slot or per status (API 04 §3.1), with commands. */
 export function OrderBoard(props: OrderBoardProps) {
   const { scope, branches } = useWorkspace();
   const today = todayInBranch();
@@ -54,30 +105,87 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
   const today = todayInBranch();
   const date = filters.date ?? today;
   const { data, error, refetch, isFetching, isPlaceholderData } = useQuery(boardQuery(api, branchId, filters, date));
-  // Every change but paging starts again from the first page.
-  const change = (next: Partial<BoardFilters>) => onFiltersChange({ ...filters, page: undefined, ...next });
-  const filtered = Boolean(filters.status || filters.q);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
+  const command = useOrderCommand(branchId);
+  const bulk = useBulkCommand(branchId);
+
+  // Every change but paging starts again from the first page, with nothing selected.
+  const change = (next: Partial<BoardFilters>) => {
+    setSelected(new Set());
+    onFiltersChange({ ...filters, page: undefined, ...next });
+  };
+  const filtered = Boolean(filters.status || filters.q || filters.slot || filters.pay);
+
+  // Only Orders still on this page count as selected.
+  const onPage = data?.items.filter((i) => selected.has(i.orderId)) ?? [];
+
+  function runRow(item: OrderBoardItem, action: StaffOrderAction) {
+    if (command.isPending) return;
+    setNotice(null);
+    command.mutate(
+      { orderId: item.orderId, action },
+      {
+        onSuccess: () => setNotice({ tone: "success", text: `${doneLabel(action)} đơn ${item.orderCode}.` }),
+        onError: (e) =>
+          setNotice({
+            tone: errorCode(e) === "ORDER_INVALID_TRANSITION" ? "warning" : "danger",
+            text:
+              errorCode(e) === "CHECKLIST_INCOMPLETE"
+                ? `${item.orderCode}: checklist pha chế chưa xong. Mở đơn để báo sẵn sàng có lý do, hoặc đánh dấu ly xong ở Màn pha chế.`
+                : `${item.orderCode}: ${failureReason(errorCode(e))}.${errorCode(e) === "ORDER_INVALID_TRANSITION" ? " Bảng đã tải lại." : ""}`,
+          }),
+      },
+    );
+  }
+
+  function runBulk(action: BulkAction) {
+    if (bulk.isPending) return;
+    const targets = onPage.filter((i) => i.allowedActions.includes(action));
+    if (targets.length === 0) return;
+    setNotice(null);
+    setOutcome(null);
+    bulk.mutate(
+      { action, orderIds: targets.map((t) => t.orderId) },
+      {
+        onSuccess: ({ results }) => {
+          setOutcome({ action, results, codes: new Map(targets.map((t) => [t.orderId, t.orderCode])) });
+          setSelected(new Set());
+        },
+        onError: () => setNotice({ tone: "danger", text: "Chưa thực hiện được thao tác hàng loạt. Bạn thử lại sau ít phút nhé." }),
+      },
+    );
+  }
+
+  const toggle = (orderId: string, on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(orderId);
+      else next.delete(orderId);
+      return next;
+    });
 
   return (
     <>
       <div className="flex flex-wrap items-end gap-3">
-          <Field.Root className="w-[170px]">
-            <Field.Label className="sr-only">Ngày lấy</Field.Label>
-            <Field.Input
-              type="date"
-              name="date"
-              value={date}
-              onChange={(e) => {
-                const value = e.currentTarget.value;
-                change({ date: value && value !== today ? value : undefined });
-              }}
-            />
-          </Field.Root>
-          <SearchFilter
-            value={filters.q}
-            onChange={(q) => change({ q })}
-            label="Tìm đơn"
-            placeholder="Mã đơn hoặc 4 số cuối SĐT…"
+        <Field.Root className="w-[170px]">
+          <Field.Label className="sr-only">Ngày lấy</Field.Label>
+          <Field.Input
+            type="date"
+            name="date"
+            value={date}
+            onChange={(e) => {
+              const value = e.currentTarget.value;
+              change({ date: value && value !== today ? value : undefined, slot: undefined });
+            }}
+          />
+        </Field.Root>
+        <SearchFilter
+          value={filters.q}
+          onChange={(q) => change({ q })}
+          label="Tìm đơn"
+          placeholder="Mã đơn hoặc 4 số cuối SĐT…"
           maxLength={32}
         />
       </div>
@@ -89,13 +197,57 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
         </Tabs.List>
       </Tabs.Root>
 
-      <ChipGroup aria-label="Lọc theo trạng thái">
-        {statusChips.map((chip) => (
-          <Chip key={chip.label} pressed={filters.status === chip.status} onClick={() => change({ status: chip.status })}>
-            {chip.label}
-          </Chip>
-        ))}
-      </ChipGroup>
+      <div className="grid gap-2">
+        <ChipGroup aria-label="Lọc theo trạng thái">
+          {statusChips.map((chip) => (
+            <Chip key={chip.label} pressed={filters.status === chip.status} onClick={() => change({ status: chip.status })}>
+              {chip.label}
+            </Chip>
+          ))}
+        </ChipGroup>
+        <ChipGroup aria-label="Lọc theo thanh toán">
+          {payChips.map((chip) => (
+            <Chip key={chip.label} pressed={filters.pay === chip.pay} onClick={() => change({ pay: chip.pay })}>
+              {chip.label}
+            </Chip>
+          ))}
+          {filters.slot ? (
+            <Chip pressed onClick={() => change({ slot: undefined })} aria-label={`Bỏ lọc khung ${filters.slot}`}>
+              {`Khung ${filters.slot} ×`}
+            </Chip>
+          ) : null}
+        </ChipGroup>
+      </div>
+
+      {notice ? <FormAlert tone={notice.tone}>{notice.text}</FormAlert> : null}
+      {outcome ? <BulkOutcomeNotice outcome={outcome} branchId={branchId} /> : null}
+
+      {onPage.length > 0 ? (
+        <div
+          role="toolbar"
+          aria-label="Thao tác hàng loạt"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-line bg-paper px-4 py-2.5"
+        >
+          <span className="text-label font-semibold tabular-nums">{`Đã chọn ${onPage.length} đơn`}</span>
+          {bulkActions.map((action) => {
+            const count = onPage.filter((i) => i.allowedActions.includes(action)).length;
+            return count > 0 ? (
+              <Button
+                key={action}
+                density="compact"
+                variant={action === "CONFIRM" ? "primary" : "outline"}
+                busy={bulk.isPending && bulk.variables?.action === action}
+                onClick={() => runBulk(action)}
+              >
+                {`${bulkVerb[action]} ${count} đơn`}
+              </Button>
+            ) : null;
+          })}
+          <Button density="compact" variant="outline" className="ml-auto" onClick={() => setSelected(new Set())}>
+            Bỏ chọn
+          </Button>
+        </div>
+      ) : null}
 
       {!data ? (
         error ? (
@@ -112,7 +264,11 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
         <Card className="grid justify-items-start gap-3 p-6 text-body text-ink-muted">
           <p>{filtered ? "Không có đơn nào khớp bộ lọc." : "Chưa có đơn nào lấy trong ngày này."}</p>
           {filtered ? (
-            <Button variant="outline" density="compact" onClick={() => change({ status: undefined, q: undefined })}>
+            <Button
+              variant="outline"
+              density="compact"
+              onClick={() => change({ status: undefined, q: undefined, slot: undefined, pay: undefined })}
+            >
               Bỏ lọc
             </Button>
           ) : null}
@@ -120,9 +276,17 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
       ) : (
         <div className="grid gap-4" aria-busy={isPlaceholderData || undefined}>
           {filters.view === "STATUS" ? (
-            <StatusColumns items={data.items} branchId={branchId} />
+            <StatusColumns items={data.items} branchId={branchId} onAction={runRow} pending={command.isPending ? command.variables : undefined} />
           ) : (
-            <SlotSections items={data.items} branchId={branchId} />
+            <SlotSections
+              items={data.items}
+              branchId={branchId}
+              selected={selected}
+              onToggle={toggle}
+              onAction={runRow}
+              onOnlySlot={filters.slot ? undefined : (slot) => change({ slot })}
+              pending={command.isPending ? command.variables : undefined}
+            />
           )}
           {data.page.totalPages > 1 ? (
             <Pager
@@ -137,6 +301,40 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
         </div>
       )}
     </>
+  );
+}
+
+/** D3i screen 31: "Đã xác nhận 3/4 đơn", then each Order that failed with why and a link to it. */
+function BulkOutcomeNotice({ outcome, branchId }: { outcome: BulkOutcome; branchId: string }) {
+  const failed = outcome.results.filter((r) => r.status === "FAILED");
+  const done = outcome.results.length - failed.length;
+  return (
+    <div
+      role="status"
+      className={`grid gap-1.5 rounded-md p-3 text-label font-medium ${failed.length ? "bg-warning-soft" : "bg-success-soft"}`}
+    >
+      <span className="tabular-nums">
+        {`${doneLabel(outcome.action)} ${done}/${outcome.results.length} đơn.`}
+        {failed.length ? ` ${failed.length} đơn chưa làm được:` : ""}
+      </span>
+      {failed.length ? (
+        <ul className="grid gap-1">
+          {failed.map((r) => (
+            <li key={r.orderId}>
+              <span className="tabular-nums">{outcome.codes.get(r.orderId) ?? r.orderId}</span>
+              {` — ${failureReason(r.code)}. `}
+              <Link
+                to="/branches/$branchId/orders/$orderId"
+                params={{ branchId, orderId: r.orderId }}
+                className="text-matcha-700 underline underline-offset-2"
+              >
+                Mở đơn
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
   );
 }
 
@@ -171,10 +369,47 @@ function PaymentBadge({ item }: { item: OrderBoardItem }) {
   return <StatusBadge tone={payment.tone}>{payment.label}</StatusBadge>;
 }
 
-function SlotSections({ items, branchId }: { items: OrderBoardItem[]; branchId: string }) {
+interface RowActionProps {
+  item: OrderBoardItem;
+  onAction: (item: OrderBoardItem, action: StaffOrderAction) => void;
+  pending: { orderId: string; action: StaffOrderAction } | undefined;
+  block?: boolean;
+}
+
+function RowAction({ item, onAction, pending, block = false }: RowActionProps) {
+  const action = rowAction(item);
+  if (!action) return null;
+  return (
+    <Button
+      density="compact"
+      variant={action === "CONFIRM" ? "primary" : "outline"}
+      className={block ? "w-full" : undefined}
+      busy={pending?.orderId === item.orderId}
+      aria-label={`${actionLabel(action)} ${item.orderCode}`}
+      onClick={() => onAction(item, action)}
+    >
+      {actionLabel(action)}
+    </Button>
+  );
+}
+
+interface SlotSectionsProps {
+  items: OrderBoardItem[];
+  branchId: string;
+  selected: ReadonlySet<string>;
+  onToggle: (orderId: string, on: boolean) => void;
+  onAction: RowActionProps["onAction"];
+  /** Narrow the board to one slot; absent while a slot filter is on. */
+  onOnlySlot: ((slotStart: string) => void) | undefined;
+  pending: RowActionProps["pending"];
+}
+
+function SlotSections({ items, branchId, selected, onToggle, onAction, onOnlySlot, pending }: SlotSectionsProps) {
   return groupBySlot(items).map((group) => {
     const label = slotLabel(group.slotStart, group.slotEnd);
     const countdown = slotCountdown(group.minutesToSlot);
+    const selectable = group.items.filter((i) => rowAction(i));
+    const allSelected = selectable.length > 0 && selectable.every((i) => selected.has(i.orderId));
     return (
       <Card key={group.key} className="gap-0 overflow-hidden p-0">
         <section aria-label={`Khung ${label}`}>
@@ -186,21 +421,53 @@ function SlotSections({ items, branchId }: { items: OrderBoardItem[]; branchId: 
               </StatusBadge>
             ) : null}
             <span className="ml-auto text-caption text-ink-muted tabular-nums">{`${group.items.length} đơn`}</span>
+            {onOnlySlot && group.slotStart ? (
+              <Button density="compact" variant="ghost" onClick={() => onOnlySlot(group.slotStart!)}>
+                Chỉ xem khung này
+              </Button>
+            ) : null}
           </div>
           <Table.Root aria-label={`Đơn khung ${label}`}>
             <Table.Head>
               <Table.Row>
+                <Table.HeaderCell className="w-10">
+                  <input
+                    type="checkbox"
+                    aria-label={`Chọn mọi đơn khung ${label}`}
+                    className="size-4 accent-matcha-700"
+                    disabled={selectable.length === 0}
+                    checked={allSelected}
+                    onChange={(e) => {
+                      const on = e.currentTarget.checked;
+                      for (const i of selectable) onToggle(i.orderId, on);
+                    }}
+                  />
+                </Table.HeaderCell>
                 <Table.HeaderCell>Mã đơn</Table.HeaderCell>
                 <Table.HeaderCell>Người nhận</Table.HeaderCell>
                 <Table.HeaderCell>Món</Table.HeaderCell>
                 <Table.HeaderCell>Tổng</Table.HeaderCell>
                 <Table.HeaderCell>Thanh toán</Table.HeaderCell>
                 <Table.HeaderCell>Trạng thái</Table.HeaderCell>
+                <Table.HeaderCell>
+                  <span className="sr-only">Thao tác</span>
+                </Table.HeaderCell>
               </Table.Row>
             </Table.Head>
             <Table.Body>
               {group.items.map((item) => (
                 <Table.Row key={item.orderId}>
+                  <Table.Cell>
+                    {rowAction(item) ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn ${item.orderCode}`}
+                        className="size-4 accent-matcha-700"
+                        checked={selected.has(item.orderId)}
+                        onChange={(e) => onToggle(item.orderId, e.currentTarget.checked)}
+                      />
+                    ) : null}
+                  </Table.Cell>
                   <Table.Cell>
                     <OrderLink item={item} branchId={branchId} />
                   </Table.Cell>
@@ -215,6 +482,9 @@ function SlotSections({ items, branchId }: { items: OrderBoardItem[]; branchId: 
                   <Table.Cell>
                     <StatusCell item={item} />
                   </Table.Cell>
+                  <Table.Cell className="text-right">
+                    <RowAction item={item} onAction={onAction} pending={pending} />
+                  </Table.Cell>
                 </Table.Row>
               ))}
             </Table.Body>
@@ -225,7 +495,14 @@ function SlotSections({ items, branchId }: { items: OrderBoardItem[]; branchId: 
   });
 }
 
-function StatusColumns({ items, branchId }: { items: OrderBoardItem[]; branchId: string }) {
+interface StatusColumnsProps {
+  items: OrderBoardItem[];
+  branchId: string;
+  onAction: RowActionProps["onAction"];
+  pending: RowActionProps["pending"];
+}
+
+function StatusColumns({ items, branchId, onAction, pending }: StatusColumnsProps) {
   return (
     <div className="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] items-start gap-3">
       {groupByStatus(items).map((column) => {
@@ -261,6 +538,7 @@ function StatusColumns({ items, branchId }: { items: OrderBoardItem[]; branchId:
                 {item.status === "PREPARING" ? (
                   <span className="text-caption tabular-nums text-ink-muted">{`${item.checklistProgress.done}/${item.checklistProgress.total} ly xong`}</span>
                 ) : null}
+                <RowAction item={item} onAction={onAction} pending={pending} block />
               </article>
             ))}
           </section>
