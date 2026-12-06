@@ -89,9 +89,17 @@ describe("Barista screen (D3b screen 10, API 04 §3.4)", () => {
   });
 
   it("marks a cup done at once and keeps it when the server agrees", async () => {
+    let state = preparing;
     const { api, user } = renderAdmin(
       PATH,
-      { ...base([preparing]), "POST /branches/b-q1/orders/o-1/checklist/items/i-1/units/2/done": () => noContent() },
+      {
+        ...base([preparing]),
+        "GET /branches/b-q1/preparation-queue": () => json({ items: [state] }),
+        "POST /branches/b-q1/orders/o-1/checklist/items/i-1/units/2/done": () => {
+          state = { ...preparing, lines: [{ ...preparing.lines[0]!, units: preparing.lines[0]!.units.map((u) => ({ ...u, status: "DONE" as const })) }] };
+          return noContent();
+        },
+      },
       barista(),
     );
     const cup = await screen.findByRole("checkbox", { name: "Ly 2 Matcha latte đá" });
