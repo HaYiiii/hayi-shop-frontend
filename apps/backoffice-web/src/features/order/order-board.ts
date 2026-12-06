@@ -121,7 +121,7 @@ export function failureReason(code: string | null | undefined): string {
     case "ORDER_NOT_FOUND":
       return "không tìm thấy đơn ở chi nhánh này";
     default:
-      return "chưa thực hiện được, thử lại sau ít phút";
+      return "có lỗi chưa rõ, thử lại sau ít phút";
   }
 }
 

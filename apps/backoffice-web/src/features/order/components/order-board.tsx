@@ -153,7 +153,8 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
           setOutcome({ action, results, codes: new Map(targets.map((t) => [t.orderId, t.orderCode])) });
           setSelected(new Set());
         },
-        onError: () => setNotice({ tone: "danger", text: "Chưa thực hiện được thao tác hàng loạt. Bạn thử lại sau ít phút nhé." }),
+        // Request-level refusals (e.g. 403 PERMISSION_DENIED: the command's permission is checked once) say why.
+        onError: (e) => setNotice({ tone: "danger", text: `Chưa thực hiện được thao tác hàng loạt: ${failureReason(errorCode(e))}.` }),
       },
     );
   }
