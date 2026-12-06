@@ -13,6 +13,9 @@ export type PaymentMethod = Schemas["OrderBoardPayment"]["method"];
 
 export const ORDER_PAGE_SIZE = 50;
 
+/** List parameters of the order endpoints are `style: form, explode: false` (`status=PENDING,CONFIRMED`). */
+export const commaArrays = { array: { style: "form", explode: false } } as const;
+
 /** The Board's state, kept in the URL (API 04 §3.1). Defaults are left out: SLOT view, today, page 0. */
 export interface BoardFilters {
   view?: "STATUS";
@@ -54,6 +57,7 @@ export function boardQuery(api: BackofficeClient, branchId: string, filters: Boa
               ...(page && { page }),
             },
           },
+          querySerializer: commaArrays,
         }),
       ),
     placeholderData: keepPreviousData,
