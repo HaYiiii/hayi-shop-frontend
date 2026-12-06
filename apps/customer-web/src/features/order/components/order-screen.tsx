@@ -9,6 +9,7 @@ import { dayLabel } from "../../fulfillment/pickup-choice";
 import { meQuery } from "../../identity/api/session";
 import { orderQuery } from "../api/orders";
 import { type OrderDetail, orderSteps, statusText } from "../order-view";
+import { FALLBACK_POLL_MS, useOrderEvents } from "../use-order-events";
 import { CancelOrder } from "./cancel-order";
 
 interface OrderScreenProps {
@@ -18,13 +19,14 @@ interface OrderScreenProps {
 }
 
 /**
- * D3h screen 7b: one of the Customer's orders (API 04 §1), pay at store. Refreshed every 30 s until it is finished.
+ * D3h screen 7b: one of the Customer's orders (API 04 §1), pay at store. Live over SSE, polled while the stream is down.
  * "Huỷ đơn" when the server allows it (FE #95).
  */
 export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
   const api = useCustomerApi();
   const me = useQuery(meQuery(api));
-  const order = useQuery({ ...orderQuery(api, orderId), enabled: Boolean(me.data) });
+  const stream = useOrderEvents(Boolean(me.data));
+  const order = useQuery({ ...orderQuery(api, orderId, stream === "live" ? false : FALLBACK_POLL_MS), enabled: Boolean(me.data) });
   const data = order.data;
 
   return (

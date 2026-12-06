@@ -1,8 +1,9 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerProviders } from "../../../lib/customer-api";
 import { me, signedOutAnswer } from "../../../test/customer-session";
+import { FakeEventSource } from "../../../test/fake-event-source";
 import { anOrder } from "../test/order";
 import type { OrderDetail } from "../order-view";
 import { OrderScreen } from "./order-screen";
@@ -144,5 +145,22 @@ describe("Self-cancel (D3h screen 7c, FE #95, API 04 §2)", () => {
     renderOrder();
     await screen.findByRole("heading", { level: 1, name: "Đơn HY261202K7Q2M" });
     expect(screen.queryByRole("button", { name: "Huỷ đơn" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Order screen, live (API 15 §4, FE #107)", () => {
+  it("shows the shop's change as soon as the stream says the order changed", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    let status: OrderDetail["status"] = "PENDING";
+    serve(() => Response.json(anOrder({ status })));
+    renderOrder();
+    const pickup = within(await screen.findByRole("region", { name: "Lấy lúc" }));
+    expect(pickup.getByText("Chờ tiệm xác nhận")).toBeInTheDocument();
+    expect(FakeEventSource.last!.url).toBe("/api/customer/v1/events");
+
+    act(() => FakeEventSource.last!.open());
+    status = "CONFIRMED";
+    act(() => FakeEventSource.last!.emit("order.changed", "01J1", { orderId: "o-1", status: "CONFIRMED", version: 2 }));
+    expect(await within(screen.getByRole("region", { name: "Lấy lúc" })).findByText("Đã xác nhận")).toBeInTheDocument();
   });
 });

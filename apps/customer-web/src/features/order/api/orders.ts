@@ -65,10 +65,11 @@ export function ordersInfiniteQuery(api: CustomerClient, filter: OrderFilter) {
 const TERMINAL = new Set(["COMPLETED", "CANCELLED"]);
 
 /** `GET /orders/{orderId}` (API 04 §1): the Customer's own order, refreshed every 30 s until it is finished. */
-export function orderQuery(api: CustomerClient, orderId: string) {
+export function orderQuery(api: CustomerClient, orderId: string, pollMs: number | false = 30_000) {
   return queryOptions({
     queryKey: orderKey(orderId),
     queryFn: () => unwrap(api.GET("/orders/{orderId}", { params: { path: { orderId } } })),
-    refetchInterval: (query) => (query.state.data && TERMINAL.has(query.state.data.status) ? false : 30_000),
+    // Live over SSE (FE #107); polled only while the stream is down, and never once the order is finished.
+    refetchInterval: (query) => (pollMs === false || (query.state.data && TERMINAL.has(query.state.data.status)) ? false : pollMs),
   });
 }

@@ -80,10 +80,13 @@ const initialDetail = () => ({
 });
 let board = initialBoard();
 let detail = initialDetail();
+/** Events of the mock Branch stream; each request gets those after its Last-Event-ID. */
+let events: { id: number; status: string; orderId: string }[] = [];
 
 async function mockApi(page: Page) {
   board = initialBoard();
   detail = initialDetail();
+  events = [];
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -95,6 +98,20 @@ async function mockApi(page: Page) {
       const q = url.searchParams.get("q");
       const items = board.filter((o) => (!status || o.status === status) && (!q || o.orderCode.startsWith(q.toUpperCase())));
       return route.fulfill({ json: { items, page: { number: 0, size: 50, totalItems: items.length, totalPages: 1 } } });
+    }
+    if (key === "GET /branches/q1/events") {
+      const after = Number(request.headers()["last-event-id"] ?? 0);
+      const body = events
+        .filter((e) => e.id > after)
+        .map((e) => `event: order.changed\nid: ${e.id}\ndata: ${JSON.stringify({ orderId: e.orderId, status: e.status, version: e.id })}\n\n`)
+        .join("");
+      // The response ends, so the browser reconnects after `retry` with its Last-Event-ID: a cheap mock stream.
+      return route.fulfill({ status: 200, headers: { "Content-Type": "text/event-stream" }, body: `retry: 300\n\n${body}` });
+    }
+    if (key === "POST /branches/q1/orders/o1/confirm") {
+      board = board.map((o) => (o.orderId === "o1" ? { ...o, status: "CONFIRMED", allowedActions: ["START_PREPARING", "CANCEL"] } : o));
+      events.push({ id: events.length + 1, orderId: "o1", status: "CONFIRMED" });
+      return route.fulfill({ json: { ...detail, status: "CONFIRMED", allowedActions: ["START_PREPARING", "CANCEL"] } });
     }
     if (key === "GET /branches/q1/orders/o1") return route.fulfill({ json: detail, headers: { ETag: '"v1"' } });
     if (key === "POST /branches/q1/orders/o1/cancel") {
@@ -170,4 +187,17 @@ test("Staff start preparing in bulk and cancel an Order with a reason", async ({
   await dialog.getByRole("button", { name: "Huỷ đơn" }).click();
   await expect(page.getByText("Đã huỷ đơn HY261204K7Q2M.")).toBeVisible();
   await expect(page.getByText("Không còn thao tác nào cho đơn này.")).toBeVisible();
+});
+
+test("A change on one board shows on another board without a reload (SSE)", async ({ page, context }) => {
+  const other = await context.newPage();
+  await other.setViewportSize({ width: 1280, height: 800 });
+  await mockApi(other);
+  await page.goto("/branches/q1/orders");
+  await other.goto("/branches/q1/orders");
+  await expect(other.getByRole("row", { name: /Chị Lan/ })).toContainText("Chờ xác nhận");
+
+  await page.getByRole("button", { name: "Xác nhận đơn HY261204K7Q2M" }).click();
+  await expect(page.getByText("Đã xác nhận đơn HY261204K7Q2M.")).toBeVisible();
+  await expect(other.getByRole("row", { name: /Chị Lan/ })).toContainText("Đã xác nhận", { timeout: 5_000 });
 });

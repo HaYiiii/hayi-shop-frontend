@@ -23,3 +23,4 @@ export {
   type StorageUploadFailure,
   type StorageUploadTarget,
 } from "./storage-upload.js";
+export { openEventStream, type EventStreamOptions, type StreamEvent, type StreamStatus } from "./event-stream.js";

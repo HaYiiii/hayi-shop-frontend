@@ -20,6 +20,8 @@ import {
   withUnit,
 } from "../api/preparation";
 import { failureReason } from "../order-board";
+import { pollInterval, useBranchEvents } from "../hooks/use-branch-events";
+import { LiveBadge } from "./live-badge";
 import { OverrideDialog, useOrderCommand } from "./order-commands";
 
 type Notice = { tone: "danger" | "warning" | "success"; text: string };
@@ -72,7 +74,8 @@ function Queue({ branchId }: { branchId: string }) {
   const queryClient = useQueryClient();
   const { permissions } = useWorkspace();
   const date = todayInBranch();
-  const { data, error, refetch, isFetching } = useQuery(preparationQueueQuery(api, branchId, date));
+  const stream = useBranchEvents(branchId);
+  const { data, error, refetch, isFetching } = useQuery(preparationQueueQuery(api, branchId, date, pollInterval(stream, 60_000)));
   const [slot, setSlot] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [override, setOverride] = useState<PreparationItem | null>(null);
@@ -141,6 +144,7 @@ function Queue({ branchId }: { branchId: string }) {
           ))}
         </ChipGroup>
         <span className="ml-auto text-body text-ink-muted">Sắp theo giờ lấy, đơn trễ lên đầu</span>
+        <LiveBadge status={stream} />
       </div>
 
       {notice ? <FormAlert tone={notice.tone}>{notice.text}</FormAlert> : null}

@@ -8,6 +8,7 @@ import { useCustomerApi } from "../../../lib/customer-api";
 import { meQuery } from "../../identity/api/session";
 import { type OrderFilter, ordersInfiniteQuery } from "../api/orders";
 import { type OrderSummary, historyLine, isActive, shortStatus, statusText } from "../order-view";
+import { FALLBACK_POLL_MS, useOrderEvents } from "../use-order-events";
 
 const FILTERS: { id: OrderFilter; label: string }[] = [
   { id: "all", label: "Tất cả" },
@@ -24,7 +25,12 @@ const filterHref = (filter: OrderFilter) => (filter === "all" ? "/orders" : `/or
 export function OrdersScreen({ filter }: { filter: OrderFilter }) {
   const api = useCustomerApi();
   const me = useQuery(meQuery(api));
-  const orders = useInfiniteQuery({ ...ordersInfiniteQuery(api, filter), enabled: Boolean(me.data) });
+  const stream = useOrderEvents(Boolean(me.data));
+  const orders = useInfiniteQuery({
+    ...ordersInfiniteQuery(api, filter),
+    enabled: Boolean(me.data),
+    refetchInterval: stream === "down" ? FALLBACK_POLL_MS : false,
+  });
   const items = orders.data?.pages.flatMap((p) => p.items) ?? [];
   const active = items.filter((o) => isActive(o.status));
   const past = items.filter((o) => !isActive(o.status));

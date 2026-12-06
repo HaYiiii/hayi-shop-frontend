@@ -37,7 +37,7 @@ export const orderKeys = {
 };
 
 /** `GET /branches/{branchId}/orders`: `date` is the filter's day or the Branch's today. */
-export function boardQuery(api: BackofficeClient, branchId: string, filters: BoardFilters, date: string) {
+export function boardQuery(api: BackofficeClient, branchId: string, filters: BoardFilters, date: string, refetchInterval = 60_000) {
   const { view, status, slot, pay, q, page } = filters;
   return queryOptions({
     queryKey: orderKeys.board(branchId, filters, date),
@@ -61,15 +61,16 @@ export function boardQuery(api: BackofficeClient, branchId: string, filters: Boa
         }),
       ),
     placeholderData: keepPreviousData,
-    // Keeps the slot countdown and late flags current until live updates (#107).
-    refetchInterval: 60_000,
+    // Live updates come over SSE; this keeps countdowns current, or polls while the stream is down.
+    refetchInterval,
   });
 }
 
 /** `GET /branches/{branchId}/orders/{orderId}` (API 04 §3.1). */
-export function orderDetailQuery(api: BackofficeClient, branchId: string, orderId: string) {
+export function orderDetailQuery(api: BackofficeClient, branchId: string, orderId: string, refetchInterval: number | false = false) {
   return queryOptions({
     queryKey: orderKeys.detail(branchId, orderId),
+    refetchInterval,
     queryFn: () => unwrap(api.GET("/branches/{branchId}/orders/{orderId}", { params: { path: { branchId, orderId } } })),
   });
 }
