@@ -140,6 +140,13 @@ describe("Create an order on behalf (D3i screen 32, API 04 §3.5)", () => {
     expect(await screen.findByText("Không có khách nào với số này. Khách cần có tài khoản trước khi đặt hộ.")).toBeInTheDocument();
   });
 
+  it("says when the user may not look Customers up", async () => {
+    const { user } = renderAdmin(PATH, base({ "GET /customers": () => problem(403, "PERMISSION_DENIED") }), staff());
+    await user.type(await screen.findByRole("textbox", { name: "Số điện thoại khách" }), "0901234567");
+    await user.click(screen.getByRole("button", { name: "Tìm" }));
+    expect(await screen.findByText(/Bạn chưa có quyền tìm khách ở chi nhánh này/)).toBeInTheDocument();
+  });
+
   it("previews, then creates one Order however often the button is pressed, and opens it", async () => {
     let creates = 0;
     const { api, user, router } = renderAdmin(

@@ -122,6 +122,8 @@ export function issueSentence(issue: CheckoutIssue, lineName: string | undefined
       return "Trả tại quầy chưa dùng được cho đơn này.";
     case "CART_EMPTY":
       return "Đơn chưa có món nào.";
+    default:
+      return `${item} chưa đặt được. Kiểm tra lại đơn rồi thử lại.`;
   }
 }
 

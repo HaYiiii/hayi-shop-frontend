@@ -110,6 +110,8 @@ function OnBehalfForm({ branchId }: { branchId: string }) {
 
   const acked = ack !== null && ack.body === bodyText;
   const blocked = notes.blocking.length > 0 || pricing?.pricingResult === "BLOCKED";
+  // The pricing on screen belongs to the current body (not a placeholder while the preview reloads).
+  const ready = settled && (acked || (!preview.isFetching && !preview.isPlaceholderData));
 
   const create = useMutation({
     mutationFn: ({ request, fingerprint, key }: { request: OnBehalfPreviewRequest; fingerprint: string; key: string }) =>
@@ -117,7 +119,7 @@ function OnBehalfForm({ branchId }: { branchId: string }) {
   });
 
   function submit() {
-    if (inFlight.current || !debounced || !bodyText || !pricing || !settled || blocked) return;
+    if (inFlight.current || !debounced || !bodyText || !pricing || !ready || blocked) return;
     const fingerprint = pricing.fingerprint;
     const id = `${bodyText}|${fingerprint}`;
     const key = keys.current.get(id) ?? crypto.randomUUID();
@@ -227,7 +229,7 @@ function OnBehalfForm({ branchId }: { branchId: string }) {
           <Button
             type="button"
             busy={create.isPending}
-            aria-disabled={!pricing || !settled || blocked || undefined}
+            aria-disabled={!pricing || !ready || blocked || undefined}
             onClick={submit}
           >
             {create.isPending ? "Đang tạo đơn…" : acked && !blocked ? "Tạo đơn với giá mới" : "Tạo đơn"}
@@ -311,7 +313,9 @@ function CustomerSection({ customer, onSelect, name, phone, onName, onPhone }: C
         </form>
       )}
       {!customer && lookup.isError ? (
-        <FormAlert tone="danger">{`Chưa tìm được khách: ${failureReason(errorCode(lookup.error))}.`}</FormAlert>
+        <FormAlert tone="danger">{errorCode(lookup.error) === "PERMISSION_DENIED"
+            ? "Bạn chưa có quyền tìm khách ở chi nhánh này. Nhờ quản lý cấp quyền xem khách hàng."
+            : `Chưa tìm được khách: ${failureReason(errorCode(lookup.error))}.`}</FormAlert>
       ) : null}
       {!customer && lookup.data?.length === 0 ? (
         <p role="status" className="text-label font-normal text-ink-muted">
