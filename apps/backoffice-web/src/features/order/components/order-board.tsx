@@ -30,7 +30,9 @@ import {
   slotCountdown,
   slotLabel,
 } from "../order-board";
+import { pollInterval, useBranchEvents } from "../hooks/use-branch-events";
 import { useBulkCommand, useOrderCommand } from "./order-commands";
+import { LiveBadge } from "./live-badge";
 
 interface OrderBoardProps {
   branchId: string;
@@ -104,7 +106,10 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
   const api = useApi();
   const today = todayInBranch();
   const date = filters.date ?? today;
-  const { data, error, refetch, isFetching, isPlaceholderData } = useQuery(boardQuery(api, branchId, filters, date));
+  const stream = useBranchEvents(branchId);
+  const { data, error, refetch, isFetching, isPlaceholderData } = useQuery(
+    boardQuery(api, branchId, filters, date, pollInterval(stream, 60_000)),
+  );
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<Notice | null>(null);
   const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
@@ -189,6 +194,7 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
           placeholder="Mã đơn hoặc 4 số cuối SĐT…"
           maxLength={32}
         />
+        <LiveBadge status={stream} />
       </div>
 
       <Tabs.Root value={filters.view ?? "SLOT"} onValueChange={(v) => change({ view: v === "STATUS" ? "STATUS" : undefined })}>

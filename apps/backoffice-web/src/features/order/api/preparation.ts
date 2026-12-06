@@ -14,7 +14,7 @@ export const preparationKeys = {
 };
 
 /** `GET /preparation-queue` (API 04 §3.4): today's CONFIRMED and PREPARING Orders, no price or customer data. */
-export function preparationQueueQuery(api: BackofficeClient, branchId: string, date: string) {
+export function preparationQueueQuery(api: BackofficeClient, branchId: string, date: string, refetchInterval = 60_000) {
   return queryOptions({
     queryKey: preparationKeys.queue(branchId, date),
     queryFn: () =>
@@ -24,8 +24,8 @@ export function preparationQueueQuery(api: BackofficeClient, branchId: string, d
           querySerializer: commaArrays,
         }),
       ),
-    // Keeps countdowns and other counters' work current until live updates (#107).
-    refetchInterval: 30_000,
+    // Live updates come over SSE; this keeps countdowns current, or polls while the stream is down.
+    refetchInterval,
   });
 }
 

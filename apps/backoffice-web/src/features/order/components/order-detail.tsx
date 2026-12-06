@@ -7,6 +7,7 @@ import { FormAlert } from "../../../lib/form-alert";
 import { PermissionGuard } from "../../../lib/permission-guard";
 import { type BranchOrderDetail, orderDetailQuery } from "../api/orders";
 import { isMaskedPhone, orderStatusLabel, paymentLabel, slotLabel } from "../order-board";
+import { FALLBACK_POLL_MS, useBranchEvents } from "../hooks/use-branch-events";
 import { OrderActions } from "./order-actions";
 
 interface OrderDetailProps {
@@ -33,7 +34,10 @@ function BackLink({ branchId }: { branchId: string }) {
 
 function DetailScreen({ branchId, orderId }: OrderDetailProps) {
   const api = useApi();
-  const { data, error, refetch, isFetching } = useQuery(orderDetailQuery(api, branchId, orderId));
+  const stream = useBranchEvents(branchId);
+  const { data, error, refetch, isFetching } = useQuery(
+    orderDetailQuery(api, branchId, orderId, stream === "down" ? FALLBACK_POLL_MS : false),
+  );
 
   if (!data) {
     return (
