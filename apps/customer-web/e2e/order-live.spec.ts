@@ -1,0 +1,80 @@
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from "node:http";
+import { expect, test } from "@playwright/test";
+import { anOrder } from "../src/features/order/test/order";
+
+/**
+ * FE #126 (AC 1 of FE #107, API 15 §4): the order screen follows a status change pushed over SSE.
+ *
+ * The spec runs its own mock of the Customer API on :8091 and the Next.js server rewrites `/api/customer` to it, so the
+ * stream goes through the same rewrite as in production. The page polls every 20 s while the stream is down; the
+ * change must show within 5 s, which only the stream can do. A rewrite that buffered the stream would fail here too.
+ *
+ * Run alone with that origin (stop any dev server on :3000 first, it would be reused with the wrong origin):
+ * `HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web e2e order-live`
+ */
+
+const MOCK_PORT = 8091;
+test.skip(process.env.HAYI_API_ORIGIN !== `http://localhost:${MOCK_PORT}`, `needs HAYI_API_ORIGIN=http://localhost:${MOCK_PORT}`);
+
+let server: Server;
+let order = anOrder();
+const streams: ServerResponse[] = [];
+let eventId = 0;
+
+/** Sends one SSE frame to every open stream (API 15 §4: small signal, the page reloads over REST). */
+function push(type: string, data: unknown) {
+  eventId += 1;
+  for (const res of streams) res.write(`id: ${eventId}\nevent: ${type}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+function handle(req: IncomingMessage, res: ServerResponse) {
+  const path = new URL(req.url ?? "/", "http://mock").pathname.replace("/api/customer/v1", "");
+  const json = (status: number, body: unknown) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method === "GET" && path === "/auth/me") {
+    return json(200, { userId: "u", customerId: "c", displayName: "Ngọc Hà", phoneMasked: "+8490*****567" });
+  }
+  if (req.method === "GET" && path === `/orders/${order.orderId}`) return json(200, order);
+  if (req.method === "GET" && path === "/events") {
+    // The backend's headers (API 15 §4, BE #153). `no-transform` matters: without it the Next.js server gzips the
+    // proxied stream and holds the events back (found in FE #126).
+    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no" });
+    // The first comment opens the stream at once (EventSource `open`), as the backend does.
+    res.write(":connected\nretry: 3000\n\n");
+    streams.push(res);
+    req.on("close", () => streams.splice(streams.indexOf(res), 1));
+    return;
+  }
+  json(404, { status: 404, code: "NOT_FOUND" });
+}
+
+test.beforeAll(async () => {
+  server = createServer(handle);
+  await new Promise<void>((resolve) => server.listen(MOCK_PORT, resolve));
+});
+
+test.afterAll(async () => {
+  for (const res of streams) res.end();
+  server.closeAllConnections();
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+test("the order screen shows a status pushed over SSE without polling", async ({ page }) => {
+  await page.goto(`/orders/${order.orderId}`);
+  const pickup = page.getByRole("region", { name: "Lấy lúc" });
+  await expect(pickup.getByText("Chờ tiệm xác nhận")).toBeVisible();
+  // The browser's stream reached the mock through the Next.js rewrite.
+  await expect.poll(() => streams.length).toBeGreaterThan(0);
+
+  order = anOrder({
+    status: "CONFIRMED",
+    timeline: [...order.timeline, { status: "CONFIRMED", at: "2026-12-02T05:04:00Z" }],
+    version: 2,
+  });
+  push("order.changed", { orderId: order.orderId, status: "CONFIRMED", version: 2 });
+
+  // Polling would take 20 s; 5 s leaves room for a slow CI runner and still proves the push.
+  await expect(pickup.getByText("Đã xác nhận")).toBeVisible({ timeout: 5_000 });
+});
