@@ -35,3 +35,18 @@ HAYI_API_ORIGIN=http://localhost:8090 pnpm --filter @hayi/customer-web e2e guest
 ```
 
 Without that origin the spec is skipped.
+
+## Live order over SSE (FE #126): mocked Customer API, runs in CI
+
+`order-live.spec.ts` starts its own mock of the Customer API on `:8091` (session, one order, the `/events` stream)
+and the Next.js server rewrites `/api/customer` to it, so the stream crosses the same rewrite as in production. The
+mock pushes `order.changed`; the screen must show the new status within 5 s (polling would take 20 s).
+
+```bash
+HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web e2e order-live
+```
+
+The mock sends the backend's stream headers (API 15 §4). Keep `Cache-Control: no-transform`: without it the Next.js
+server gzips the proxied stream and the events never arrive.
+
+CI runs it in the `E2E (mocked API)` job.

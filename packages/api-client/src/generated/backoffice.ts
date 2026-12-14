@@ -2344,6 +2344,63 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/payment-method-configs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The Branch's payment method configs
+         * @description `PAYMENT_VIEW` at that Branch. Always has `PAY_AT_STORE` and `MANUAL_QR_TRANSFER` (MVP). Before the first save a
+         *     method shows its default with `version: 0`, which is the `If-Match` that creates it: `PAY_AT_STORE` enabled
+         *     with nothing to prepay, `MANUAL_QR_TRANSFER` disabled until the Owner configures it.
+         */
+        get: operations["listPaymentMethodConfigs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payment-method-configs/{method}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                /** @description `PAY_AT_STORE` or `MANUAL_QR_TRANSFER`; anything else → `422 PAYMENT_CONFIG_INVALID`. */
+                method: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace one payment method config
+         * @description `PAYMENT_CONFIG_MANAGE` at that Branch, with a fresh step-up (action **S**). Requires `If-Match` (`"v0"`
+         *     creates the config; missing → `428`, stale → `412`). Values are checked by the server, every violation at
+         *     once → `422 PAYMENT_CONFIG_INVALID` with `errors[]`:
+         *     `orderType` only `null` (every order type); `PAY_AT_STORE` only `NOT_REQUIRED`, without deposit or receiver;
+         *     `deposit` required with `PARTIAL_PREPAYMENT_REQUIRED` and refused otherwise (`FIXED` ≥ 1 VND, `PERCENTAGE`
+         *     1–10000 basis points); minutes ≥ 1; an enabled `MANUAL_QR_TRANSFER` needs `qrReceiver` and all three
+         *     minutes. A `CLOSED` Branch → `409`. Unchanged values keep the version; changes are audited. Requires
+         *     `X-CSRF-Token`.
+         */
+        put: operations["replacePaymentMethodConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3712,6 +3769,69 @@ export interface components {
         FulfillmentConfigList: {
             items: components["schemas"]["FulfillmentConfig"][];
         };
+        /** @enum {string} */
+        PrepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED" | "PARTIAL_PREPAYMENT_REQUIRED";
+        /** @description The part to prepay with `PARTIAL_PREPAYMENT_REQUIRED` (Payment §9.6). */
+        PaymentDeposit: {
+            /** @enum {string} */
+            type: "FIXED" | "PERCENTAGE";
+            /**
+             * Format: int64
+             * @description `FIXED`: VND. `PERCENTAGE`: basis points (5000 = 50%, 10000 = 100%).
+             */
+            value: number;
+        };
+        /** @description The bank account a `MANUAL_QR_TRANSFER` pays into. */
+        QrReceiver: {
+            bankCode: string;
+            accountNo: string;
+            accountName: string;
+        };
+        /**
+         * @description The whole config of one method (API 05 §3.5); value rules are checked by the server (422). A nullable key that
+         *     is left out means `null`.
+         */
+        PaymentMethodConfigInput: {
+            /** @description Only `null` (every order type) in the MVP. */
+            orderType?: string | null;
+            isEnabled: boolean;
+            prepaymentRequirement: components["schemas"]["PrepaymentRequirement"];
+            deposit?: components["schemas"]["PaymentDeposit"] | null;
+            /**
+             * Format: int32
+             * @description `paymentDueAt` = placed + this.
+             */
+            dueMinutes?: number | null;
+            /** Format: int32 */
+            reviewGraceMinutes?: number | null;
+            /** Format: int32 */
+            transactionTtlMinutes?: number | null;
+            qrReceiver?: components["schemas"]["QrReceiver"] | null;
+        };
+        /** @description A config as read; every key present, nullable ones may be `null`. */
+        PaymentMethodConfig: {
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            orderType: string | null;
+            isEnabled: boolean;
+            prepaymentRequirement: components["schemas"]["PrepaymentRequirement"];
+            deposit: components["schemas"]["PaymentDeposit"] | null;
+            /** Format: int32 */
+            dueMinutes: number | null;
+            /** Format: int32 */
+            reviewGraceMinutes: number | null;
+            /** Format: int32 */
+            transactionTtlMinutes: number | null;
+            qrReceiver: components["schemas"]["QrReceiver"] | null;
+            /**
+             * Format: int64
+             * @description `0` until first saved.
+             */
+            version: number;
+        };
+        PaymentMethodConfigList: {
+            items: components["schemas"]["PaymentMethodConfig"][];
+        };
         BranchList: {
             items: components["schemas"]["Branch"][];
         };
@@ -4185,6 +4305,15 @@ export interface components {
         };
         /** @description `FULFILLMENT_CONFIG_INVALID` with `errors[]` (Decision R3) */
         FulfillmentConfigInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `PAYMENT_CONFIG_INVALID` with `errors[]` (API 05 §3.5) */
+        PaymentConfigInvalid: {
             headers: {
                 [name: string]: unknown;
             };
@@ -8285,6 +8414,78 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    listPaymentMethodConfigs: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One config per method. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodConfigList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    replacePaymentMethodConfig: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                /** @description `PAY_AT_STORE` or `MANUAL_QR_TRANSFER`; anything else → `422 PAYMENT_CONFIG_INVALID`. */
+                method: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentMethodConfigInput"];
+            };
+        };
+        responses: {
+            /** @description The config after the change. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentMethodConfig"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvalidTransition"];
+            412: components["responses"]["VersionConflict"];
+            422: components["responses"]["PaymentConfigInvalid"];
+            428: components["responses"]["PreconditionRequired"];
         };
     };
 }
