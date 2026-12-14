@@ -23,6 +23,7 @@ import { Route as AppAdminProductsIndexRouteImport } from './routes/_app/admin/p
 import { Route as AppAdminProductsIdRouteImport } from './routes/_app/admin/products/$id'
 import { Route as AppAdminProductsNewRouteImport } from './routes/_app/admin/products/new'
 import { Route as AppBranchesBranchIdListingsRouteImport } from './routes/_app/branches/$branchId/listings'
+import { Route as AppBranchesBranchIdPaymentMethodsRouteImport } from './routes/_app/branches/$branchId/payment-methods'
 import { Route as AppBranchesBranchIdPaymentsRouteImport } from './routes/_app/branches/$branchId/payments'
 import { Route as AppBranchesBranchIdPreparationRouteImport } from './routes/_app/branches/$branchId/preparation'
 import { Route as AppBranchesBranchIdSlotsRouteImport } from './routes/_app/branches/$branchId/slots'
@@ -105,6 +106,12 @@ const AppBranchesBranchIdListingsRoute =
   AppBranchesBranchIdListingsRouteImport.update({
     id: '/branches/$branchId/listings',
     path: '/branches/$branchId/listings',
+    getParentRoute: () => AppRoute,
+  } as any)
+const AppBranchesBranchIdPaymentMethodsRoute =
+  AppBranchesBranchIdPaymentMethodsRouteImport.update({
+    id: '/branches/$branchId/payment-methods',
+    path: '/branches/$branchId/payment-methods',
     getParentRoute: () => AppRoute,
   } as any)
 const AppBranchesBranchIdPaymentsRoute =
@@ -195,6 +202,7 @@ export interface FileRoutesByFullPath {
   '/admin/products/$id': typeof AppAdminProductsIdRouteWithChildren
   '/admin/products/new': typeof AppAdminProductsNewRoute
   '/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
+  '/branches/$branchId/payment-methods': typeof AppBranchesBranchIdPaymentMethodsRoute
   '/branches/$branchId/payments': typeof AppBranchesBranchIdPaymentsRoute
   '/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
@@ -221,6 +229,7 @@ export interface FileRoutesByTo {
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
   '/admin/products/new': typeof AppAdminProductsNewRoute
   '/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
+  '/branches/$branchId/payment-methods': typeof AppBranchesBranchIdPaymentMethodsRoute
   '/branches/$branchId/payments': typeof AppBranchesBranchIdPaymentsRoute
   '/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
@@ -251,6 +260,7 @@ export interface FileRoutesById {
   '/_app/admin/products/$id': typeof AppAdminProductsIdRouteWithChildren
   '/_app/admin/products/new': typeof AppAdminProductsNewRoute
   '/_app/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
+  '/_app/branches/$branchId/payment-methods': typeof AppBranchesBranchIdPaymentMethodsRoute
   '/_app/branches/$branchId/payments': typeof AppBranchesBranchIdPaymentsRoute
   '/_app/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/_app/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
@@ -281,6 +291,7 @@ export interface FileRouteTypes {
     | '/admin/products/$id'
     | '/admin/products/new'
     | '/branches/$branchId/listings'
+    | '/branches/$branchId/payment-methods'
     | '/branches/$branchId/payments'
     | '/branches/$branchId/preparation'
     | '/branches/$branchId/slots'
@@ -307,6 +318,7 @@ export interface FileRouteTypes {
     | '/admin/branches/new'
     | '/admin/products/new'
     | '/branches/$branchId/listings'
+    | '/branches/$branchId/payment-methods'
     | '/branches/$branchId/payments'
     | '/branches/$branchId/preparation'
     | '/branches/$branchId/slots'
@@ -336,6 +348,7 @@ export interface FileRouteTypes {
     | '/_app/admin/products/$id'
     | '/_app/admin/products/new'
     | '/_app/branches/$branchId/listings'
+    | '/_app/branches/$branchId/payment-methods'
     | '/_app/branches/$branchId/payments'
     | '/_app/branches/$branchId/preparation'
     | '/_app/branches/$branchId/slots'
@@ -456,6 +469,13 @@ declare module '@tanstack/react-router' {
       path: '/branches/$branchId/listings'
       fullPath: '/branches/$branchId/listings'
       preLoaderRoute: typeof AppBranchesBranchIdListingsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/branches/$branchId/payment-methods': {
+      id: '/_app/branches/$branchId/payment-methods'
+      path: '/branches/$branchId/payment-methods'
+      fullPath: '/branches/$branchId/payment-methods'
+      preLoaderRoute: typeof AppBranchesBranchIdPaymentMethodsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/branches/$branchId/payments': {
@@ -593,6 +613,7 @@ interface AppRouteChildren {
   AppAdminProductsIdRoute: typeof AppAdminProductsIdRouteWithChildren
   AppAdminProductsNewRoute: typeof AppAdminProductsNewRoute
   AppBranchesBranchIdListingsRoute: typeof AppBranchesBranchIdListingsRoute
+  AppBranchesBranchIdPaymentMethodsRoute: typeof AppBranchesBranchIdPaymentMethodsRoute
   AppBranchesBranchIdPaymentsRoute: typeof AppBranchesBranchIdPaymentsRoute
   AppBranchesBranchIdPreparationRoute: typeof AppBranchesBranchIdPreparationRoute
   AppBranchesBranchIdSlotsRoute: typeof AppBranchesBranchIdSlotsRoute
@@ -615,6 +636,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminProductsIdRoute: AppAdminProductsIdRouteWithChildren,
   AppAdminProductsNewRoute: AppAdminProductsNewRoute,
   AppBranchesBranchIdListingsRoute: AppBranchesBranchIdListingsRoute,
+  AppBranchesBranchIdPaymentMethodsRoute:
+    AppBranchesBranchIdPaymentMethodsRoute,
   AppBranchesBranchIdPaymentsRoute: AppBranchesBranchIdPaymentsRoute,
   AppBranchesBranchIdPreparationRoute: AppBranchesBranchIdPreparationRoute,
   AppBranchesBranchIdSlotsRoute: AppBranchesBranchIdSlotsRoute,

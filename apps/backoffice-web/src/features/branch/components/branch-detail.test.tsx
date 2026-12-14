@@ -141,12 +141,13 @@ describe("Branch information (D3c screen 16)", () => {
     expect(api.calls.some((c) => c.route === "PATCH /branches/b-q1")).toBe(false);
   });
 
-  it("links a DRAFT Branch to its pickup slots, to set them up before activating", async () => {
+  it("links a DRAFT Branch to its pickup slots and payment methods, to set them up before activating", async () => {
     const s = server({ status: "DRAFT", activatedAt: null });
     renderAdmin("/admin/branches/b-q1", s.handlers);
 
     const tabs = within(await screen.findByRole("navigation", { name: "Phần chi nhánh" }));
     expect(tabs.getByRole("link", { name: "Khung giờ nhận đơn" })).toHaveAttribute("href", "/branches/b-q1/slots");
+    expect(tabs.getByRole("link", { name: "Thanh toán" })).toHaveAttribute("href", "/branches/b-q1/payment-methods");
   });
 
   it("does not send a CLOSED Branch to its operational screens (they would switch the working scope)", async () => {
@@ -155,6 +156,7 @@ describe("Branch information (D3c screen 16)", () => {
 
     const tabs = within(await screen.findByRole("navigation", { name: "Phần chi nhánh" }));
     expect(tabs.queryByRole("link", { name: "Khung giờ nhận đơn" })).not.toBeInTheDocument();
+    expect(tabs.queryByRole("link", { name: "Thanh toán" })).not.toBeInTheDocument();
   });
 
   it("locks the form of a CLOSED Branch", async () => {
