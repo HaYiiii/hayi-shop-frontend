@@ -197,9 +197,11 @@ describe("Checkout screen (D3a screen 5, API 03 §2)", () => {
     expect(times.getByRole("button", { name: "08:00 · đã qua giờ nhận" })).toHaveAttribute("aria-disabled", "true");
 
     expect(screen.getByText("Ngọc Hà · 0901234567")).toBeInTheDocument();
-    expect(within(screen.getByRole("group", { name: "Thanh toán" })).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual([
-      "Trả tại quầyTiền mặt hoặc thẻ khi lấy nước.",
-    ]);
+    // Pay at store only (D3j screen 5c, store-only): no choice to make.
+    const pay = within(screen.getByRole("group", { name: "Thanh toán" }));
+    expect(pay.queryByRole("radio")).not.toBeInTheDocument();
+    expect(pay.getByText("Trả tại quầy")).toBeInTheDocument();
+    expect(pay.getByText("Tiền mặt hoặc thẻ khi lấy nước. Chi nhánh này chưa nhận chuyển khoản qua app.")).toBeInTheDocument();
     expect(screen.queryByText("Khuyến mãi")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeEnabled();
   });
@@ -461,5 +463,75 @@ describe("Checkout — placing the order (FE #93, API 03 §3, D3h 5b)", () => {
     await order(user);
     expect(await screen.findByText("Chưa đặt được đơn")).toBeInTheDocument();
     expect(screen.getByText("Đã quá giờ nhận đơn cho khung giờ này. Bạn chọn giờ khác nhé.")).toBeInTheDocument();
+  });
+});
+
+describe("Checkout screen — QR transfer (D3j screen 5c, FE #122)", () => {
+  type Rule = "FULL_PREPAYMENT_REQUIRED" | "PARTIAL_PREPAYMENT_REQUIRED";
+  const qr = (rule: Rule, required: number) => ({
+    method: "MANUAL_QR_TRANSFER" as const,
+    prepaymentRequirement: rule,
+    requiredPrepaymentAmount: required,
+    paymentDueInMinutes: 15,
+  });
+  /** Both methods offered; the preview's `payment` follows the method asked for. */
+  const withQr = (rule: Rule = "FULL_PREPAYMENT_REQUIRED", required = 140000) => (body: PreviewBody): CheckoutPreview => {
+    const store = { method: "PAY_AT_STORE" as const, prepaymentRequirement: "NOT_REQUIRED" as const, requiredPrepaymentAmount: 0, paymentDueInMinutes: null };
+    return {
+      ...basePreview(body),
+      payment: body.paymentMethod === "MANUAL_QR_TRANSFER" ? qr(rule, required) : store,
+      availablePaymentMethods: [qr(rule, required), store],
+    };
+  };
+  const qrPlaced = {
+    ...placed,
+    payment: { ...placed.payment, method: "MANUAL_QR_TRANSFER", requiredPrepaymentAmount: 140000, paymentDueAt: "2026-12-01T03:15:00Z", nextAction: "PAY_BY_QR" },
+  };
+
+  it("offers QR with its prepayment, and asks for the transfer amount once it is chosen", async () => {
+    const previews = serve(withQr());
+    const user = userEvent.setup();
+    renderCheckout();
+
+    const pay = within(await screen.findByRole("group", { name: "Thanh toán" }));
+    const choice = await pay.findByRole("radio", { name: /Chuyển khoản QR/ });
+    expect(choice.closest("label")).toHaveTextContent("Chuyển khoản QRTrả trước toàn bộ qua QR.");
+    expect(pay.getByRole("radio", { name: /Trả tại quầy/ })).toBeChecked();
+    expect(screen.queryByRole("region", { name: "Trả trước" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeInTheDocument();
+
+    await user.click(choice);
+    await waitFor(() => expect(previews.at(-1)?.paymentMethod).toBe("MANUAL_QR_TRANSFER"));
+    const pre = within(await screen.findByRole("region", { name: "Trả trước" }));
+    expect(pre.getByText("Tổng đơn").nextSibling).toHaveTextContent(/^140\.000\s₫$/);
+    expect(pre.getByText("Cần trả trước").nextSibling).toHaveTextContent(/^140\.000\s₫$/);
+    expect(pre.queryByText("Trả tại quầy khi lấy")).not.toBeInTheDocument();
+    expect(pre.getByText(/phút sau khi đặt/)).toHaveTextContent("Chuyển trong 15 phút sau khi đặt để giữ khung giờ. Tiệm kiểm tra tiền rồi mới xác nhận đơn.");
+    expect(screen.getByText("Chuyển ngay")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Đặt đơn và lấy mã QR" })).toBeEnabled();
+  });
+
+  it("shows the part paid at the counter when only a deposit is prepaid", async () => {
+    serve(withQr("PARTIAL_PREPAYMENT_REQUIRED", 70000));
+    const user = userEvent.setup();
+    renderCheckout();
+    const choice = await screen.findByRole("radio", { name: /Chuyển khoản QR/ });
+    expect(choice.closest("label")).toHaveTextContent(/Trả trước 70\.000\s₫ qua QR, phần còn lại trả tại quầy\./);
+    await user.click(choice);
+    const pre = within(await screen.findByRole("region", { name: "Trả trước" }));
+    expect(pre.getByText("Cần trả trước").nextSibling).toHaveTextContent(/^70\.000\s₫$/);
+    expect(pre.getByText("Trả tại quầy khi lấy").nextSibling).toHaveTextContent(/^70\.000\s₫$/);
+    expect(screen.getByText("Chuyển ngay").nextSibling).toHaveTextContent(/^70\.000\s₫$/);
+  });
+
+  it("places a QR order and opens its QR (nextAction PAY_BY_QR)", async () => {
+    const calls = serve(withQr(), () => Response.json(qrPlaced, { status: 201 }));
+    const user = userEvent.setup();
+    renderCheckout();
+    await user.click(await screen.findByRole("radio", { name: /Chuyển khoản QR/ }));
+    await user.click(await screen.findByRole("button", { name: "Đặt đơn và lấy mã QR" }));
+
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orders/o-1/pay"));
+    expect(calls.orders[0]?.body).toMatchObject({ paymentMethod: "MANUAL_QR_TRANSFER" });
   });
 });
