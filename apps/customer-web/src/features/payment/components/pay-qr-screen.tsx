@@ -10,7 +10,7 @@ import { usePublicApi } from "../../../lib/public-query";
 import { dayPhrase } from "../../fulfillment/pickup-choice";
 import { meQuery } from "../../identity/api/session";
 import { newIdempotencyKey, orderQuery } from "../../order/api/orders";
-import type { OrderDetail } from "../../order/order-view";
+import type { OrderDetail, OrderStatus } from "../../order/order-view";
 import { FALLBACK_POLL_MS, useOrderEvents } from "../../order/use-order-events";
 import { createQr, paymentKey, paymentQuery, reportTransferred } from "../api/payment";
 import { EVIDENCE_ACCEPT, fileSize } from "../evidence";
@@ -218,7 +218,20 @@ function PayQr({ order, payment, orderHref }: { order: OrderDetail; payment: Cus
           due={due}
           dueAt={payment.paymentDueAt}
           now={now}
-          evidence={<EvidencePicker evidence={file} onPick={(f) => void evidence.pick(f)} onRemove={evidence.remove} />}
+          evidence={
+            <EvidencePicker
+              evidence={file}
+              // A refused report blamed the old picture: forget that once it is gone or replaced.
+              onPick={(f) => {
+                report.reset();
+                void evidence.pick(f);
+              }}
+              onRemove={() => {
+                report.reset();
+                evidence.remove();
+              }}
+            />
+          }
           report={
             <>
               {reportError ? (
@@ -302,7 +315,7 @@ function PayQr({ order, payment, orderHref }: { order: OrderDetail; payment: Cus
         <Done
           tone="success"
           title="Tiệm đã nhận tiền"
-          body={`Đã nhận ${formatVnd(payment.verifiedNetPaidAmount)}${at}. Tiệm sẽ xác nhận đơn và pha đúng giờ lấy.`}
+          body={`Đã nhận ${formatVnd(payment.verifiedNetPaidAmount)}${at}. ${afterPaid[order.status]}`}
           back={backPrimary}
         >
           <Transfer amount={verified.amount} code={verified.transactionCode} evidence={sentWithEvidence} badge={{ tone: "success", label: "Đã nhận" }} />
@@ -426,6 +439,18 @@ function ActiveQr({ qr, order, due, dueAt, now, evidence, report }: ActiveQrProp
     </>
   );
 }
+
+/** "Tiệm đã nhận tiền": what comes next for the Order (D3j 6c has the PENDING one; FE #135). */
+const afterPaid: Record<OrderStatus, string> = {
+  PENDING: "Tiệm sẽ xác nhận đơn và pha đúng giờ lấy.",
+  CONFIRMED: "Đơn đã được xác nhận, tiệm sẽ pha đúng giờ lấy.",
+  PREPARING: "Tiệm đang pha đơn của bạn.",
+  READY: "Đơn đã sẵn sàng, mời bạn đến lấy.",
+  DELIVERING: "Đơn đang được giao đến bạn.",
+  COMPLETED: "Bạn đã nhận đơn.",
+  // A cancelled Order shows its own view before this one; kept for completeness.
+  CANCELLED: "Đơn đã huỷ.",
+};
 
 const fileIcon = (
   <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
