@@ -83,6 +83,22 @@ describe("Order Board (D3i screens 8–9)", () => {
     expect([query.get("view"), query.get("status"), query.get("q")]).toEqual(["STATUS", "PENDING", "0218"]);
   });
 
+  it("drops URL values that are not valid filters (?status=toString …) before they reach the API (FE #138)", async () => {
+    const fake = server();
+    const { router } = renderAdmin(
+      "/branches/b-q1/orders?view=toString&status=toString&date=toString&slot=toString&pay=toString&q=%20&page=toString",
+      fake.handlers,
+      staff,
+    );
+    await screen.findByRole("region", { name: "Khung 14:30 – 14:45" });
+
+    expect(Object.values(router.state.location.search).filter((v) => v !== undefined)).toEqual([]);
+    const query = fake.queries.at(-1)!;
+    expect(query.get("view")).toBe("SLOT");
+    expect(query.get("requestedDate")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect([query.get("status"), query.get("slot"), query.get("paymentState"), query.get("q"), query.get("page")]).toEqual([null, null, null, null, null]);
+  });
+
   it("opens the board from the URL state and offers to clear filters when nothing matches", async () => {
     const fake = server([]);
     const { user, router } = renderAdmin("/branches/b-q1/orders?view=STATUS&status=READY&q=HY2612", fake.handlers, staff);
