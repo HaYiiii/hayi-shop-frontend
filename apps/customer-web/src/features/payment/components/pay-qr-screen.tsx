@@ -269,7 +269,7 @@ function ActiveQr({ qr, order, due, dueAt, now, back }: ActiveQrProps) {
             alt={`Mã QR VietQR cho ${formatVnd(qr.amount)}, nội dung ${qr.transferContent}`}
             width={240}
             height={240}
-            className="size-60 rounded-md bg-paper"
+            className="size-60 rounded-md bg-paper [image-rendering:pixelated]"
           />
           <p className="text-center text-body text-ink-muted">Mở app ngân hàng, quét mã. Số tiền và nội dung đã điền sẵn.</p>
         </Card>
@@ -337,7 +337,11 @@ function Problem({ tone, title, body, actions, children }: ProblemProps) {
         <Card role="alert" className="justify-items-center gap-2 text-center">
           <span aria-hidden="true" className={cn("grid size-16 place-items-center rounded-full", toneClass[tone])}>
             <svg width="28" height="28" viewBox="0 0 20 20">
-              <path d="M10 5.5v5.5M10 14v.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              {tone === "success" ? (
+                <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              ) : (
+                <path d="M10 5.5v5.5M10 14v.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              )}
             </svg>
           </span>
           <h2 className="text-body-lg font-semibold">{title}</h2>
