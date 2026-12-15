@@ -11,6 +11,7 @@ import { dayPhrase } from "../../fulfillment/pickup-choice";
 import { meQuery } from "../../identity/api/session";
 import { newIdempotencyKey, orderQuery } from "../../order/api/orders";
 import type { OrderDetail } from "../../order/order-view";
+import { FALLBACK_POLL_MS, useOrderEvents } from "../../order/use-order-events";
 import { createQr, paymentKey, paymentQuery } from "../api/payment";
 import { type CustomerPayment, type QrTransaction, type QrView, countdown, qrNow, qrRefusal, qrStart, requiredNow } from "../payment-view";
 
@@ -33,8 +34,11 @@ export function PayQrScreen({ orderId }: { orderId: string }) {
   const api = useCustomerApi();
   const me = useQuery(meQuery(api));
   const signedIn = Boolean(me.data);
-  const order = useQuery({ ...orderQuery(api, orderId, false), enabled: signedIn });
-  const payment = useQuery({ ...paymentQuery(api, orderId), enabled: signedIn });
+  // The shop verifies, rejects or cancels while the QR is on screen: follow the order's stream, poll while it is down.
+  const stream = useOrderEvents(signedIn);
+  const poll = stream === "live" ? false : FALLBACK_POLL_MS;
+  const order = useQuery({ ...orderQuery(api, orderId, poll), enabled: signedIn });
+  const payment = useQuery({ ...paymentQuery(api, orderId, poll), enabled: signedIn });
   const orderHref = `/orders/${encodeURIComponent(orderId)}`;
 
   return (
@@ -120,13 +124,17 @@ function PayQr({ order, payment, orderHref }: { order: OrderDetail; payment: Cus
     mutate();
   }, [start.kind, mutate]);
 
-  const view: QrView | { kind: "error" } | { kind: "loading" } = qr.data
-    ? qrNow(qr.data, payment.paymentDueAt, now)
-    : qr.error
-      ? (qrRefusal(errorCode(qr.error)) ?? { kind: "error" })
-      : start.kind === "create"
-        ? { kind: "loading" }
-        : start;
+  // The Payment decides first (paid, reported, cancelled, past due or under review); a QR shows only while it is unpaid.
+  const unpaid = start.kind === "create" || start.kind === "rejected";
+  const view: QrView | { kind: "error" } | { kind: "loading" } = !unpaid
+    ? start
+    : qr.data
+      ? qrNow(qr.data, payment.paymentDueAt, now)
+      : qr.error
+        ? (qrRefusal(errorCode(qr.error)) ?? { kind: "error" })
+        : start.kind === "create"
+          ? { kind: "loading" }
+          : start;
 
   const due = payment.paymentDueAt ? formatBranchTime(payment.paymentDueAt, tz) : null;
   const newQr = (

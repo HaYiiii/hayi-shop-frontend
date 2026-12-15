@@ -194,7 +194,7 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
   const text = payText(state, payment, timeZone);
   const row = "flex justify-between gap-3 text-body";
   return (
-    <Card aria-labelledby="qr-pay-label" role="region" aria-live="polite" className="gap-1.5">
+    <Card aria-labelledby="qr-pay-label" role="region" className="gap-1.5">
       <div className="flex items-center gap-2">
         <h2 id="qr-pay-label" className="text-body-lg font-semibold">
           Chuyển khoản QR
@@ -217,7 +217,10 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
           <b className="font-semibold tabular-nums">{formatVnd(payment.outstandingAmount)}</b>
         </p>
       ) : null}
-      <p className="text-body text-ink-muted">{text.note}</p>
+      {/* Announced when the shop's check changes it (the badge says the same in fewer words). */}
+      <p aria-live="polite" className="text-body text-ink-muted">
+        {text.note}
+      </p>
       {state === "unpaid" ? (
         <Link href={`/orders/${encodeURIComponent(payment.orderId)}/pay`} className={cn(buttonVariants({ block: true }), "no-underline")}>
           Thanh toán ngay

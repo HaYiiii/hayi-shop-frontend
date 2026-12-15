@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerProviders } from "../../../lib/customer-api";
 import { PublicApiProvider } from "../../../lib/public-query";
 import { me } from "../../../test/customer-session";
+import { FakeEventSource } from "../../../test/fake-event-source";
 import { anOrder } from "../../order/test/order";
 import type { CustomerPayment, QrTransaction } from "../payment-view";
 import { aPayment, aQr } from "../test/payment";
@@ -160,6 +161,39 @@ describe("QR screen (D3j screen 6b, FE #122, API 05 §2)", () => {
     expect(await screen.findByRole("heading", { name: "Chờ tiệm kiểm tra" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("link", { name: "Xem đơn" })).toBeInTheDocument());
     expect(keys).toHaveLength(0);
+  });
+
+  it("follows the Payment while the QR is shown: once the shop has the money, the QR gives way", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    let payment = aPayment();
+    const keys: (string | null)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path === "/api/customer/v1/auth/me") return Response.json(me);
+        if (path === "/api/customer/v1/orders/o-1") return Response.json(qrOrder);
+        if (path === "/api/customer/v1/orders/o-1/payment") return Response.json(payment);
+        if (path === "/api/customer/v1/orders/o-1/payment/qr-transactions") {
+          keys.push(input.headers.get("Idempotency-Key"));
+          return Response.json(aQr(), { status: 201 });
+        }
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+    renderPay();
+    expect(await screen.findByRole("img", { name: /nội dung HYPAY7K2M9AB$/ })).toBeInTheDocument();
+
+    payment = aPayment({ settlementStatus: "PAID", paidAmount: 110000, verifiedNetPaidAmount: 110000, outstandingAmount: 0 });
+    act(() => FakeEventSource.last!.open());
+    act(() => FakeEventSource.last!.emit("order.changed", "01J2", { orderId: "o-1", status: "PENDING", version: 2 }));
+    expect(await screen.findByRole("heading", { name: "Đơn đã trả trước đủ" })).toBeInTheDocument();
+    // Past the deadline it stays paid, not "quá hạn".
+    vi.setSystemTime(new Date("2026-12-02T05:25:00Z"));
+    await new Promise((r) => setTimeout(r, 1100));
+    expect(screen.getByRole("heading", { name: "Đơn đã trả trước đủ" })).toBeInTheDocument();
+    expect(screen.queryByRole("img", { name: /Mã QR/ })).not.toBeInTheDocument();
+    expect(keys).toHaveLength(1);
   });
 
   it("tries again after a failed connection", async () => {
