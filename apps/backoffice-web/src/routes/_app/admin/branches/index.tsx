@@ -10,10 +10,10 @@ interface ListSearch {
 
 /** Branch admin (D3c screen 14): store-level, so the URL carries no scope Branch (SOURCE-STRUCTURE §3.1). */
 export const Route = createFileRoute("/_app/admin/branches/")({
-  validateSearch: (search: Record<string, unknown>): ListSearch => {
-    const status = statusOrder.find((s) => s === search.status);
-    return status ? { status } : {};
-  },
+  // Every key is set (undefined when invalid): the router keeps raw values for keys left out (FE #140).
+  validateSearch: (search: Record<string, unknown>): ListSearch => ({
+    status: statusOrder.find((s) => s === search.status),
+  }),
   component: BranchListScreen,
 });
 

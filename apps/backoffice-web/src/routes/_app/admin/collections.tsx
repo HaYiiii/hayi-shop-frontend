@@ -9,8 +9,10 @@ interface CollectionsSearch {
 
 /** D3d screen 28 (brand-level, so no Branch in the URL; SOURCE-STRUCTURE §3.1). */
 export const Route = createFileRoute("/_app/admin/collections")({
-  validateSearch: (search: Record<string, unknown>): CollectionsSearch =>
-    typeof search.c === "string" && search.c ? { c: search.c } : {},
+  // Every key is set (undefined when invalid): the router keeps raw values for keys left out (FE #140).
+  validateSearch: (search: Record<string, unknown>): CollectionsSearch => ({
+    c: typeof search.c === "string" && search.c ? search.c : undefined,
+  }),
   component: CollectionsRoute,
 });
 

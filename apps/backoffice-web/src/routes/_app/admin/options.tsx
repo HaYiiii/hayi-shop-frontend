@@ -9,8 +9,10 @@ interface OptionSearch {
 
 /** Option library (D3d screen 27): brand-level, so the URL carries no Branch (SOURCE-STRUCTURE §3.1). */
 export const Route = createFileRoute("/_app/admin/options")({
-  validateSearch: (search: Record<string, unknown>): OptionSearch =>
-    typeof search.group === "string" && search.group ? { group: search.group } : {},
+  // Every key is set (undefined when invalid): the router keeps raw values for keys left out (FE #140).
+  validateSearch: (search: Record<string, unknown>): OptionSearch => ({
+    group: typeof search.group === "string" && search.group ? search.group : undefined,
+  }),
   component: OptionsRoute,
 });
 

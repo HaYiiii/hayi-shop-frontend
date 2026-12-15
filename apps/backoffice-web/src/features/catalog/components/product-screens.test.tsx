@@ -108,6 +108,17 @@ describe("Product list (D3d screen 21)", () => {
     await waitFor(() => expect(fake.lastQuery().has("status")).toBe(false));
   });
 
+  it("drops URL values that are not valid filters before they reach the API (FE #140)", async () => {
+    const fake = server();
+    const { router } = renderAdmin("/admin/products?status=toString&categoryId=7&q=%20&page=toString", fake.handlers, catalogOwner);
+    expect(await screen.findByRole("heading", { level: 1, name: "Món" })).toBeInTheDocument();
+    await waitFor(() => expect(fake.queries.length).toBeGreaterThan(0));
+
+    expect(Object.values(router.state.location.search).filter((v) => v !== undefined)).toEqual([]);
+    const query = fake.lastQuery();
+    expect(["status", "categoryId", "q", "page"].map((k) => query.has(k))).toEqual([false, false, false, false]);
+  });
+
   it("pages through the results", async () => {
     const fake = server((query) =>
       aPage([aProductSummary({ productId: `p-${query.get("page") ?? 0}` })], {
