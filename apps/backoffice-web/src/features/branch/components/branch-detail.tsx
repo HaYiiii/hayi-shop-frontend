@@ -99,9 +99,14 @@ export function BranchPage({ branchId, children }: { branchId: string; children:
         {/* A Branch screen switches the working scope to this Branch: fine for a DRAFT (slots are set up
             before activating) or an operating one, not for a CLOSED Branch. */}
         {branch.status === "CLOSED" ? null : (
-          <Link to="/branches/$branchId/slots" params={{ branchId: branch.branchId }} className={tabClass}>
-            Khung giờ nhận đơn
-          </Link>
+          <>
+            <Link to="/branches/$branchId/slots" params={{ branchId: branch.branchId }} className={tabClass}>
+              Khung giờ nhận đơn
+            </Link>
+            <Link to="/branches/$branchId/payment-methods" params={{ branchId: branch.branchId }} className={tabClass}>
+              Thanh toán
+            </Link>
+          </>
         )}
       </nav>
 
