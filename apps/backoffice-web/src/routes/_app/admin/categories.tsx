@@ -9,8 +9,10 @@ interface CategorySearch {
 
 /** Category tree (D3d screen 20): brand-level, so the URL carries no Branch (SOURCE-STRUCTURE §3.1). */
 export const Route = createFileRoute("/_app/admin/categories")({
-  validateSearch: (search: Record<string, unknown>): CategorySearch =>
-    search.archived === 1 || search.archived === "1" ? { archived: 1 } : {},
+  // Every key is set (undefined when invalid): the router keeps raw values for keys left out (FE #140).
+  validateSearch: (search: Record<string, unknown>): CategorySearch => ({
+    archived: search.archived === 1 || search.archived === "1" ? 1 : undefined,
+  }),
   component: CategoriesRoute,
 });
 

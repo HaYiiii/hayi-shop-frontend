@@ -9,8 +9,10 @@ interface DetailSearch {
 }
 
 export const Route = createFileRoute("/_app/admin/products/$id")({
-  validateSearch: (search: Record<string, unknown>): DetailSearch =>
-    search.created === 1 || search.created === "1" ? { created: 1 } : {},
+  // Every key is set (undefined when invalid): the router keeps raw values for keys left out (FE #140).
+  validateSearch: (search: Record<string, unknown>): DetailSearch => ({
+    created: search.created === 1 || search.created === "1" ? 1 : undefined,
+  }),
   component: ProductLayout,
 });
 

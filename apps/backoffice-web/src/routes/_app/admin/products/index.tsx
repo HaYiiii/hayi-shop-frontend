@@ -9,16 +9,14 @@ type ListSearch = ProductFilters;
 
 /** Products (D3d screen 21): brand-level, so the URL carries no Branch (SOURCE-STRUCTURE §3.1). */
 export const Route = createFileRoute("/_app/admin/products/")({
+  // Every key is set (undefined when invalid): the router keeps raw values for keys left out (FE #140).
   validateSearch: (search: Record<string, unknown>): ListSearch => {
-    const status = productStatusOrder.find((s) => s === search.status);
-    const categoryId = typeof search.categoryId === "string" && search.categoryId ? search.categoryId : undefined;
-    const q = typeof search.q === "string" && search.q.trim() ? search.q.trim().slice(0, 100) : undefined;
     const page = Number(search.page);
     return {
-      ...(status && { status }),
-      ...(categoryId && { categoryId }),
-      ...(q && { q }),
-      ...(Number.isInteger(page) && page > 0 && { page }),
+      status: productStatusOrder.find((s) => s === search.status),
+      categoryId: typeof search.categoryId === "string" && search.categoryId ? search.categoryId : undefined,
+      q: typeof search.q === "string" && search.q.trim() ? search.q.trim().slice(0, 100) : undefined,
+      page: Number.isInteger(page) && page > 0 ? page : undefined,
     };
   },
   component: ProductListRoute,
