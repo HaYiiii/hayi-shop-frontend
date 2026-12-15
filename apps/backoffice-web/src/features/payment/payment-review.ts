@@ -31,7 +31,7 @@ export const labelChips: { label: string; value: PaymentReviewLabel | undefined 
 ];
 
 export function isReviewLabel(value: unknown): value is PaymentReviewLabel {
-  return typeof value === "string" && value in labels;
+  return typeof value === "string" && Object.hasOwn(labels, value);
 }
 
 /** "12:20 · còn 2 phút" / "11:55 · quá 23 phút"; a held Payment waits, so it shows no countdown. */

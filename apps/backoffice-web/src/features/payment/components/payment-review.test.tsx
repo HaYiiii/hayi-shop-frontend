@@ -5,7 +5,7 @@ import { json, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment, PaymentReviewItem } from "../api/payment-review";
-import { aBranchPayment, aReviewItem } from "../test/payment-review";
+import { aBranchPayment, aReviewItem, aTransaction } from "../test/payment-review";
 
 const cashier = (permissions: string[]): Me => ({
   userId: "u-c",
@@ -123,6 +123,19 @@ describe("Payment Review queue (D3j screen 33, API 05 §3.1)", () => {
     expect(screen.getByRole("button", { name: "Thử lại" })).toBeInTheDocument();
   });
 
+  it.each(["PERMISSION_DENIED", "BRANCH_SCOPE_DENIED"])("a refusal by the API (403 %s) says it is about permission", async (code) => {
+    const fake = server();
+    renderAdmin("/branches/b-q1/payments", { ...fake.handlers, "GET /branches/b-q1/payment-review-queue": () => problem(403, code) }, viewer);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Bạn không có quyền xem thanh toán ở chi nhánh này.");
+  });
+
+  it("ignores a label that is not one (?label=toString)", async () => {
+    const fake = server();
+    renderAdmin("/branches/b-q1/payments?label=toString", fake.handlers, viewer);
+    expect(await screen.findByRole("button", { name: "Tất cả 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(fake.queries.at(-1)?.get("label")).toBeNull();
+  });
+
   it("needs PAYMENT_VIEW: no menu entry and no screen without it", async () => {
     const fake = server();
     renderAdmin("/branches/b-q1/payments", fake.handlers, cashier(["ORDER_VIEW", "PAYMENT_VERIFY"]));
@@ -178,6 +191,20 @@ describe("Payment detail and evidence (D3j screen 34, API 05 §3.2)", () => {
     expect(txs.getByRole("row", { name: /HYPAY3B8R1/ })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("Giao dịch này không có ảnh.")).toBeInTheDocument();
     expect(fake.links()).toBe(1);
+  });
+
+  it("with nothing reported, the newest transaction is picked (the API lists them oldest first)", async () => {
+    const payment = aBranchPayment({
+      labels: ["REVIEW_REQUIRED"],
+      transactions: [
+        aTransaction({ transactionId: "t-old", transactionCode: "HYPAYOLD01", status: "EXPIRED", customerReportedAt: null, hasEvidence: false }),
+        aTransaction({ transactionId: "t-new", transactionCode: "HYPAYNEW02", status: "FAILED", hasEvidence: false }),
+      ],
+    });
+    renderAdmin("/branches/b-q1/payments/p-1", server({ payment }).handlers, viewer);
+    const txs = within(await screen.findByRole("region", { name: "Giao dịch" }));
+    expect(txs.getByRole("row", { name: /HYPAYNEW02/ })).toHaveAttribute("aria-selected", "true");
+    expect(txs.getByRole("row", { name: /HYPAYOLD01/ })).not.toHaveAttribute("aria-selected");
   });
 
   it("a screenshot no longer usable (404 PAYMENT_EVIDENCE_NOT_FOUND) says so", async () => {

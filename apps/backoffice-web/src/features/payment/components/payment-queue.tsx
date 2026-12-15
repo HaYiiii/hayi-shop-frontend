@@ -66,7 +66,7 @@ function QueueScreen({ branchId, filters, onFiltersChange }: PaymentQueueProps) 
         error ? (
           <div className="grid justify-items-start gap-2">
             <FormAlert tone="danger">
-              {errorCode(error) === "FORBIDDEN"
+              {errorCode(error) === "PERMISSION_DENIED" || errorCode(error) === "BRANCH_SCOPE_DENIED"
                 ? "Bạn không có quyền xem thanh toán ở chi nhánh này."
                 : "Chưa tải được hàng đợi thanh toán. Kiểm tra mạng rồi thử lại."}
             </FormAlert>

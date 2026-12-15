@@ -55,9 +55,10 @@ export function aBranchPayment(overrides: Partial<BranchPayment> = {}): BranchPa
     workflowState: "PENDING_VERIFICATION",
     paymentDueAt: "2026-12-15T05:20:00Z",
     labels: ["PENDING_VERIFICATION"],
+    // Oldest first, as the API lists them.
     transactions: [
-      aTransaction(),
       aTransaction({ transactionId: "t-0", transactionCode: "HYPAY3B8R1", status: "EXPIRED", customerReportedAt: null, expiresAt: "2026-12-15T05:02:00Z", hasEvidence: false }),
+      aTransaction(),
     ],
     version: 3,
     ...overrides,

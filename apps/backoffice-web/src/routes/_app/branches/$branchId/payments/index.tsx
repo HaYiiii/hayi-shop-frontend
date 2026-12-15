@@ -5,11 +5,13 @@ import { isReviewLabel } from "../../../../../features/payment/payment-review";
 
 /** The Payment Review queue (D3j screen 33): the label filter and page live in the URL; defaults are left out. */
 export const Route = createFileRoute("/_app/branches/$branchId/payments/")({
+  // Every key is set, `undefined` when invalid: the router merges the raw search under this, so a key left out
+  // would keep its unchecked value (`?label=toString`).
   validateSearch: (search: Record<string, unknown>): ReviewFilters => {
     const page = Number(search.page);
     return {
-      ...(isReviewLabel(search.label) && { label: search.label }),
-      ...(Number.isInteger(page) && page > 0 && { page }),
+      label: isReviewLabel(search.label) ? search.label : undefined,
+      page: Number.isInteger(page) && page > 0 ? page : undefined,
     };
   },
   component: PaymentsRoute,

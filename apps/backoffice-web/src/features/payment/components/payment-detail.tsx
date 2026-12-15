@@ -66,10 +66,10 @@ function DetailScreen({ branchId, paymentId }: PaymentDetailProps) {
   return <Detail payment={data} branchId={branchId} />;
 }
 
-/** The transaction to look at first: the latest one the customer reported, else the latest one. */
+/** The transaction to look at first: the latest one the customer reported, else the latest one (listed oldest first). */
 function firstPick(payment: BranchPayment): string | undefined {
   const reported = payment.transactions.filter((t) => t.status === "CUSTOMER_REPORTED").at(-1);
-  return (reported ?? payment.transactions[0])?.transactionId;
+  return (reported ?? payment.transactions.at(-1))?.transactionId;
 }
 
 function Detail({ payment, branchId }: { payment: BranchPayment; branchId: string }) {

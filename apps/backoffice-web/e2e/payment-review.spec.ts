@@ -193,6 +193,8 @@ test("Cashier opens the payment queue, a payment and its transfer screenshot", a
   await expect(img).toBeVisible();
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
   expect(links).toBe(1);
+  // The pointer is still where the order link was; move it so the screenshot shows the selected row, not a hover.
+  await page.mouse.move(0, 0);
   await shot(page, "34-payment-detail");
 
   await evidence.getByRole("button", { name: "Xoay" }).click();
