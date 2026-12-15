@@ -273,6 +273,41 @@ describe("Pickup schedule — weekly (D3b screen 13)", () => {
     expect(row("Thứ Ba").queryByText(/sức chứa khác nhau/)).not.toBeInTheDocument();
   });
 
+  it("clears a rule's error as soon as that rule changes, and keeps the others (422)", async () => {
+    const s = server();
+    const { user } = renderAdmin(
+      PATH,
+      {
+        ...s.handlers,
+        [`PUT ${BASE}/PICKUP`]: () =>
+          invalid("FULFILLMENT_CONFIG_INVALID", [
+            { field: "sameDayCutoffMinutes", code: "OUT_OF_RANGE" },
+            { field: "maxAdvanceDays", code: "OUT_OF_RANGE" },
+          ]),
+      },
+      manager,
+    );
+
+    await loaded();
+    const rules = within(screen.getByRole("region", { name: "Quy tắc đặt trước" }));
+    await user.clear(rules.getByLabelText("Cho đặt trước tối đa"));
+    await user.type(rules.getByLabelText("Cho đặt trước tối đa"), "90");
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/)).toHaveAccessibleDescription("Nhập số nguyên từ 0 trở lên."));
+
+    await user.clear(rules.getByLabelText("Cho đặt trước tối đa"));
+    await user.type(rules.getByLabelText("Cho đặt trước tối đa"), "30");
+
+    expect(rules.getByLabelText("Cho đặt trước tối đa")).not.toHaveAccessibleDescription("Nhập số nguyên từ 0 trở lên.");
+    expect(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/)).toHaveAccessibleDescription("Nhập số nguyên từ 0 trở lên.");
+    expect(rules.getByLabelText("Cho đặt trước tối đa")).toHaveFocus();
+
+    // Once every marked rule is fixed, nothing says the save failed for another reason.
+    await user.clear(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/));
+    await user.type(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/), "120");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("stops a window without times on the client", async () => {
     const s = server();
     const { api, user } = renderAdmin(PATH, s.handlers, manager);

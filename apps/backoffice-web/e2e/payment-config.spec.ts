@@ -66,10 +66,11 @@ test.beforeEach(async ({ page }) => {
 
 test("Owner turns on QR transfer with a deposit and a receiving account", async ({ page }) => {
   await page.goto("/branches/q1/payment-methods");
-  await expect(page.getByRole("heading", { level: 1, name: "Cấu hình thanh toán" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Quận 1 · Lê Lợi" })).toBeVisible();
   const qr = page.getByRole("region", { name: "Chuyển khoản QR" });
 
-  await qr.getByRole("checkbox", { name: "Bật chuyển khoản QR" }).check();
+  await qr.getByRole("checkbox", { name: "Chuyển khoản QR Đang tắt" }).check();
+  await expect(qr.getByRole("checkbox", { name: "Chuyển khoản QR Đang bật" })).toBeChecked();
   await page.getByRole("button", { name: "Lưu cấu hình" }).click();
   await expect(qr.getByLabel("Ngân hàng")).toBeFocused();
   await shot(page, "36-payment-config-invalid");

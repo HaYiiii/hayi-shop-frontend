@@ -92,10 +92,34 @@ describe("Payment method config (D3j screen 36)", () => {
     const s = server();
     renderAdmin(PATH, s.handlers, owner);
 
-    expect(await screen.findByRole("heading", { level: 1, name: "Cấu hình thanh toán" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Quận 1 · Lê Lợi" })).toBeInTheDocument();
     await loaded();
-    expect(within(screen.getByRole("region", { name: "Trả tại quầy" })).getByRole("checkbox", { name: "Bật trả tại quầy" })).toBeChecked();
-    expect(qrCard().getByRole("checkbox", { name: "Bật chuyển khoản QR" })).not.toBeChecked();
+    expect(within(screen.getByRole("region", { name: "Trả tại quầy" })).getByRole("checkbox", { name: "Trả tại quầy Đang bật" })).toBeChecked();
+    expect(qrCard().getByRole("checkbox", { name: "Chuyển khoản QR Đang tắt" })).not.toBeChecked();
+    // The Branch's tabs (D3j screen 36) show only what this user can open.
+    const tabs = within(screen.getByRole("navigation", { name: "Phần chi nhánh" }));
+    expect(tabs.getAllByRole("link").map((l) => l.textContent)).toEqual(["Thanh toán"]);
+    expect(tabs.getByRole("link", { name: "Thanh toán" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("shows every Branch tab to an Owner, with the Branch's status", async () => {
+    const s = server();
+    renderAdmin(PATH, s.handlers, {
+      ...owner,
+      storeRoles: ["OWNER"],
+      storePermissions: ["BRANCH_VIEW", "BRANCH_MANAGE", "FULFILLMENT_CONFIG_MANAGE", "PAYMENT_VIEW", "PAYMENT_CONFIG_MANAGE"],
+      branches: [],
+    });
+
+    await loaded();
+    expect(screen.getByText("Đang hoạt động")).toBeInTheDocument();
+    const tabs = within(screen.getByRole("navigation", { name: "Phần chi nhánh" }));
+    expect(tabs.getAllByRole("link").map((l) => l.textContent)).toEqual(["Thông tin", "Giờ mở cửa", "Khung giờ nhận đơn", "Thanh toán"]);
+    expect(tabs.getByRole("link", { name: "Thông tin" })).toHaveAttribute("href", "/admin/branches/b-q1");
+    expect(within(screen.getByRole("navigation", { name: "Vị trí" })).getByRole("link", { name: "Chi nhánh" })).toHaveAttribute(
+      "href",
+      "/admin/branches",
+    );
     expect(qrCard().getByRole("radio", { name: /Toàn bộ/ })).toBeChecked();
     expect(qrCard().getByLabelText("Hạn trả trước")).toHaveValue(15);
     expect(qrCard().getByLabelText("Mã QR dùng được")).toHaveValue(30);
@@ -109,7 +133,7 @@ describe("Payment method config (D3j screen 36)", () => {
     const { api, user } = renderAdmin(PATH, s.handlers, owner);
 
     await loaded();
-    await user.click(qrCard().getByRole("checkbox", { name: "Bật chuyển khoản QR" }));
+    await user.click(qrCard().getByRole("checkbox", { name: /Chuyển khoản QR/ }));
     await user.click(qrCard().getByRole("radio", { name: /Đặt cọc/ }));
     await user.type(qrCard().getByLabelText("Mức cọc"), "50");
     await fillReceiver(user);
@@ -143,7 +167,7 @@ describe("Payment method config (D3j screen 36)", () => {
     const { api, user } = renderAdmin(PATH, s.handlers, owner);
 
     await loaded();
-    await user.click(screen.getByRole("checkbox", { name: "Bật trả tại quầy" }));
+    await user.click(screen.getByRole("checkbox", { name: /Trả tại quầy/ }));
     await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Đã lưu cấu hình thanh toán.");
@@ -156,13 +180,31 @@ describe("Payment method config (D3j screen 36)", () => {
     const { api, user } = renderAdmin(PATH, s.handlers, owner);
 
     await loaded();
-    await user.click(qrCard().getByRole("checkbox", { name: "Bật chuyển khoản QR" }));
+    await user.click(qrCard().getByRole("checkbox", { name: /Chuyển khoản QR/ }));
     await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Có ô chưa hợp lệ");
     expect(qrCard().getByLabelText("Số tài khoản")).toHaveAccessibleDescription("Bật chuyển khoản QR cần tài khoản nhận tiền.");
     expect(qrCard().getByLabelText("Ngân hàng")).toHaveFocus();
     expect(api.calls.some((c) => c.route.startsWith("PUT"))).toBe(false);
+  });
+
+  it("clears a field's error as soon as that field changes, and keeps the others", async () => {
+    const s = server();
+    const { user } = renderAdmin(PATH, s.handlers, owner);
+
+    await loaded();
+    await user.click(qrCard().getByRole("checkbox", { name: /Chuyển khoản QR/ }));
+    await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
+    expect(qrCard().getByLabelText("Số tài khoản")).toHaveAccessibleDescription("Bật chuyển khoản QR cần tài khoản nhận tiền.");
+
+    await user.type(qrCard().getByLabelText("Số tài khoản"), "0123");
+
+    expect(qrCard().getByLabelText("Số tài khoản")).toHaveAccessibleDescription("Khách thấy số này trên màn QR.");
+    expect(qrCard().getByLabelText("Số tài khoản")).not.toHaveAttribute("aria-invalid");
+    expect(qrCard().getByLabelText("Tên chủ tài khoản")).toHaveAccessibleDescription("Nhập tên chủ tài khoản.");
+    // Typing does not move the keyboard to another marked field.
+    expect(qrCard().getByLabelText("Số tài khoản")).toHaveFocus();
   });
 
   it("shows the server's errors[] on their fields (422 PAYMENT_CONFIG_INVALID)", async () => {
@@ -181,12 +223,16 @@ describe("Payment method config (D3j screen 36)", () => {
     );
 
     await loaded();
-    await user.click(qrCard().getByRole("checkbox", { name: "Bật chuyển khoản QR" }));
+    await user.click(qrCard().getByRole("checkbox", { name: /Chuyển khoản QR/ }));
     await fillReceiver(user);
     await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
 
     await waitFor(() => expect(qrCard().getByLabelText("Số tài khoản")).toHaveAccessibleDescription("Nhập số tài khoản."));
     expect(qrCard().getByLabelText("Số tài khoản")).toHaveFocus();
+
+    // Once the only marked field is fixed, nothing says the save failed for another reason.
+    await user.type(qrCard().getByLabelText("Số tài khoản"), "9");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("on 412 keeps the edits and offers to reload", async () => {
@@ -194,16 +240,16 @@ describe("Payment method config (D3j screen 36)", () => {
     const { user } = renderAdmin(PATH, { ...s.handlers, [`PUT ${BASE}/PAY_AT_STORE`]: () => problem(412, "VERSION_CONFLICT") }, owner);
 
     await loaded();
-    await user.click(screen.getByRole("checkbox", { name: "Bật trả tại quầy" }));
+    await user.click(screen.getByRole("checkbox", { name: /Trả tại quầy/ }));
     await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("vừa được người khác lưu");
-    expect(screen.getByRole("checkbox", { name: "Bật trả tại quầy" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Trả tại quầy/ })).not.toBeChecked();
 
     s.configs.PAY_AT_STORE = { ...s.configs.PAY_AT_STORE, isEnabled: false, version: 4 };
     await user.click(screen.getByRole("button", { name: "Tải lại" }));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(screen.getByRole("checkbox", { name: "Bật trả tại quầy" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Trả tại quầy/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Bỏ thay đổi" })).toBeDisabled();
   });
 
@@ -212,7 +258,7 @@ describe("Payment method config (D3j screen 36)", () => {
     const { user } = renderAdmin(PATH, { ...s.handlers, [`PUT ${BASE}/MANUAL_QR_TRANSFER`]: () => problem(409, "BRANCH_INVALID_TRANSITION") }, owner);
 
     await loaded();
-    await user.click(screen.getByRole("checkbox", { name: "Bật trả tại quầy" }));
+    await user.click(screen.getByRole("checkbox", { name: /Trả tại quầy/ }));
     await user.clear(qrCard().getByLabelText("Hạn trả trước"));
     await user.type(qrCard().getByLabelText("Hạn trả trước"), "20");
     await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
@@ -240,7 +286,7 @@ describe("Payment method config (D3j screen 36)", () => {
     );
 
     await loaded();
-    await user.click(screen.getByRole("checkbox", { name: "Bật trả tại quầy" }));
+    await user.click(screen.getByRole("checkbox", { name: /Trả tại quầy/ }));
     await user.click(screen.getByRole("button", { name: "Lưu cấu hình" }));
     await user.type(await screen.findByLabelText("Mã từ ứng dụng xác thực"), "482913");
     await user.click(screen.getByRole("button", { name: "Xác thực và tiếp tục" }));
@@ -255,7 +301,7 @@ describe("Payment method config (D3j screen 36)", () => {
 
     await loaded();
     expect(screen.getByText(/Bạn chỉ xem được cấu hình này/)).toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "Bật trả tại quầy" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: /Trả tại quầy/ })).toBeDisabled();
     expect(qrCard().getByLabelText("Hạn trả trước")).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Lưu cấu hình" })).not.toBeInTheDocument();
   });

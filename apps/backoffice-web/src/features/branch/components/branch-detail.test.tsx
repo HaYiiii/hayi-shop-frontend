@@ -2,7 +2,7 @@ import { screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { json, noContent, problem } from "../../../test/fake-api";
 import type { Branch, BranchConflict, BranchStatus } from "../branch-form";
-import { aBranch, branchResponse, renderAdmin } from "../test/render-admin";
+import { aBranch, branchResponse, owner, renderAdmin } from "../test/render-admin";
 
 const conflicts: BranchConflict[] = [
   { type: "ACTIVE_ORDERS", count: 4 },
@@ -143,11 +143,19 @@ describe("Branch information (D3c screen 16)", () => {
 
   it("links a DRAFT Branch to its pickup slots and payment methods, to set them up before activating", async () => {
     const s = server({ status: "DRAFT", activatedAt: null });
-    renderAdmin("/admin/branches/b-q1", s.handlers);
+    renderAdmin("/admin/branches/b-q1", s.handlers, { ...owner, storePermissions: [...owner.storePermissions, "PAYMENT_VIEW"] });
 
     const tabs = within(await screen.findByRole("navigation", { name: "Phần chi nhánh" }));
     expect(tabs.getByRole("link", { name: "Khung giờ nhận đơn" })).toHaveAttribute("href", "/branches/b-q1/slots");
     expect(tabs.getByRole("link", { name: "Thanh toán" })).toHaveAttribute("href", "/branches/b-q1/payment-methods");
+  });
+
+  it("does not link to payment methods without PAYMENT_VIEW", async () => {
+    const s = server();
+    renderAdmin("/admin/branches/b-q1", s.handlers);
+
+    const tabs = within(await screen.findByRole("navigation", { name: "Phần chi nhánh" }));
+    expect(tabs.queryByRole("link", { name: "Thanh toán" })).not.toBeInTheDocument();
   });
 
   it("does not send a CLOSED Branch to its operational screens (they would switch the working scope)", async () => {

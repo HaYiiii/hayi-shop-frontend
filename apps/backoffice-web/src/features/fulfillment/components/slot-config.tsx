@@ -163,6 +163,8 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
   const [notice, setNotice] = useState<Notice>(null);
   const [tab, setTab] = useState("weekly");
   const [attempt, setAttempt] = useState(0);
+  // Rules changed since the last save: their marks are gone, the others stay until the next save.
+  const [editedRules, setEditedRules] = useState<ReadonlySet<string>>(new Set());
   const tableRef = useRef<HTMLDivElement>(null);
   const overbookedId = useId();
 
@@ -214,7 +216,8 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
   const refused = cause instanceof ApiError && cause.status === 422;
   const serverErrors: ScheduleErrors = refused ? scheduleErrors(problemErrors, sent) : { windows: {}, capacity: {} };
   const windowErrors = clientErrors?.windows ?? serverErrors.windows;
-  const ruleErrors = clientErrors?.rules ?? (refused ? rulesServerErrors(problemErrors) : {});
+  const markedRules = clientErrors?.rules ?? (refused ? rulesServerErrors(problemErrors) : {});
+  const ruleErrors = Object.fromEntries(Object.entries(markedRules).filter(([field]) => !editedRules.has(field))) as typeof markedRules;
   const badWindows = Object.entries(windowErrors).flatMap(([day, windows]) =>
     Object.entries(windows).map(([index, reason]) => {
       const w = week[Number(day)]?.windows[Number(index)];
@@ -223,12 +226,14 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
     }),
   );
   const badCount = badWindows.length + Object.keys(serverErrors.capacity).length + Object.keys(ruleErrors).length;
+  // Counted before fixes, so fixing one field does not move the keyboard to the next.
+  const refusedCount = badWindows.length + Object.keys(serverErrors.capacity).length + Object.keys(markedRules).length;
 
   useEffect(() => {
-    if (badCount === 0) return;
+    if (refusedCount === 0) return;
     // After a refused save, the keyboard goes to the first marked field.
     tableRef.current?.closest("main")?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [badCount, attempt]);
+  }, [refusedCount, attempt]);
 
   function onDayChange(dayIndex: number): DayChange {
     return (change, reshape = false) => {
@@ -243,6 +248,7 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
 
   function undo() {
     save.reset();
+    setEditedRules(new Set());
     setClientErrors(null);
     setRules(rulesOf(basis.config));
     setWeek(scheduleEditorOf(basis.weekly));
@@ -252,6 +258,7 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
     setAttempt((n) => n + 1);
     setNotice(null);
     setOverbooked([]);
+    setEditedRules(new Set());
     if (!rulesDirty && !weekDirty) {
       setNotice({ tone: "success", text: "Không có thay đổi nào cần lưu." });
       return;
@@ -327,7 +334,7 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
           rules={rules}
           errors={ruleErrors}
           onChange={(next) => {
-            setClientErrors((e) => (e ? { ...e, rules: {} } : e));
+            setEditedRules((current) => new Set([...current, ...Object.keys(next)]));
             setRules((current) => ({ ...current, ...next }));
           }}
         />
@@ -347,6 +354,7 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
                 partlySaved={partlySaved}
                 badWindows={badWindows}
                 otherErrors={badCount - badWindows.length}
+                refused={refused}
                 onReload={() => {
                   save.reset();
                   onReload();
@@ -392,11 +400,13 @@ interface SaveAlertProps {
   partlySaved: boolean;
   badWindows: string[];
   otherErrors: number;
+  /** The save was refused with 422: its marks are the whole reason, even once they are all fixed. */
+  refused: boolean;
   onReload: () => void;
 }
 
 /** Why the last save did not (fully) go through, by Problem `code`. */
-function SaveAlert({ code, failed, partlySaved, badWindows, otherErrors, onReload }: SaveAlertProps) {
+function SaveAlert({ code, failed, partlySaved, badWindows, otherErrors, refused, onReload }: SaveAlertProps) {
   const prefix = partlySaved ? "Đã lưu quy tắc đặt trước, nhưng lịch tuần chưa lưu. " : "";
   if (badWindows.length > 0 || otherErrors > 0) {
     return (
@@ -407,6 +417,7 @@ function SaveAlert({ code, failed, partlySaved, badWindows, otherErrors, onReloa
     );
   }
   if (!failed) return null;
+  if (refused) return partlySaved ? <FormAlert tone="warning">{prefix}Bấm Lưu thay đổi để lưu phần còn lại.</FormAlert> : null;
   if (code === "VERSION_CONFLICT") {
     return (
       <div className="grid justify-items-start gap-2">

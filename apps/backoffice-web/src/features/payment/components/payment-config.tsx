@@ -6,6 +6,7 @@ import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { PermissionGuard } from "../../../lib/permission-guard";
 import { useWorkspace } from "../../../lib/workspace";
+import { BranchSectionHeader } from "../../branch/components/branch-section-header";
 import { paymentConfigsQuery, paymentKeys, replacePaymentConfig } from "../api/payment-config";
 import {
   type PaymentMethod,
@@ -102,6 +103,8 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
   const [clientErrors, setClientErrors] = useState<QrErrors | null>(null);
   const [notice, setNotice] = useState<{ tone: "success"; text: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  // Fields changed since the last save: their marks are gone, the others stay until the next save.
+  const [edited, setEdited] = useState<ReadonlySet<string>>(new Set());
 
   const storeDirty = storeEnabled !== basis.payAtStore.isEnabled;
   const qrDirty = JSON.stringify(draft) !== JSON.stringify(qrDraftOf(basis.qr));
@@ -133,22 +136,29 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
   const partlySaved = save.error instanceof PartlySaved && save.error.saved.length > 0;
   const code = errorCode(cause);
   const refused = cause instanceof ApiError && cause.status === 422 ? qrServerErrors(cause.problem.errors ?? [], draft.depositType) : null;
-  const errors: QrErrors = clientErrors ?? refused?.fields ?? {};
-  const badCount = Object.keys(errors).length + (clientErrors ? 0 : (refused?.rest ?? 0));
+  const marked: QrErrors = clientErrors ?? refused?.fields ?? {};
+  const rest = clientErrors ? 0 : (refused?.rest ?? 0);
+  const refusedCount = Object.keys(marked).length + rest;
+  const errors = Object.fromEntries(Object.entries(marked).filter(([field]) => !edited.has(field))) as QrErrors;
+  const badCount = Object.keys(errors).length + rest;
 
   useEffect(() => {
-    if (badCount === 0) return;
-    // After a refused save, the keyboard goes to the first marked field.
+    if (refusedCount === 0) return;
+    // After a refused save, the keyboard goes to the first marked field (not again while the user fixes them).
     formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus();
-  }, [badCount, attempt]);
+  }, [refusedCount, attempt, save.error]);
 
   function change(next: Partial<QrDraft>) {
     setNotice(null);
+    // A new deposit type empties the amount: its mark goes with it.
+    const fields = Object.keys(next).map((key) => (key === "depositType" ? "depositValue" : key));
+    setEdited((current) => new Set([...current, ...fields]));
     setDraft((d) => ({ ...d, ...next }));
   }
 
   function undo() {
     save.reset();
+    setEdited(new Set());
     setClientErrors(null);
     setNotice(null);
     setStoreEnabled(basis.payAtStore.isEnabled);
@@ -159,6 +169,7 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
     event.preventDefault();
     setAttempt((n) => n + 1);
     setNotice(null);
+    setEdited(new Set());
     if (!storeDirty && !qrDirty) {
       setNotice({ tone: "success", text: "Không có thay đổi nào cần lưu." });
       return;
@@ -194,10 +205,7 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
 
   return (
     <form ref={formRef} noValidate onSubmit={submit} className="grid max-w-form gap-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-heading-lg">Cấu hình thanh toán</h1>
-        <span className="text-body text-ink-muted">Cách khách trả tiền khi đặt đơn ở chi nhánh này</span>
-      </div>
+      <BranchSectionHeader branchId={branchId} />
 
       {canEdit ? null : (
         <p className="rounded-md bg-sunken px-3 py-2.5 text-label text-ink-muted">
@@ -210,6 +218,7 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
         failed={save.isError}
         partlySaved={partlySaved}
         invalid={badCount > 0}
+        refused={refused !== null}
         onReload={() => {
           save.reset();
           onReload();
@@ -223,7 +232,7 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
             <h2 id={storeTitleId} className="text-title">
               Trả tại quầy
             </h2>
-            <Switch checked={storeEnabled} onChange={(on) => (setNotice(null), setStoreEnabled(on))} methodName="trả tại quầy" />
+            <Switch checked={storeEnabled} onChange={(on) => (setNotice(null), setStoreEnabled(on))} titleId={storeTitleId} />
           </div>
           <p className="text-label font-normal text-ink-muted">Khách trả tiền mặt hoặc thẻ khi lấy nước. Không cần trả trước.</p>
         </Card>
@@ -233,7 +242,7 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
             <h2 id={qrTitleId} className="text-title">
               Chuyển khoản QR
             </h2>
-            <Switch checked={draft.isEnabled} onChange={(on) => change({ isEnabled: on })} methodName="chuyển khoản QR" />
+            <Switch checked={draft.isEnabled} onChange={(on) => change({ isEnabled: on })} titleId={qrTitleId} />
           </div>
 
           <fieldset className="m-0 grid min-w-0 gap-2 border-0 p-0">
@@ -399,17 +408,19 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
   );
 }
 
-function Switch({ checked, onChange, methodName }: { checked: boolean; onChange: (on: boolean) => void; methodName: string }) {
+/** On/off of one method; named by its card title plus the visible state ("Trả tại quầy Đang bật"). */
+function Switch({ checked, onChange, titleId }: { checked: boolean; onChange: (on: boolean) => void; titleId: string }) {
+  const stateId = useId();
   return (
     <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-2.5 text-body font-medium">
       <input
         type="checkbox"
-        aria-label={`Bật ${methodName}`}
+        aria-labelledby={`${titleId} ${stateId}`}
         className="size-5 shrink-0 accent-matcha-700"
         checked={checked}
         onChange={(e) => onChange(e.target.checked)}
       />
-      <span aria-hidden="true">Bật</span>
+      <span id={stateId}>{checked ? "Đang bật" : "Đang tắt"}</span>
     </label>
   );
 }
@@ -454,14 +465,17 @@ interface SaveAlertProps {
   failed: boolean;
   partlySaved: boolean;
   invalid: boolean;
+  /** The save was refused with 422: its marks are the whole reason, even once they are all fixed. */
+  refused: boolean;
   onReload: () => void;
 }
 
 /** Why the last save did not (fully) go through, by Problem `code`. */
-function SaveAlert({ code, failed, partlySaved, invalid, onReload }: SaveAlertProps): ReactNode {
+function SaveAlert({ code, failed, partlySaved, invalid, refused, onReload }: SaveAlertProps): ReactNode {
   const prefix = partlySaved ? "Đã lưu Trả tại quầy, nhưng Chuyển khoản QR chưa lưu. " : "";
   if (invalid) return <FormAlert tone="danger">{prefix}Có ô chưa hợp lệ, được đánh dấu bên dưới. Bạn sửa lại trước khi lưu nhé.</FormAlert>;
   if (!failed) return null;
+  if (refused) return partlySaved ? <FormAlert tone="warning">{prefix}Bấm Lưu cấu hình để lưu phần còn lại.</FormAlert> : null;
   if (code === "VERSION_CONFLICT") {
     return (
       <div className="grid justify-items-start gap-2">
