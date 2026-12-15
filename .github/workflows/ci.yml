@@ -108,11 +108,17 @@ jobs:
       # The app imports the built packages (@hayi/ui, @hayi/api-client, …).
       - run: pnpm turbo run build --filter=@hayi/customer-web^...
       - run: pnpm --filter @hayi/customer-web exec playwright install --with-deps chromium
+      # A production build, as deployed: the rewrite to the mock API is fixed at build time (FE #128).
+      - name: Build customer-web against the mock API
+        run: pnpm --filter @hayi/customer-web build
+        env:
+          HAYI_API_ORIGIN: http://localhost:8091
 
       - name: Order screen live over SSE
         run: pnpm --filter @hayi/customer-web e2e order-live
         env:
           HAYI_API_ORIGIN: http://localhost:8091
+          E2E_SERVER: start
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

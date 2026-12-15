@@ -49,4 +49,12 @@ HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web e2e order
 The mock sends the backend's stream headers (API 15 §4). Keep `Cache-Control: no-transform`: without it the Next.js
 server gzips the proxied stream and the events never arrive.
 
-CI runs it in the `E2E (mocked API)` job.
+CI runs it in the `E2E (mocked API)` job on a production build (`next build` + `next start`, FE #128), as deployed.
+Locally the same way (rewrites are fixed at build time, so build with the mock's origin):
+
+```bash
+HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web build
+HAYI_API_ORIGIN=http://localhost:8091 E2E_SERVER=start pnpm --filter @hayi/customer-web e2e order-live
+```
+
+Without `E2E_SERVER=start` Playwright starts `next dev`.
