@@ -2291,8 +2291,8 @@ export interface paths {
          * Price an order on a Customer's behalf, without placing it
          * @description `ORDER_CREATE_ON_BEHALF` (API 04 §3.5). Prices the typed lines exactly like the Customer checkout preview
          *     (API 03 §2), without a Cart: same issues, totals and `fingerprint`; claims nothing, writes nothing. Each line gets
-         *     an id of its own by position. S6 scope: PICKUP `SCHEDULED`, `PAY_AT_STORE` only (`MANUAL_QR_TRANSFER` → issue
-         *     `PAYMENT_METHOD_NOT_AVAILABLE`), no coupon (`couponCode` set → `400`). `recipient` is required. Unknown
+         *     an id of its own by position. Scope: PICKUP `SCHEDULED`, the payment methods the Branch offers (others → issue
+         *     `PAYMENT_METHOD_NOT_AVAILABLE`, Decision BC10), no coupon (`couponCode` set → `400`). `recipient` is required. Unknown
          *     `customerId` → `404 CUSTOMER_PROFILE_NOT_FOUND`; Branch unknown or not `ACTIVE` → `404`. Requires `X-CSRF-Token`.
          */
         post: operations["previewOrderOnBehalf"];
@@ -2329,7 +2329,7 @@ export interface paths {
          * Place an order on a Customer's behalf
          * @description `ORDER_CREATE_ON_BEHALF` (API 04 §3.5). The same one-transaction pipeline as Create Order (API 03 §3, T1), from
          *     the typed lines instead of a Cart: reprice, fulfillment, fingerprint, slot claim, Order `PENDING` + Payment
-         *     `PAY_AT_STORE`, outbox `OrderCreated`. `acknowledgedFingerprint` is **required** and must be the preview's: any
+         *     (the chosen method with the Branch's prepayment rule), outbox `OrderCreated`. `acknowledgedFingerprint` is **required** and must be the preview's: any
          *     change since the preview → `422 PRICING_ACK_REQUIRED` with the new `pricing`. `source` is `ADMIN` when the
          *     caller may place orders on behalf at every Branch, otherwise `STAFF`; the timeline names the staff user. The
          *     Customer may self-cancel it like their own (Order §7.6). `Idempotency-Key` is **required** (missing →
@@ -3985,9 +3985,13 @@ export interface components {
             /** @enum {string} */
             method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
             /** @enum {string} */
-            prepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED";
-            /** Format: int64 */
+            prepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED" | "PARTIAL_PREPAYMENT_REQUIRED";
+            /**
+             * Format: int64
+             * @description For this grand total, computed by Payment (Payment §9.6); 0 with `NOT_REQUIRED`.
+             */
             requiredPrepaymentAmount: number;
+            /** @description `null` for `PAY_AT_STORE`; the Branch's `dueMinutes` for `MANUAL_QR_TRANSFER`. */
             paymentDueInMinutes?: number | null;
         };
         OrderPaymentSummary: {

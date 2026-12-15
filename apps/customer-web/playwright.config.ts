@@ -21,7 +21,9 @@ export default defineConfig({
   // Mobile-first (D3a): a phone viewport.
   projects: [{ name: "mobile", use: { ...devices["Pixel 7"] } }],
   webServer: {
-    command: "pnpm dev",
+    // E2E_SERVER=start serves a production build (`next build` first, with the same HAYI_API_ORIGIN: rewrites are
+    // fixed at build time), so streaming behaves as in production; the default is the dev server.
+    command: process.env.E2E_SERVER === "start" ? "pnpm start" : "pnpm dev",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
     env: { HAYI_API_ORIGIN: process.env.HAYI_API_ORIGIN ?? "http://localhost:8080" },
