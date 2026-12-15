@@ -1,0 +1,66 @@
+import type { BranchPayment, BranchPaymentTransaction, PaymentReviewItem } from "../api/payment-review";
+
+export function aReviewItem(overrides: Partial<PaymentReviewItem> = {}): PaymentReviewItem {
+  return {
+    paymentId: "p-1",
+    orderId: "o-1",
+    orderCode: "HY261215K7Q2M",
+    labels: ["PENDING_VERIFICATION", "PAYMENT_EXPIRING"],
+    method: "MANUAL_QR_TRANSFER",
+    requiredPrepaymentAmount: 115000,
+    verifiedNetPaidAmount: 0,
+    reportedTransactions: [
+      { transactionId: "t-1", transactionCode: "HYPAY7K2M9", amount: 115000, reportedAt: "2026-12-15T05:06:00Z", hasEvidence: true, evidenceUsedElsewhere: false },
+    ],
+    paymentDueAt: "2026-12-15T05:20:00Z",
+    orderStatus: "PENDING",
+    slotStart: "15:00",
+    requestedDate: "2026-12-15",
+    ...overrides,
+  };
+}
+
+export function aTransaction(overrides: Partial<BranchPaymentTransaction> = {}): BranchPaymentTransaction {
+  return {
+    transactionId: "t-1",
+    transactionCode: "HYPAY7K2M9",
+    method: "MANUAL_QR_TRANSFER",
+    amount: 115000,
+    status: "CUSTOMER_REPORTED",
+    customerReportedAt: "2026-12-15T05:06:00Z",
+    verifiedAt: null,
+    expiresAt: "2026-12-15T05:15:00Z",
+    hasEvidence: true,
+    providerReference: null,
+    failureReason: null,
+    ...overrides,
+  };
+}
+
+export function aBranchPayment(overrides: Partial<BranchPayment> = {}): BranchPayment {
+  return {
+    paymentId: "p-1",
+    orderId: "o-1",
+    orderCode: "HY261215K7Q2M",
+    branchId: "b-q1",
+    method: "MANUAL_QR_TRANSFER",
+    prepaymentRequirement: "FULL_PREPAYMENT_REQUIRED",
+    payableAmount: 115000,
+    requiredPrepaymentAmount: 115000,
+    paidAmount: 0,
+    refundedAmount: 0,
+    verifiedNetPaidAmount: 0,
+    outstandingAmount: 115000,
+    settlementStatus: "UNPAID",
+    workflowState: "PENDING_VERIFICATION",
+    paymentDueAt: "2026-12-15T05:20:00Z",
+    labels: ["PENDING_VERIFICATION"],
+    // Oldest first, as the API lists them.
+    transactions: [
+      aTransaction({ transactionId: "t-0", transactionCode: "HYPAY3B8R1", status: "EXPIRED", customerReportedAt: null, expiresAt: "2026-12-15T05:02:00Z", hasEvidence: false }),
+      aTransaction(),
+    ],
+    version: 3,
+    ...overrides,
+  };
+}

@@ -87,7 +87,8 @@ export const navGroups: NavGroup[] = [
         level: "branch",
         to: "/branches/$branchId/payments",
         label: "Duyệt thanh toán",
-        permission: "PAYMENT_VERIFY",
+        // The queue is read with PAYMENT_VIEW (API 05 §3.1); verifying needs PAYMENT_VERIFY on top.
+        permission: "PAYMENT_VIEW",
         icon: (
           <Icon>
             <rect x="2.5" y="5" width="15" height="10" rx="1.5" />

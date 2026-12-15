@@ -2344,6 +2344,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/payment-review-queue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The Payments of a Branch that need a look
+         * @description `PAYMENT_VIEW` at the Branch (API 05 §3.1, Staff Ops §16.6, Decision BH). Labels are a projection of the
+         *     Payment, not a Payment state: `PENDING_VERIFICATION` (a `CUSTOMER_REPORTED` transaction), `PARTIALLY_PAID`
+         *     (settlement status), `REVIEW_REQUIRED` (workflow state), `PAYMENT_EXPIRING` (due within
+         *     `hayi.payment.review.expiring-window`, default 5 minutes, with the deposit still missing), `OVERPAYMENT` (verified net paid above payable), `UNDERPAYMENT` (a verified transfer
+         *     and the deposit still short). `STAFF_HOLD` comes with holds (BE #165) and refund labels with S8; cancelled or
+         *     refunded Payments are not listed. Only Payments with a label (or `label`), by `paymentDueAt` (none last), then
+         *     creation. Offset paged (README §5).
+         *     `reportedTransactions[].evidenceUsedElsewhere`: the same evidence is linked to another Payment's transaction.
+         */
+        get: operations["listPaymentReviewQueue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A Payment as Staff see it
+         * @description `PAYMENT_VIEW` at the Branch (API 05 §3.2). The Payment representation of API 05 §1 with its review `labels`
+         *     and, per transaction, whether it has evidence, the bank reference and the failure reason. A Payment of another
+         *     Branch, or an unknown one → `404 PAYMENT_NOT_FOUND`.
+         */
+        get: operations["getBranchPayment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/transactions/{transactionId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A short-lived link to the transfer evidence
+         * @description `PAYMENT_VIEW` at the Branch (API 05 §3.2, API 06 §2, Storage §18.7). A signed `GET` of the private object,
+         *     valid 5 minutes; ask again for a new one. Payment of another Branch or unknown → `404 PAYMENT_NOT_FOUND`;
+         *     transaction not of this Payment → `404 PAYMENT_TRANSACTION_NOT_FOUND`; no evidence, or it is no longer usable
+         *     → `404 PAYMENT_EVIDENCE_NOT_FOUND`. `Cache-Control: no-store`.
+         */
+        get: operations["getTransactionEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/payment-method-configs": {
         parameters: {
             query?: never;
@@ -2470,6 +2554,105 @@ export interface components {
         OrderStatus: "PENDING" | "CONFIRMED" | "PREPARING" | "READY" | "DELIVERING" | "COMPLETED" | "CANCELLED";
         /** @enum {string} */
         SettlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
+        /**
+         * @description Staff Ops §16.6; refund labels come with S8.
+         * @enum {string}
+         */
+        PaymentReviewLabel: "PENDING_VERIFICATION" | "PARTIALLY_PAID" | "REVIEW_REQUIRED" | "PAYMENT_EXPIRING" | "OVERPAYMENT" | "UNDERPAYMENT" | "STAFF_HOLD";
+        PaymentReviewItem: {
+            /** Format: uuid */
+            paymentId: string;
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            labels: components["schemas"]["PaymentReviewLabel"][];
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            /** Format: int64 */
+            verifiedNetPaidAmount: number;
+            reportedTransactions: components["schemas"]["ReportedTransaction"][];
+            /** Format: date-time */
+            paymentDueAt: string | null;
+            orderStatus: components["schemas"]["OrderStatus"];
+            slotStart: string;
+            /** Format: date */
+            requestedDate: string;
+        };
+        ReportedTransaction: {
+            /** Format: uuid */
+            transactionId: string;
+            transactionCode: string;
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            reportedAt: string;
+            hasEvidence: boolean;
+            /** @description The same evidence is linked to another Payment's transaction. */
+            evidenceUsedElsewhere: boolean;
+        };
+        /** @description API 05 §1 as Staff see it (API 05 §3.2). */
+        BranchPayment: {
+            /** Format: uuid */
+            paymentId: string;
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            /** Format: uuid */
+            branchId: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** @enum {string} */
+            prepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED" | "PARTIAL_PREPAYMENT_REQUIRED";
+            /** Format: int64 */
+            payableAmount: number;
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            /** Format: int64 */
+            paidAmount: number;
+            /** Format: int64 */
+            refundedAmount: number;
+            /** Format: int64 */
+            verifiedNetPaidAmount: number;
+            /** Format: int64 */
+            outstandingAmount: number;
+            settlementStatus: components["schemas"]["SettlementStatus"];
+            /** @enum {string} */
+            workflowState: "NONE" | "PENDING_VERIFICATION" | "REVIEW_REQUIRED";
+            /** Format: date-time */
+            paymentDueAt: string | null;
+            labels: components["schemas"]["PaymentReviewLabel"][];
+            transactions: components["schemas"]["BranchPaymentTransaction"][];
+            /** Format: int64 */
+            version: number;
+        };
+        BranchPaymentTransaction: {
+            /** Format: uuid */
+            transactionId: string;
+            transactionCode: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** Format: int64 */
+            amount: number;
+            /** @enum {string} */
+            status: "CREATED" | "PENDING" | "CUSTOMER_REPORTED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "CANCELLED" | "REVERSED";
+            /** Format: date-time */
+            customerReportedAt: string | null;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            hasEvidence: boolean;
+            providerReference: string | null;
+            failureReason: string | null;
+        };
+        /** @description API 06 §2. */
+        DownloadLink: {
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         /** @enum {string} */
         StaffOrderAction: "CONFIRM" | "START_PREPARING" | "MARK_READY" | "COMPLETE" | "CANCEL";
         /** @description Projection of the Payment (Decision C), not an Order status. */
@@ -3833,6 +4016,10 @@ export interface components {
              * @description `0` until first saved.
              */
             version: number;
+        };
+        PaymentReviewPage: {
+            items: components["schemas"]["PaymentReviewItem"][];
+            page: components["schemas"]["OffsetPage"];
         };
         PaymentMethodConfigList: {
             items: components["schemas"]["PaymentMethodConfig"][];
@@ -8416,6 +8603,107 @@ export interface operations {
             };
             /** @description `PRICING_UNAVAILABLE` */
             503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listPaymentReviewQueue: {
+        parameters: {
+            query?: {
+                label?: components["schemas"]["PaymentReviewLabel"];
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the queue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentReviewPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getBranchPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Payment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BranchPayment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getTransactionEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND`, `PAYMENT_TRANSACTION_NOT_FOUND` or `PAYMENT_EVIDENCE_NOT_FOUND` */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
