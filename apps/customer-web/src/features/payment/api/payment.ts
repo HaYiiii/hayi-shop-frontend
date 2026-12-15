@@ -1,5 +1,6 @@
 "use client";
 
+import type { CustomerComponents } from "@hayi/api-client";
 import { queryOptions } from "@tanstack/react-query";
 import { type CustomerClient, unwrap } from "../../../lib/customer-api";
 
@@ -15,6 +16,31 @@ export function paymentQuery(api: CustomerClient, orderId: string, pollMs: numbe
     queryFn: () => unwrap(api.GET("/orders/{orderId}/payment", { params: { path: { orderId } } })),
     refetchInterval: pollMs,
   });
+}
+
+type Schemas = CustomerComponents["schemas"];
+
+/** `POST /uploads` (API 06 §1): a `PAYMENT_EVIDENCE` intent with its pre-signed PUT. */
+export function createUpload(api: CustomerClient, body: Schemas["UploadIntentRequest"]) {
+  return unwrap(api.POST("/uploads", { body }));
+}
+
+/** `POST /uploads/{storedObjectId}/finalize`: the server checks the stored bytes → `ACTIVE` or `QUARANTINED`. */
+export function finalizeUpload(api: CustomerClient, storedObjectId: string) {
+  return unwrap(api.POST("/uploads/{storedObjectId}/finalize", { params: { path: { storedObjectId } } }));
+}
+
+/**
+ * `POST …/qr-transactions/{transactionId}/report-transferred` (API 05 §2): the transaction becomes `CUSTOMER_REPORTED`
+ * and the Payment waits for Staff; it is never paid by this. Answers the Payment. Sent again → no change (BG4).
+ */
+export function reportTransferred(api: CustomerClient, orderId: string, transactionId: string, evidenceObjectId: string | null, idempotencyKey: string) {
+  return unwrap(
+    api.POST("/orders/{orderId}/payment/qr-transactions/{transactionId}/report-transferred", {
+      params: { path: { orderId, transactionId }, header: { "Idempotency-Key": idempotencyKey } },
+      body: evidenceObjectId ? { evidenceObjectId } : {},
+    }),
+  );
 }
 
 /**

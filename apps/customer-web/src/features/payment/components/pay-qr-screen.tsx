@@ -1,7 +1,7 @@
 "use client";
 
 import { formatBranchTime, formatVnd } from "@hayi/domain-utils";
-import { Button, Card, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
+import { Button, Card, Skeleton, SkeletonGroup, StatusBadge, buttonVariants, cn, focusRing } from "@hayi/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { type ReactNode, useEffect, useRef, useState } from "react";
@@ -12,7 +12,9 @@ import { meQuery } from "../../identity/api/session";
 import { newIdempotencyKey, orderQuery } from "../../order/api/orders";
 import type { OrderDetail } from "../../order/order-view";
 import { FALLBACK_POLL_MS, useOrderEvents } from "../../order/use-order-events";
-import { createQr, paymentKey, paymentQuery } from "../api/payment";
+import { createQr, paymentKey, paymentQuery, reportTransferred } from "../api/payment";
+import { EVIDENCE_ACCEPT, fileSize } from "../evidence";
+import { type Evidence, useEvidenceUpload } from "../use-evidence-upload";
 import { type CustomerPayment, type QrTransaction, type QrView, countdown, qrNow, qrRefusal, qrStart, requiredNow } from "../payment-view";
 
 /** The clock, once a second: deadlines count down and the QR runs out on screen. */
@@ -124,12 +126,37 @@ function PayQr({ order, payment, orderHref }: { order: OrderDetail; payment: Cus
     mutate();
   }, [start.kind, mutate]);
 
+  // "Tôi đã chuyển khoản" (FE #123, API 05 §2): one key per report sent, so "bấm lại" after a failure is the same one.
+  const evidence = useEvidenceUpload();
+  const [sentWithEvidence, setSentWithEvidence] = useState<boolean | null>(null);
+  // The server refused the report because this QR is closed (409): it cannot be paid any more.
+  const [closed, setClosed] = useState(false);
+  const reportKey = useRef<{ request: string; key: string } | null>(null);
+  const report = useMutation({
+    mutationFn: ({ transactionId, evidenceObjectId }: { transactionId: string; evidenceObjectId: string | null }) => {
+      const request = `${transactionId}:${evidenceObjectId ?? ""}`;
+      if (reportKey.current?.request !== request) reportKey.current = { request, key: newIdempotencyKey() };
+      return reportTransferred(api, order.orderId, transactionId, evidenceObjectId, reportKey.current.key);
+    },
+    onSuccess: (answer, { evidenceObjectId }) => {
+      setSentWithEvidence(evidenceObjectId !== null);
+      queryClient.setQueryData(paymentKey(order.orderId), answer);
+    },
+    onError: (error) => {
+      if (errorCode(error) !== "PAYMENT_TRANSACTION_INVALID_STATE") return;
+      setClosed(true);
+      void queryClient.invalidateQueries({ queryKey: paymentKey(order.orderId) });
+    },
+  });
+
   // The Payment decides first (paid, reported, cancelled, past due or under review); a QR shows only while it is unpaid.
   const unpaid = start.kind === "create" || start.kind === "rejected";
   const view: QrView | { kind: "error" } | { kind: "loading" } = !unpaid
     ? start
     : qr.data
-      ? qrNow(qr.data, payment.paymentDueAt, now)
+      ? closed
+        ? { kind: "expired", code: qr.data.transactionCode, at: null }
+        : qrNow(qr.data, payment.paymentDueAt, now)
       : qr.error
         ? (qrRefusal(errorCode(qr.error)) ?? { kind: "error" })
         : start.kind === "create"
@@ -138,33 +165,92 @@ function PayQr({ order, payment, orderHref }: { order: OrderDetail; payment: Cus
 
   const due = payment.paymentDueAt ? formatBranchTime(payment.paymentDueAt, tz) : null;
   const newQr = (
-    <Button block density="touch" busy={qr.isPending} onClick={() => qr.mutate()}>
+    <Button
+      block
+      density="touch"
+      busy={qr.isPending}
+      onClick={() => {
+        setClosed(false);
+        report.reset();
+        qr.mutate();
+      }}
+    >
       Tạo mã QR mới
     </Button>
   );
+  const reportCode = report.error ? errorCode(report.error) : undefined;
+  const reportError = !report.error
+    ? null
+    : reportCode === "PAYMENT_TRANSACTION_INVALID_STATE"
+      ? null
+      : reportCode === "VALIDATION_FAILED"
+        ? "Ảnh này chưa dùng được. Bỏ ảnh rồi bấm lại, hoặc chọn ảnh khác."
+        : "Chưa báo được cho tiệm. Kiểm tra kết nối rồi bấm lại.";
+  const phoneLink = phone ? (
+    <a href={`tel:${phone}`} className="font-medium text-matcha-700 tabular-nums">
+      {phone}
+    </a>
+  ) : null;
   const call = phone ? (
     <a href={`tel:${phone}`} className={cn(buttonVariants({ density: "touch", block: true }), "no-underline")}>
       Gọi tiệm
     </a>
   ) : null;
-  const back = (
-    <Link href={orderHref} className={cn(buttonVariants({ variant: "ghost", block: true }), "no-underline")}>
+  const viewOrder = (variant: "ghost" | "outline" | "primary") => (
+    <Link href={orderHref} className={cn(buttonVariants({ variant, block: true, ...(variant !== "ghost" && { density: "touch" }) }), "no-underline")}>
       Xem đơn
     </Link>
   );
+  const back = viewOrder("ghost");
+  const backOutline = viewOrder("outline");
+  const backPrimary = viewOrder("primary");
 
   switch (view.kind) {
     case "loading":
       return <Loading />;
-    case "active":
-      return <ActiveQr qr={view.qr} order={order} due={due} dueAt={payment.paymentDueAt} now={now} back={back} />;
+    case "active": {
+      const { qr: open } = view;
+      const file = evidence.evidence;
+      return (
+        <ActiveQr
+          qr={open}
+          order={order}
+          due={due}
+          dueAt={payment.paymentDueAt}
+          now={now}
+          evidence={<EvidencePicker evidence={file} onPick={(f) => void evidence.pick(f)} onRemove={evidence.remove} />}
+          report={
+            <>
+              {reportError ? (
+                <p role="alert" className="text-body text-danger">
+                  {reportError}
+                </p>
+              ) : null}
+              <Button
+                block
+                density="touch"
+                disabled={file.state === "uploading"}
+                busy={report.isPending}
+                onClick={() => report.mutate({ transactionId: open.transactionId, evidenceObjectId: file.state === "ready" ? file.storedObjectId : null })}
+              >
+                Tôi đã chuyển khoản
+              </Button>
+              <span className="text-center text-caption text-ink-muted">Chỉ bấm sau khi app ngân hàng báo chuyển thành công.</span>
+            </>
+          }
+        />
+      );
+    }
     case "expired":
     case "rejected":
     case "dueMissed": {
       const missed = view.kind === "dueMissed";
       const [title, body] =
         view.kind === "expired"
-          ? ["Mã QR đã hết hạn", `Mã ${view.code} hết hạn lúc ${formatBranchTime(view.at, tz)} mà bạn chưa báo đã chuyển. Tạo mã mới và chuyển trước ${due ?? "hạn"} để giữ khung giờ.`]
+          ? [
+              "Mã QR đã hết hạn",
+              `${view.at ? `Mã ${view.code} hết hạn lúc ${formatBranchTime(view.at, tz)} mà bạn chưa báo đã chuyển.` : `Mã ${view.code} không còn dùng được nên chưa báo được.`} Tạo mã mới và chuyển trước ${due ?? "hạn"} để giữ khung giờ.`,
+            ]
           : view.kind === "rejected"
             ? ["Tiệm chưa thấy khoản chuyển", `Tiệm không tìm thấy khoản chuyển với nội dung ${view.code}. Kiểm tra lại app ngân hàng, rồi tạo mã mới và chuyển lại.`]
             : ["Đã quá hạn trả trước", `Tiệm chưa nhận đủ tiền${due ? ` trước ${due}` : ""}. Tiệm đang xem lại đơn và có thể huỷ nếu không nhận được tiền.`];
@@ -187,21 +273,42 @@ function PayQr({ order, payment, orderHref }: { order: OrderDetail; payment: Cus
             ) : null}
           </OrderFacts>
           <p className="text-body text-ink-muted">
-            Đã chuyển bằng mã cũ? Đừng chuyển lại. Gọi tiệm{" "}
-            {phone ? (
-              <a href={`tel:${phone}`} className="font-medium text-matcha-700 tabular-nums">
-                {phone}
-              </a>
-            ) : null}{" "}
-            và đọc mã đơn để được kiểm tra.
+            Đã chuyển bằng mã cũ? Đừng chuyển lại. Gọi tiệm {phoneLink} và đọc mã đơn để được kiểm tra.
           </p>
         </Problem>
       );
     }
-    case "reported":
-      return <Problem tone="info" title="Chờ tiệm kiểm tra" body="Bạn đã báo đã chuyển khoản. Tiệm kiểm tra tiền rồi xác nhận đơn." actions={back} />;
-    case "settled":
-      return <Problem tone="success" title="Đơn đã trả trước đủ" body="Tiệm đã nhận đủ tiền trả trước. Không cần chuyển thêm." actions={back} />;
+    case "reported": {
+      // D3j screen 6c: waiting for the shop. Reporting is not payment (Payment §9.7): nothing here says paid.
+      const sent = payment.transactions.find((t) => t.status === "CUSTOMER_REPORTED");
+      const at = sent?.customerReportedAt ? ` lúc ${formatBranchTime(sent.customerReportedAt, tz)}` : "";
+      return (
+        <Done
+          tone="info"
+          title="Tiệm đang kiểm tra khoản chuyển"
+          body={`Bạn báo đã chuyển${at}. Thường mất vài phút. Bạn có thể rời màn này, trạng thái đơn tự cập nhật.`}
+          back={backOutline}
+        >
+          {sent ? <Transfer amount={sent.amount} code={sent.transactionCode} evidence={sentWithEvidence} badge={{ tone: "info", label: "Chờ tiệm kiểm tra" }} /> : null}
+          <p className="text-body text-ink-muted">Chuyển nhầm số tiền? Đừng chuyển thêm. Gọi tiệm {phoneLink} để được hỗ trợ.</p>
+        </Done>
+      );
+    }
+    case "settled": {
+      const verified = payment.transactions.filter((t) => t.status === "SUCCEEDED").at(-1);
+      if (!verified) return <Problem tone="success" title="Đơn đã trả trước đủ" body="Tiệm đã nhận đủ tiền trả trước. Không cần chuyển thêm." actions={back} />;
+      const at = verified.verifiedAt ? ` lúc ${formatBranchTime(verified.verifiedAt, tz)}` : "";
+      return (
+        <Done
+          tone="success"
+          title="Tiệm đã nhận tiền"
+          body={`Đã nhận ${formatVnd(payment.verifiedNetPaidAmount)}${at}. Tiệm sẽ xác nhận đơn và pha đúng giờ lấy.`}
+          back={backPrimary}
+        >
+          <Transfer amount={verified.amount} code={verified.transactionCode} evidence={sentWithEvidence} badge={{ tone: "success", label: "Đã nhận" }} />
+        </Done>
+      );
+    }
     case "cancelled":
       return <Problem tone="info" title="Đơn đã huỷ" body="Đơn đã huỷ, không cần chuyển khoản." actions={back} />;
     case "unavailable":
@@ -238,11 +345,14 @@ interface ActiveQrProps {
   due: string | null;
   dueAt: string | null;
   now: Date;
-  back: ReactNode;
+  /** The transfer screenshot (FE #123). */
+  evidence: ReactNode;
+  /** "Tôi đã chuyển khoản" and its hint. */
+  report: ReactNode;
 }
 
-/** D3j screen 6b: the QR, what it transfers, and the time left. */
-function ActiveQr({ qr, order, due, dueAt, now, back }: ActiveQrProps) {
+/** D3j screen 6b: the QR, what it transfers, the time left, and the report of the transfer. */
+function ActiveQr({ qr, order, due, dueAt, now, evidence, report }: ActiveQrProps) {
   const tz = order.branch.timezone;
   const [copied, setCopied] = useState<string | null>(null);
   async function copy(text: string, what: string) {
@@ -256,7 +366,7 @@ function ActiveQr({ qr, order, due, dueAt, now, back }: ActiveQrProps) {
   const slot = order.fulfillment.slotStart;
   return (
     <>
-      <main className="grid content-start gap-3.5 p-4 pb-32">
+      <main className="grid content-start gap-3.5 p-4 pb-48">
         <div role="timer" aria-live="off" className="grid gap-0.5 rounded-md bg-warning-soft px-3 py-2.5 text-body">
           {due && dueAt ? (
             <span>
@@ -310,9 +420,129 @@ function ActiveQr({ qr, order, due, dueAt, now, back }: ActiveQrProps) {
             {copied}
           </p>
         </Card>
+        {evidence}
+      </main>
+      <Footer>{report}</Footer>
+    </>
+  );
+}
+
+const fileIcon = (
+  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20">
+    <rect x="3" y="4" width="14" height="12" rx="2" fill="none" stroke="currentColor" strokeWidth="1.5" />
+    <path d="M3.5 13.5l4-4 3 3 2-2 4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+  </svg>
+);
+
+/** D3j screen 6b "Ảnh chuyển khoản (không bắt buộc)": pick, upload with progress, remove; errors under it. */
+function EvidencePicker({ evidence, onPick, onRemove }: { evidence: Evidence; onPick: (file: File) => void; onRemove: () => void }) {
+  const box = "flex min-h-14 items-center gap-3 rounded-md border border-dashed border-line-strong px-3 py-2 text-body font-medium";
+  const thumb = <span className="grid size-11 shrink-0 place-items-center rounded-md bg-sunken text-ink-muted">{fileIcon}</span>;
+  return (
+    <section aria-labelledby="h-ev" className="grid gap-2">
+      <h2 id="h-ev" className="text-body-lg font-semibold">
+        Ảnh chuyển khoản <span className="font-normal text-ink-muted">(không bắt buộc)</span>
+      </h2>
+      {evidence.state === "uploading" || evidence.state === "ready" ? (
+        <div className={box}>
+          {thumb}
+          <span className="grid min-w-0 flex-1">
+            <span className="truncate">{evidence.name}</span>
+            <span className="text-caption font-normal text-ink-muted tabular-nums">
+              {evidence.state === "uploading" ? `Đang tải lên… ${Math.round(evidence.progress * 100)}%` : `${fileSize(evidence.size)} · đã tải lên`}
+            </span>
+          </span>
+          <Button variant="ghost" aria-label={`Bỏ ảnh ${evidence.name}`} onClick={onRemove} className="size-11 shrink-0 p-0">
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 20 20">
+              <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+          </Button>
+        </div>
+      ) : (
+        <label className={cn(box, "cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-matcha-700")}>
+          {thumb}
+          <span className="grid">
+            Chọn ảnh chụp màn hình
+            <span className="text-caption font-normal text-ink-muted">JPG, PNG, WEBP hoặc PDF, tối đa 5&nbsp;MB</span>
+          </span>
+          <input
+            type="file"
+            name="evidence"
+            accept={EVIDENCE_ACCEPT}
+            className="sr-only"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) onPick(file);
+            }}
+          />
+        </label>
+      )}
+      {evidence.state === "failed" ? (
+        <p role="alert" className="text-body text-danger">
+          {evidence.message}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** D3j screen 6c: reported (waiting) or received. */
+function Done({ tone, title, body, back, children }: { tone: "info" | "success"; title: string; body: string; back: ReactNode; children?: ReactNode }) {
+  return (
+    <>
+      <main className="grid content-start gap-3.5 p-4 pb-32">
+        <Card aria-live="polite" className="justify-items-center gap-2 text-center">
+          <span aria-hidden="true" className={cn("grid size-16 place-items-center rounded-full", toneClass[tone])}>
+            <svg width="28" height="28" viewBox="0 0 20 20">
+              {tone === "success" ? (
+                <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              ) : (
+                <>
+                  <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </>
+              )}
+            </svg>
+          </span>
+          <h2 className="text-body-lg font-semibold">{title}</h2>
+          <p className="text-body text-ink-muted">{body}</p>
+        </Card>
+        {children}
       </main>
       <Footer>{back}</Footer>
     </>
+  );
+}
+
+interface TransferProps {
+  amount: number;
+  code: string;
+  /** Sent with a screenshot from this screen; `null` when not known here (the customer API does not say). */
+  evidence: boolean | null;
+  badge: { tone: "info" | "success"; label: string };
+}
+
+/** D3j screen 6c "Khoản chuyển". */
+function Transfer({ amount, code, evidence, badge }: TransferProps) {
+  return (
+    <Card role="region" aria-labelledby="h-tx" className="gap-1">
+      <h2 id="h-tx" className="text-body-lg font-semibold">
+        Khoản chuyển
+      </h2>
+      <Fact label="Số tiền">{formatVnd(amount)}</Fact>
+      <p className="flex justify-between gap-3 text-body">
+        <span className="text-ink-muted">Nội dung</span>
+        <b translate="no" className="font-semibold tabular-nums">
+          {code}
+        </b>
+      </p>
+      {evidence !== null ? <Fact label="Ảnh chuyển khoản">{evidence ? "Đã gửi 1 ảnh" : "Không gửi ảnh"}</Fact> : null}
+      <p className="flex items-center justify-between gap-3 text-body">
+        <span className="text-ink-muted">Trạng thái</span>
+        <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+      </p>
+    </Card>
   );
 }
 

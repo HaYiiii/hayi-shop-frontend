@@ -87,7 +87,7 @@ describe("QR screen (D3j screen 6b, FE #122, API 05 §2)", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Đã sao chép nội dung chuyển khoản.");
     await user.click(info.getByRole("button", { name: "Sao chép số tài khoản" }));
     expect(await navigator.clipboard.readText()).toBe("0123456789");
-    expect(screen.getByRole("link", { name: "Xem đơn" })).toHaveAttribute("href", "/orders/o-1");
+    expect(screen.getByRole("link", { name: "Về đơn" })).toHaveAttribute("href", "/orders/o-1");
   });
 
   it("says when the QR runs out and makes a new one with a new key", async () => {
@@ -158,7 +158,7 @@ describe("QR screen (D3j screen 6b, FE #122, API 05 §2)", () => {
     const reported = { transactionId: "t-1", transactionCode: "HYPAY7K2M9AB", method: "MANUAL_QR_TRANSFER" as const, amount: 110000, status: "CUSTOMER_REPORTED" as const, customerReportedAt: "2026-12-02T05:04:00Z", verifiedAt: null, expiresAt: "2026-12-02T05:15:00Z" };
     const keys = serve(aPayment({ transactions: [reported], workflowState: "PENDING_VERIFICATION" }));
     renderPay();
-    expect(await screen.findByRole("heading", { name: "Chờ tiệm kiểm tra" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Tiệm đang kiểm tra khoản chuyển" })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("link", { name: "Xem đơn" })).toBeInTheDocument());
     expect(keys).toHaveLength(0);
   });

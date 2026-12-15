@@ -16,9 +16,9 @@ const MOCK_PORT = 8091;
 test.skip(process.env.HAYI_API_ORIGIN !== `http://localhost:${MOCK_PORT}`, `needs HAYI_API_ORIGIN=http://localhost:${MOCK_PORT}`);
 
 /** Set E2E_SCREENSHOTS=<dir> to keep one screenshot per screen (design comparison in the PR). */
-async function snap(page: Page, name: string) {
+async function snap(page: Page, name: string, fullPage = true) {
   const dir = process.env.E2E_SCREENSHOTS;
-  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, fullPage: true });
+  if (dir) await page.screenshot({ path: `${dir}/${name}.png`, fullPage });
 }
 
 // 1×1 PNG: the mock's QR image (the real one is the backend's VietQR PNG).
@@ -82,9 +82,11 @@ const order = anOrder({
   payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "UNPAID", workflowState: "NONE", payableAmount: 110000, paidAmount: 0, refundedAmount: 0, outstandingAmount: 110000 },
 });
 const dueAt = minutesFromNow(15);
-const payment = aPayment({ paymentDueAt: dueAt });
+let payment = aPayment({ paymentDueAt: dueAt });
 const qr = aQr({ expiresAt: minutesFromNow(10) });
 const placedBodies: unknown[] = [];
+const stored: { bytes: number; reports: unknown[] } = { bytes: 0, reports: [] };
+const STORAGE_URL = `http://localhost:${MOCK_PORT}/storage/evidence?sig=1`;
 
 let server: Server;
 
@@ -100,6 +102,17 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
     return JSON.parse(text || "{}") as Parameters<typeof preview>[0];
   };
   const path = url.pathname;
+  // The pre-signed PUT goes from the browser straight to storage (another origin): CORS as the bucket would answer.
+  if (path === "/storage/evidence") {
+    const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "Content-Type" };
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, cors);
+      return res.end();
+    }
+    for await (const chunk of req) stored.bytes += (chunk as Buffer).length;
+    res.writeHead(200, cors);
+    return res.end();
+  }
   if (path === "/api/public/v1/branches") return json(200, { items: [branch] });
   if (path === "/api/public/v1/branches/b-q1") return json(200, { ...branch, weeklyHours: [], overrides: [] });
   if (path === "/api/public/v1/branches/b-q1/fulfillment/slots") {
@@ -131,6 +144,28 @@ async function handle(req: IncomingMessage, res: ServerResponse) {
   if (api === `/orders/${order.orderId}`) return json(200, order);
   if (api === `/orders/${order.orderId}/payment`) return json(200, payment);
   if (api === `/orders/${order.orderId}/payment/qr-transactions` && req.method === "POST") return json(201, qr);
+  if (api === "/uploads" && req.method === "POST") {
+    await read();
+    return json(201, {
+      storedObjectId: "o-ev",
+      upload: { method: "PUT", url: STORAGE_URL, headers: { "Content-Type": "image/png" }, expiresAt: minutesFromNow(10) },
+      constraints: { maxSizeBytes: 5242880, allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf"] },
+    });
+  }
+  if (api === "/uploads/o-ev/finalize") {
+    return json(200, { storedObjectId: "o-ev", status: "ACTIVE", detectedMimeType: "image/png", sizeBytes: stored.bytes, width: 1, height: 1, publicUrl: null });
+  }
+  if (api === `/orders/${order.orderId}/payment/qr-transactions/${qr.transactionId}/report-transferred`) {
+    stored.reports.push(await read());
+    payment = {
+      ...payment,
+      workflowState: "PENDING_VERIFICATION",
+      transactions: [
+        { transactionId: qr.transactionId, transactionCode: qr.transactionCode, method: "MANUAL_QR_TRANSFER", amount: qr.amount, status: "CUSTOMER_REPORTED", customerReportedAt: new Date().toISOString(), verifiedAt: null, expiresAt: qr.expiresAt },
+      ],
+    };
+    return json(200, payment);
+  }
   if (api === `/orders/${order.orderId}/payment/qr-transactions/${qr.transactionId}/qr.png`) {
     res.writeHead(200, { "Content-Type": "image/png", "Cache-Control": "no-cache, private" });
     return res.end(PNG);
@@ -148,7 +183,7 @@ test.afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-test("Customer: chooses QR transfer, places the order and sees its QR", async ({ page }) => {
+test("Customer: chooses QR transfer, places the order, sees its QR and reports the transfer with a screenshot", async ({ page }) => {
   await page.goto(`/b/${branch.branchCode}/checkout`);
   const choice = page.getByRole("radio", { name: /Chuyển khoản QR/ });
   await choice.check();
@@ -169,9 +204,28 @@ test("Customer: chooses QR transfer, places the order and sees its QR", async ({
   await expect(page.getByRole("region", { name: "Thông tin chuyển khoản" })).toContainText("0123456789");
   await snap(page, "6b-qr");
 
+  // FE #123: a screenshot (straight to storage, then finalized) and "Tôi đã chuyển khoản".
+  await page.getByLabel(/Chọn ảnh chụp màn hình/).setInputFiles({ name: "chuyen-khoan.png", mimeType: "image/png", buffer: PNG });
+  const evidence = page.getByRole("region", { name: /Ảnh chuyển khoản/ });
+  await expect(evidence).toContainText("đã tải lên");
+  expect(stored.bytes).toBe(PNG.length);
+  // As the customer sees it scrolled down: the fixed bar stays at the bottom of the screen.
+  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+  await snap(page, "6b-qr-evidence", false);
+  await page.getByRole("button", { name: "Tôi đã chuyển khoản" }).click();
+
+  await expect(page.getByRole("heading", { name: "Tiệm đang kiểm tra khoản chuyển" })).toBeVisible();
+  expect(stored.reports).toEqual([{ evidenceObjectId: "o-ev" }]);
+  const sent = page.getByRole("region", { name: "Khoản chuyển" });
+  await expect(sent).toContainText("Đã gửi 1 ảnh");
+  await expect(sent).toContainText("Chờ tiệm kiểm tra");
+  await snap(page, "6c-reported");
+
+  // The order says the same: waiting for the shop, not paid.
   await page.getByRole("link", { name: "Xem đơn" }).click();
   const pay = page.getByRole("region", { name: /Chuyển khoản QR/ });
-  await expect(pay).toContainText("Chưa thanh toán");
-  await expect(pay.getByRole("link", { name: "Thanh toán ngay" })).toBeVisible();
-  await snap(page, "7d-order-qr");
+  await expect(pay).toContainText("Chờ tiệm kiểm tra");
+  await expect(pay).not.toContainText("Đã nhận đủ");
+  await expect(pay.getByRole("link", { name: "Thanh toán ngay" })).toHaveCount(0);
+  await snap(page, "7d-order-reported");
 });

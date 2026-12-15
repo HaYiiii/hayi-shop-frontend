@@ -97,7 +97,7 @@ export type QrView =
   | { kind: "create" }
   | { kind: "active"; qr: QrTransaction }
   /** The QR ran out before the customer reported a transfer: a new one may be made. */
-  | { kind: "expired"; code: string; at: string }
+  | { kind: "expired"; code: string; at: string | null }
   /** The shop did not find the transfer (transaction `FAILED`): a new one may be made. */
   | { kind: "rejected"; code: string }
   /** Past the deadline or under review: no new QR, only "Gọi tiệm" (BD2, BF3). */
