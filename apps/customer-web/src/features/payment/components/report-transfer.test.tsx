@@ -44,7 +44,8 @@ interface Calls {
 function serve({
   finalize = () => Response.json({ storedObjectId: "o-ev", status: "ACTIVE", detectedMimeType: "image/jpeg", sizeBytes: 1200, width: 10, height: 10, publicUrl: null }),
   report = () => Response.json(reportedPayment),
-}: { finalize?: () => Response; report?: (n: number) => Response } = {}) {
+  order = qrOrder,
+}: { finalize?: () => Response; report?: (n: number) => Response; order?: typeof qrOrder } = {}) {
   let payment: CustomerPayment = aPayment();
   const calls: Calls = { intents: [], finalized: [], reports: [] };
   vi.stubGlobal(
@@ -52,7 +53,7 @@ function serve({
     vi.fn(async (input: Request) => {
       const path = new URL(input.url).pathname.replace("/api/customer/v1", "");
       if (path === "/auth/me") return Response.json(me);
-      if (path === "/orders/o-1") return Response.json(qrOrder);
+      if (path === "/orders/o-1") return Response.json(order);
       if (path === "/orders/o-1/payment") return Response.json(payment);
       if (path === "/orders/o-1/payment/qr-transactions") return Response.json(aQr(), { status: 201 });
       if (path === "/uploads") {
@@ -234,6 +235,50 @@ describe("Report the transfer (D3j screens 6b → 6c, FE #123, API 05 §2, API 0
     await user.click(report);
     expect(await screen.findByRole("heading", { name: "Đã quá hạn trả trước" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Tạo mã QR mới" })).not.toBeInTheDocument();
+  });
+
+  it("an image the server would not take (400) stops being blamed once it is removed or replaced (FE #135)", async () => {
+    storage.put.mockResolvedValue();
+    serve({ report: () => problem(400, "VALIDATION_FAILED") });
+    const user = userEvent.setup();
+    renderPay();
+    const input = await screen.findByLabelText(/Chọn ảnh chụp màn hình/);
+    await user.upload(input, screenshot(2000));
+    await user.click(await screen.findByRole("button", { name: "Tôi đã chuyển khoản" }));
+    const blamed = "Ảnh này chưa dùng được. Bỏ ảnh rồi bấm lại, hoặc chọn ảnh khác.";
+    expect(await screen.findByRole("alert")).toHaveTextContent(blamed);
+
+    await user.click(screen.getByRole("button", { name: "Bỏ ảnh IMG_0412.jpg" }));
+    expect(screen.queryByText(blamed)).not.toBeInTheDocument();
+
+    await user.upload(screen.getByLabelText(/Chọn ảnh chụp màn hình/), screenshot(2000));
+    await user.click(await screen.findByRole("button", { name: "Tôi đã chuyển khoản" }));
+    expect(await screen.findByText(blamed)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Bỏ ảnh IMG_0412.jpg" }));
+    await user.upload(screen.getByLabelText(/Chọn ảnh chụp màn hình/), screenshot(3000, "khac.png", "image/png"));
+    expect(screen.queryByText(blamed)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ["PENDING", "Tiệm sẽ xác nhận đơn và pha đúng giờ lấy."],
+    ["CONFIRMED", "Đơn đã được xác nhận, tiệm sẽ pha đúng giờ lấy."],
+    ["PREPARING", "Tiệm đang pha đơn của bạn."],
+    ["READY", "Đơn đã sẵn sàng, mời bạn đến lấy."],
+    ["COMPLETED", "Bạn đã nhận đơn."],
+  ] as const)("received money on an order %s says what comes next (FE #135)", async (status, next) => {
+    const { setPayment } = serve({ order: { ...qrOrder, status } });
+    setPayment(
+      aPayment({
+        settlementStatus: "PAID",
+        paidAmount: 110000,
+        verifiedNetPaidAmount: 110000,
+        outstandingAmount: 0,
+        transactions: [{ ...reportedPayment.transactions[0]!, status: "SUCCEEDED", verifiedAt: "2026-12-02T05:09:00Z" }],
+      }),
+    );
+    renderPay();
+    expect(await screen.findByRole("heading", { name: "Tiệm đã nhận tiền" })).toBeInTheDocument();
+    expect(screen.getByText(/^Đã nhận 110\.000/)).toHaveTextContent(new RegExp(`lúc 12:09\\. ${next.replace(".", "\\.")}$`));
   });
 
   it("once the shop has verified it: 'Tiệm đã nhận tiền' with the amount and time", async () => {
