@@ -91,7 +91,7 @@ describe("QR screen (D3j screens 6b, 6d)", () => {
   it("turns an open QR into expired, or missed once the payment deadline passes", () => {
     const qr = aQr();
     expect(qrNow(qr, "2026-12-02T05:20:00Z", before)).toEqual({ kind: "active", qr });
-    expect(qrNow(qr, "2026-12-02T05:20:00Z", at("2026-12-02T05:15:00Z"))).toEqual({ kind: "expired", code: "HYPAY7K2M9AB" });
+    expect(qrNow(qr, "2026-12-02T05:20:00Z", at("2026-12-02T05:15:00Z"))).toEqual({ kind: "expired", code: "HYPAY7K2M9AB", at: "2026-12-02T05:15:00Z" });
     expect(qrNow(qr, "2026-12-02T05:20:00Z", at("2026-12-02T05:20:00Z"))).toEqual({ kind: "dueMissed" });
   });
 

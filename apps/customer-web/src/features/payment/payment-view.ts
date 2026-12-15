@@ -97,7 +97,7 @@ export type QrView =
   | { kind: "create" }
   | { kind: "active"; qr: QrTransaction }
   /** The QR ran out before the customer reported a transfer: a new one may be made. */
-  | { kind: "expired"; code: string }
+  | { kind: "expired"; code: string; at: string }
   /** The shop did not find the transfer (transaction `FAILED`): a new one may be made. */
   | { kind: "rejected"; code: string }
   /** Past the deadline or under review: no new QR, only "Gọi tiệm" (BD2, BF3). */
@@ -133,7 +133,7 @@ export function qrStart(p: CustomerPayment, now: Date = new Date()): QrView {
 /** An open QR as time passes: the payment deadline first, then the QR's own expiry. */
 export function qrNow(qr: QrTransaction, paymentDueAt: string | null, now: Date = new Date()): QrView {
   if (paymentDueAt && now.getTime() >= Date.parse(paymentDueAt)) return { kind: "dueMissed" };
-  if (now.getTime() >= Date.parse(qr.expiresAt)) return { kind: "expired", code: qr.transactionCode };
+  if (now.getTime() >= Date.parse(qr.expiresAt)) return { kind: "expired", code: qr.transactionCode, at: qr.expiresAt };
   return { kind: "active", qr };
 }
 

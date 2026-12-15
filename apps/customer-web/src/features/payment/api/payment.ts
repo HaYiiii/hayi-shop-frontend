@@ -5,11 +5,15 @@ import { type CustomerClient, unwrap } from "../../../lib/customer-api";
 
 export const paymentKey = (orderId: string) => ["order", orderId, "payment"] as const;
 
-/** `GET /orders/{orderId}/payment` (API 05 §2): the Payment of the Customer's own order. */
-export function paymentQuery(api: CustomerClient, orderId: string) {
+/**
+ * `GET /orders/{orderId}/payment` (API 05 §2): the Payment of the Customer's own order. Under the order's key, so an
+ * `order.changed` event reloads it with the order (`use-order-events.ts`); polled like the order while the stream is down.
+ */
+export function paymentQuery(api: CustomerClient, orderId: string, pollMs: number | false = false) {
   return queryOptions({
     queryKey: paymentKey(orderId),
     queryFn: () => unwrap(api.GET("/orders/{orderId}/payment", { params: { path: { orderId } } })),
+    refetchInterval: pollMs,
   });
 }
 

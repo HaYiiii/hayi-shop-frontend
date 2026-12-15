@@ -10,6 +10,8 @@ import { meQuery } from "../../identity/api/session";
 import { orderQuery } from "../api/orders";
 import { type OrderDetail, orderSteps, statusText } from "../order-view";
 import { FALLBACK_POLL_MS, useOrderEvents } from "../use-order-events";
+import { paymentQuery } from "../../payment/api/payment";
+import { type CustomerPayment, type PayState, payState, payStep, payText, requiredNow } from "../../payment/payment-view";
 import { CancelOrder } from "./cancel-order";
 
 interface OrderScreenProps {
@@ -26,8 +28,12 @@ export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
   const api = useCustomerApi();
   const me = useQuery(meQuery(api));
   const stream = useOrderEvents(Boolean(me.data));
-  const order = useQuery({ ...orderQuery(api, orderId, stream === "live" ? false : FALLBACK_POLL_MS), enabled: Boolean(me.data) });
+  const poll = stream === "live" ? false : FALLBACK_POLL_MS;
+  const order = useQuery({ ...orderQuery(api, orderId, poll), enabled: Boolean(me.data) });
   const data = order.data;
+  // A QR order's prepayment (D3j screen 7d, API 05 §2).
+  const finished = data?.status === "COMPLETED" || data?.status === "CANCELLED";
+  const payment = useQuery({ ...paymentQuery(api, orderId, finished ? false : poll), enabled: data?.payment.method === "MANUAL_QR_TRANSFER" });
 
   return (
     <div className="mx-auto grid min-h-dvh w-full max-w-content grid-rows-[auto_1fr] bg-cream">
@@ -80,18 +86,20 @@ export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
             <Skeleton className="h-48 rounded-lg" />
           </SkeletonGroup>
         ) : (
-          <OrderDetails order={data} placed={placed} />
+          <OrderDetails order={data} placed={placed} payment={payment.data ?? null} />
         )}
       </main>
     </div>
   );
 }
 
-function OrderDetails({ order, placed }: { order: OrderDetail; placed: boolean }) {
+function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: boolean; payment: CustomerPayment | null }) {
   const status = statusText(order.status);
   const { fulfillment } = order;
   const slot = fulfillment.slotStart ? [fulfillment.slotStart, fulfillment.slotEnd].filter(Boolean).join(" – ") : "Sớm nhất";
-  const steps = orderSteps(order.status, order.timeline);
+  const tz = order.branch.timezone;
+  const pay = payment ? payState(payment) : null;
+  const steps = orderSteps(order.status, order.timeline, payment && pay && order.status !== "CANCELLED" ? payStep(pay, payment, tz) : null);
   return (
     <>
       {placed && order.status === "PENDING" ? (
@@ -125,6 +133,8 @@ function OrderDetails({ order, placed }: { order: OrderDetail; placed: boolean }
           <p className="text-body text-ink-muted">Đọc mã đơn ở quầy, trả tiền mặt hoặc thẻ khi nhận nước.</p>
         </Card>
       ) : null}
+
+      {payment && pay ? <QrPaymentCard payment={payment} state={pay} timeZone={tz} /> : null}
 
       {order.status !== "CANCELLED" ? (
         <Card aria-labelledby="steps-label" role="region">
@@ -176,5 +186,43 @@ function OrderDetails({ order, placed }: { order: OrderDetail; placed: boolean }
 
       <CancelOrder order={order} />
     </>
+  );
+}
+
+/** D3j screen 7d: where the QR prepayment stands, from the server's Payment. */
+function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment; state: PayState; timeZone: string }) {
+  const text = payText(state, payment, timeZone);
+  const row = "flex justify-between gap-3 text-body";
+  return (
+    <Card aria-labelledby="qr-pay-label" role="region" aria-live="polite" className="gap-1.5">
+      <div className="flex items-center gap-2">
+        <h2 id="qr-pay-label" className="text-body-lg font-semibold">
+          Chuyển khoản QR
+        </h2>
+        <StatusBadge tone={text.tone} className="ml-auto">
+          {text.label}
+        </StatusBadge>
+      </div>
+      <p className={row}>
+        <span className="text-ink-muted">Cần trả trước</span>
+        <b className="font-semibold tabular-nums">{formatVnd(requiredNow(payment))}</b>
+      </p>
+      <p className={row}>
+        <span className="text-ink-muted">Tiệm đã nhận</span>
+        <b className="font-semibold tabular-nums">{formatVnd(payment.verifiedNetPaidAmount)}</b>
+      </p>
+      {state === "deposit" ? (
+        <p className={row}>
+          <span className="text-ink-muted">Trả tại quầy khi lấy</span>
+          <b className="font-semibold tabular-nums">{formatVnd(payment.outstandingAmount)}</b>
+        </p>
+      ) : null}
+      <p className="text-body text-ink-muted">{text.note}</p>
+      {state === "unpaid" ? (
+        <Link href={`/orders/${encodeURIComponent(payment.orderId)}/pay`} className={cn(buttonVariants({ block: true }), "no-underline")}>
+          Thanh toán ngay
+        </Link>
+      ) : null}
+    </Card>
   );
 }
