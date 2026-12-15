@@ -32,7 +32,7 @@ export function useBranchPage(): BranchPageValue {
   return value;
 }
 
-const tabClass = cn(
+export const tabClass = cn(
   "-mb-px rounded-t-md border-b-2 border-transparent px-3 py-2 text-body font-medium text-ink-muted no-underline hover:text-ink",
   "aria-[current=page]:border-matcha-700 aria-[current=page]:font-semibold aria-[current=page]:text-matcha-800",
   focusRing,
