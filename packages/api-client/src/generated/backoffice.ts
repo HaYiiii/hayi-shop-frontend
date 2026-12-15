@@ -3783,6 +3783,11 @@ export interface components {
         };
         /** @description The bank account a `MANUAL_QR_TRANSFER` pays into. */
         QrReceiver: {
+            /**
+             * @description VietQR short code, one of `VCB`, `BIDV`, `ICB`, `TCB`, `MB`, `ACB`, `VPB`, `TPB`, `STB`, `VIB` (the
+             *     Backoffice list, FE #121); another → `422 PAYMENT_CONFIG_INVALID` with `qrReceiver.bankCode`
+             *     `NOT_SUPPORTED` (BE #159).
+             */
             bankCode: string;
             accountNo: string;
             accountName: string;

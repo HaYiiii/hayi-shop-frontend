@@ -114,8 +114,8 @@ jobs:
         env:
           HAYI_API_ORIGIN: http://localhost:8091
 
-      - name: Order screen live over SSE
-        run: pnpm --filter @hayi/customer-web e2e order-live
+      - name: Order screen live over SSE; QR checkout (FE #122)
+        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout
         env:
           HAYI_API_ORIGIN: http://localhost:8091
           E2E_SERVER: start

@@ -92,12 +92,18 @@ export interface OrderStep {
   at: string | null;
 }
 
-/** Steps up to the current status are done; the next one is in progress (none after the last). */
-export function orderSteps(status: OrderStatus, timeline: OrderDetail["timeline"]): OrderStep[] {
+/**
+ * Steps up to the current status are done; the next one is in progress (none after the last). A prepaid order's
+ * payment step (D3j screen 7d) comes right after "Đã đặt đơn"; while it is in progress the shop's steps wait.
+ */
+export function orderSteps(status: OrderStatus, timeline: OrderDetail["timeline"], payment: OrderStep | null = null): OrderStep[] {
   const reached = STEPS.findIndex((s) => s.status === status);
-  return STEPS.map((step, i) => {
+  const steps: OrderStep[] = STEPS.map((step, i) => {
     const entry = timeline.find((t) => t.status === step.status);
     const state = i <= reached ? "done" : i === reached + 1 ? "now" : "todo";
     return { label: step.label, state, at: state === "done" && entry ? formatBranchTime(entry.at) : null };
   });
+  if (!payment) return steps;
+  const [placed, ...rest] = steps;
+  return [placed!, payment, ...rest.map((s) => (payment.state !== "done" && s.state === "now" ? { ...s, state: "todo" as const } : s))];
 }

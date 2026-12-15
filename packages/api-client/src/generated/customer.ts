@@ -592,6 +592,173 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/{orderId}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The Payment of one of the caller's Orders
+         * @description The Payment representation of API 05 §1 with its transactions, oldest first. Another Customer's Order, or an
+         *     unknown id → `404 ORDER_NOT_FOUND` (API README §3.2). Refunds come with S8 (Decision G6): `refunds` is empty
+         *     until then.
+         */
+        get: operations["getMyOrderPayment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/payment/qr-transactions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a VietQR code to pay one of the caller's Orders
+         * @description API 05 §2 "Tạo QR". A transaction still valid (`CREATED`, before `expiresAt`) is answered again with `200`;
+         *     otherwise a new one is created (`201`) and the lapsed ones become `EXPIRED`. `amount` = what is still missing
+         *     of `requiredPrepaymentAmount`, or the whole outstanding when the prepayment is met (or none is required).
+         *     `expiresAt` = now + the Branch's `transactionTtlMinutes`. `transactionCode` is unique and is the transfer
+         *     content Staff reconcile by. `qrPayload` is a VietQR (NAPAS) string built by the server from the Branch's
+         *     `qrReceiver` (bank BIN by `bankCode`), the amount and `transferContent`, with its CRC; `qrImageUrl` is a
+         *     relative path the browser loads through the same-origin `/api/*` (Decision AU1).
+         *     Refused: an Order not paid by `MANUAL_QR_TRANSFER`, or a Branch whose receiver is missing or at a bank not in
+         *     the VietQR list → `422 PAYMENT_METHOD_NOT_AVAILABLE`; a Payment `CANCELLED` or refunded, in
+         *     `REVIEW_REQUIRED`, with a `CUSTOMER_REPORTED` transaction waiting for Staff (Decision BG7), or past
+         *     `paymentDueAt` with the prepayment still missing → `409
+         *     PAYMENT_TRANSACTION_INVALID_STATE` (Decision BD2: a valid transaction is not answered either); nothing left to
+         *     pay → `409 PAYMENT_ALREADY_SETTLED`. Another Customer's Order → `404 ORDER_NOT_FOUND`. Requires
+         *     `X-CSRF-Token` and `Idempotency-Key`.
+         */
+        post: operations["createQrTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/payment/qr-transactions/{transactionId}/qr.png": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The QR code of a transaction as a PNG
+         * @description The `qrPayload` of the transaction drawn as a QR code (Decision AU1: loaded through the same-origin `/api/*`,
+         *     so the Customer cookie goes with it). `Cache-Control: no-cache, private`. Only an open transaction (`CREATED`,
+         *     before `expiresAt`) is drawn; an expired or closed one → `409 PAYMENT_TRANSACTION_INVALID_STATE` (ask for a
+         *     new QR). Another Customer's Order, or a transaction of another Order → `404 ORDER_NOT_FOUND` /
+         *     `PAYMENT_TRANSACTION_NOT_FOUND`.
+         */
+        get: operations["getQrTransactionImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orders/{orderId}/payment/qr-transactions/{transactionId}/report-transferred": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Tell the shop the transfer was made ("đã chuyển")
+         * @description API 05 §2 "Báo đã chuyển", Payment §9.7. An open QR transaction (`CREATED`, before `expiresAt`) becomes
+         *     `CUSTOMER_REPORTED` and the Payment waits for Staff: `workflowState = PENDING_VERIFICATION` (a Payment already
+         *     `REVIEW_REQUIRED` stays so). **Nothing is paid** until Staff verify it; until then no new QR is issued
+         *     (`409`). Reporting again changes nothing, except that `evidenceObjectId` sent later is attached when there was
+         *     none. Answers the Payment. `evidenceObjectId` is optional: the caller's own `ACTIVE` `PAYMENT_EVIDENCE`
+         *     upload (`POST /uploads`); unknown, someone else's, another purpose or not `ACTIVE` →
+         *     `400 VALIDATION_FAILED` on `evidenceObjectId` (`NOT_USABLE`). An expired or closed transaction →
+         *     `409 PAYMENT_TRANSACTION_INVALID_STATE` (ask for a new QR). Requires `X-CSRF-Token`; `Idempotency-Key`
+         *     optional (API README §7).
+         */
+        post: operations["reportQrTransferred"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a pre-signed URL to upload a transfer screenshot or receipt
+         * @description API 06 §1, customer surface (BE #160): only `PAYMENT_EVIDENCE` — `PRIVATE`, at most 5 MB, jpeg/png/webp/pdf.
+         *     Another purpose or type, more than 5 MB or a malformed checksum → `400` (as Decision AF1). Returns the `PUT`
+         *     to send the bytes to, valid 10 minutes, with the headers it was signed with, then call `finalize`. The object
+         *     lands in the private bucket and is never readable by URL. Requires `X-CSRF-Token`.
+         */
+        post: operations["createCustomerUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/uploads/{storedObjectId}/finalize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                storedObjectId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check the uploaded bytes and make the file usable
+         * @description Only the Customer who asked for the upload (else `403 PERMISSION_DENIED`). The server reads the object
+         *     (Decision AF2): missing → `422 UPLOAD_NOT_FOUND_IN_STORAGE` (upload, then finalize again); over 5 MB →
+         *     `422 UPLOAD_TOO_LARGE`; real type not the declared one → `422 UPLOAD_MIME_MISMATCH`; SHA-256 differs →
+         *     `422 UPLOAD_CHECKSUM_MISMATCH` (these three end the intent). A PDF, or an image whose size is readable →
+         *     `ACTIVE`; an image whose size is not → `QUARANTINED`. `publicUrl` is always `null` (private). Already
+         *     finalized → `409 UPLOAD_ALREADY_FINALIZED`; unknown → `404 UPLOAD_NOT_FOUND`. Requires `X-CSRF-Token`.
+         */
+        post: operations["finalizeCustomerUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1043,6 +1210,147 @@ export interface components {
         OrderStatus: "PENDING" | "CONFIRMED" | "PREPARING" | "READY" | "DELIVERING" | "COMPLETED" | "CANCELLED";
         /** @enum {string} */
         SettlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
+        /**
+         * @description API 05 §1. `verifiedNetPaidAmount` = paid − refunded; `outstandingAmount` = payable − that, never below 0.
+         *     `requiredPrepaymentAmount` was fixed when the Order was placed (Decision BE1).
+         */
+        CustomerPayment: {
+            /** Format: uuid */
+            paymentId: string;
+            /** Format: uuid */
+            orderId: string;
+            orderCode: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** @enum {string} */
+            prepaymentRequirement: "NOT_REQUIRED" | "FULL_PREPAYMENT_REQUIRED" | "PARTIAL_PREPAYMENT_REQUIRED";
+            /** Format: int64 */
+            payableAmount: number;
+            /** Format: int64 */
+            requiredPrepaymentAmount: number;
+            /** Format: int64 */
+            paidAmount: number;
+            /** Format: int64 */
+            refundedAmount: number;
+            /** Format: int64 */
+            verifiedNetPaidAmount: number;
+            /** Format: int64 */
+            outstandingAmount: number;
+            settlementStatus: components["schemas"]["SettlementStatus"];
+            /** @enum {string} */
+            workflowState: "NONE" | "PENDING_VERIFICATION" | "REVIEW_REQUIRED";
+            /**
+             * Format: date-time
+             * @description `null` for `PAY_AT_STORE`.
+             */
+            paymentDueAt: string | null;
+            transactions: components["schemas"]["PaymentTransaction"][];
+            /** @description Refunds of the Payment (S8, Decision G6); always empty for now. */
+            refunds: Record<string, never>[];
+            /** Format: int64 */
+            version: number;
+        };
+        PaymentTransaction: {
+            /** Format: uuid */
+            transactionId: string;
+            transactionCode: string;
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** Format: int64 */
+            amount: number;
+            /** @enum {string} */
+            status: "CREATED" | "PENDING" | "CUSTOMER_REPORTED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "CANCELLED" | "REVERSED";
+            /** Format: date-time */
+            customerReportedAt: string | null;
+            /** Format: date-time */
+            verifiedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+        };
+        /** @description API 05 §2 "Tạo QR — response". */
+        QrTransaction: {
+            /** Format: uuid */
+            transactionId: string;
+            /** @description `HYPAY` + 8 random base32 characters, unique. */
+            transactionCode: string;
+            /** Format: int64 */
+            amount: number;
+            /** Format: date-time */
+            expiresAt: string;
+            receiver: components["schemas"]["QrReceiverInfo"];
+            /** @description The text to transfer with; equals `transactionCode`. */
+            transferContent: string;
+            /** @description VietQR (NAPAS) payload, CRC included; built by the server. */
+            qrPayload: string;
+            /** @description Relative path of the PNG, under `/api/customer/v1` (Decision AU1). */
+            qrImageUrl: string;
+        };
+        ReportTransferredRequest: {
+            /**
+             * Format: uuid
+             * @description The caller's own `ACTIVE` `PAYMENT_EVIDENCE` upload (transfer screenshot or receipt).
+             */
+            evidenceObjectId?: string | null;
+        };
+        UploadIntentRequest: {
+            /**
+             * @description The only purpose of the customer surface (API 06 §1).
+             * @enum {string}
+             */
+            purpose: "PAYMENT_EVIDENCE";
+            fileName: string;
+            /** @enum {string} */
+            contentType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+            /** Format: int64 */
+            sizeBytes: number;
+            /** @description Hex SHA-256 of the bytes. */
+            checksumSha256: string;
+        };
+        UploadIntent: {
+            /** Format: uuid */
+            storedObjectId: string;
+            upload: {
+                /** @enum {string} */
+                method: "PUT";
+                url: string;
+                /** @description Send exactly these headers with the `PUT`. */
+                headers: {
+                    [key: string]: string;
+                };
+                /** Format: date-time */
+                expiresAt: string;
+            };
+            constraints: {
+                /** Format: int64 */
+                maxSizeBytes: number;
+                allowedMimeTypes: string[];
+            };
+        };
+        UploadFinalized: {
+            /** Format: uuid */
+            storedObjectId: string;
+            /** @enum {string} */
+            status: "ACTIVE" | "QUARANTINED";
+            detectedMimeType: string;
+            /** Format: int64 */
+            sizeBytes: number;
+            /**
+             * Format: int32
+             * @description `null` for a PDF.
+             */
+            width: number | null;
+            /** Format: int32 */
+            height: number | null;
+            /** @description Always `null`: evidence is private. */
+            publicUrl: string | null;
+        };
+        QrReceiverInfo: {
+            /** @description VietQR short code, e.g. `VCB`. */
+            bankCode: string;
+            bankName: string;
+            accountNo: string;
+            accountName: string;
+        };
         OrderSummary: {
             /** Format: uuid */
             orderId: string;
@@ -2207,6 +2515,312 @@ export interface operations {
                 };
             };
             412: components["responses"]["VersionConflict"];
+        };
+    };
+    getMyOrderPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Payment. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPayment"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createQrTransaction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The transaction still valid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QrTransaction"];
+                };
+            };
+            /** @description A new transaction. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QrTransaction"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `ORDER_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE`, `PAYMENT_ALREADY_SETTLED`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_METHOD_NOT_AVAILABLE` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    getQrTransactionImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orderId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The QR code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `ORDER_NOT_FOUND` or `PAYMENT_TRANSACTION_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE` (the transaction expired or is closed) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_METHOD_NOT_AVAILABLE` (the Branch receiver was removed) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reportQrTransferred: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                orderId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ReportTransferredRequest"];
+            };
+        };
+        responses: {
+            /** @description The Payment, now waiting for Staff. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomerPayment"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            /** @description `ORDER_NOT_FOUND` or `PAYMENT_TRANSACTION_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    createCustomerUpload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadIntentRequest"];
+            };
+        };
+        responses: {
+            /** @description The upload intent. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadIntent"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    finalizeCustomerUpload: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                storedObjectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The checked object. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadFinalized"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `UPLOAD_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UPLOAD_ALREADY_FINALIZED` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `UPLOAD_NOT_FOUND_IN_STORAGE`, `UPLOAD_TOO_LARGE`, `UPLOAD_MIME_MISMATCH` or `UPLOAD_CHECKSUM_MISMATCH` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
 }

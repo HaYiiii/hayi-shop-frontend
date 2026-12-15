@@ -28,6 +28,7 @@ import {
   hasDiscount,
   paymentText,
 } from "../checkout-view";
+import { type PaymentOption, type Prepayment, prepayment, qrOptionNote } from "../../payment/payment-view";
 import { stillBookable } from "../../fulfillment/pickup-choice";
 import { savePickupChoice, usePickupChoice } from "../../fulfillment/use-pickup-choice";
 import { type Recipient, useCheckoutPreview } from "../use-checkout-preview";
@@ -166,7 +167,9 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       (placed) => {
         // The cart became the order (Decision BA4): read it again wherever it shows.
         void queryClient.invalidateQueries({ queryKey: ["cart"] });
-        router.push(`/orders/${encodeURIComponent(placed.orderId)}?placed=1`);
+        const order = `/orders/${encodeURIComponent(placed.orderId)}`;
+        // A QR order goes straight to its QR (Decision BE3).
+        router.push(placed.payment.nextAction === "PAY_BY_QR" ? `${order}/pay` : `${order}?placed=1`);
       },
       (error) => {
         // Keep the slot that filled up as the choice (it will show "đầy"), until the customer picks another.
@@ -185,6 +188,9 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
     [cart.items],
   );
   const notes = preview ? checkoutNotes(preview, names) : null;
+  // The QR option chosen (D3j screen 5c): what to transfer right after placing, from the server's numbers.
+  const qrOption = paymentMethod === "MANUAL_QR_TRANSFER" ? preview?.availablePaymentMethods.find((o) => o.method === paymentMethod) : undefined;
+  const qr = preview && qrOption ? prepayment(qrOption, preview.totals.grandTotal) : null;
   const recipientInvalid = recipient ? refusedRecipient(checkout.error) : null;
 
   return (
@@ -207,34 +213,8 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         />
         <RecipientCard current={preview?.recipient ?? null} chosen={recipient} invalid={recipientInvalid} onChange={setRecipient} />
 
-        <Card role="group" aria-labelledby="h-pay" className="gap-2">
-          <h2 id="h-pay" className="text-body-lg font-semibold">
-            Thanh toán
-          </h2>
-          {(preview?.availablePaymentMethods ?? []).map((option) => (
-            <label
-              key={option.method}
-              className={cn(
-                "flex cursor-pointer items-start gap-3 rounded-md border border-line p-3",
-                paymentMethod === option.method && "border-matcha-700 bg-matcha-50",
-              )}
-            >
-              <input
-                type="radio"
-                name="paymentMethod"
-                value={option.method}
-                checked={paymentMethod === option.method}
-                onChange={() => setPaymentMethod(option.method)}
-                className="mt-0.5 size-5 accent-matcha-700"
-              />
-              <span className="grid">
-                <span className="text-body font-semibold">{paymentText[option.method].title}</span>
-                <span className="text-caption text-ink-muted">{paymentText[option.method].detail}</span>
-              </span>
-            </label>
-          ))}
-          {!preview && checkout.loading ? <Skeleton className="h-16 rounded-md" /> : null}
-        </Card>
+        <PaymentCard options={preview?.availablePaymentMethods ?? null} chosen={paymentMethod} loading={checkout.loading} onChoose={setPaymentMethod} />
+        {preview && qr ? <PrepaymentCard grandTotal={preview.totals.grandTotal} prepay={qr} /> : null}
 
         {notes && notes.acknowledge.length > 0 ? (
           <div role="alert" className="grid gap-2 rounded-md bg-warning-soft p-3 text-body font-medium text-warning">
@@ -292,9 +272,91 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         slotFull={fullSlot !== null}
         placing={placing.placing}
         retry={failure?.kind === "RETRY"}
+        qr={qr}
         onOrder={order}
       />
     </>
+  );
+}
+
+interface PaymentCardProps {
+  /** The Branch's methods from the last preview; `null` until the first one. */
+  options: PaymentOption[] | null;
+  chosen: PaymentMethod;
+  loading: boolean;
+  onChoose: (method: PaymentMethod) => void;
+}
+
+/** How to pay (D3j screen 5c): a choice when the Branch takes QR, else pay at store only. */
+function PaymentCard({ options, chosen, loading, onChoose }: PaymentCardProps) {
+  const storeOnly = options?.length === 1 && options[0]?.method === "PAY_AT_STORE";
+  return (
+    <Card role="group" aria-labelledby="h-pay" className="gap-2">
+      <h2 id="h-pay" className="text-body-lg font-semibold">
+        Thanh toán
+      </h2>
+      {storeOnly ? (
+        <div className="flex items-start gap-3 rounded-md border border-matcha-700 bg-matcha-50 p-3">
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 20 20" className="mt-0.5 shrink-0 text-matcha-700">
+            <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span className="grid">
+            <span className="text-body font-semibold">{paymentText.PAY_AT_STORE.title}</span>
+            <span className="text-caption text-ink-muted">{`${paymentText.PAY_AT_STORE.detail} Chi nhánh này chưa nhận chuyển khoản qua app.`}</span>
+          </span>
+        </div>
+      ) : (
+        (options ?? []).map((option) => (
+          <label
+            key={option.method}
+            className={cn("flex cursor-pointer items-start gap-3 rounded-md border border-line p-3", chosen === option.method && "border-matcha-700 bg-matcha-50")}
+          >
+            <input
+              type="radio"
+              name="paymentMethod"
+              value={option.method}
+              checked={chosen === option.method}
+              onChange={() => onChoose(option.method)}
+              className="mt-0.5 size-5 accent-matcha-700"
+            />
+            <span className="grid">
+              <span className="text-body font-semibold">{paymentText[option.method].title}</span>
+              <span className="text-caption text-ink-muted">{option.method === "MANUAL_QR_TRANSFER" ? qrOptionNote(option) : paymentText[option.method].detail}</span>
+            </span>
+          </label>
+        ))
+      )}
+      {!options && loading ? <Skeleton className="h-16 rounded-md" /> : null}
+    </Card>
+  );
+}
+
+/** What QR asks for (D3j screen 5c "Trả trước"): the server's total and prepayment, and the time to transfer in. */
+function PrepaymentCard({ grandTotal, prepay }: { grandTotal: number; prepay: Prepayment }) {
+  const row = "flex justify-between gap-3 text-body";
+  return (
+    <Card role="region" aria-labelledby="h-pre" className="gap-1.5">
+      <h2 id="h-pre" className="text-body-lg font-semibold">
+        Trả trước
+      </h2>
+      <p className={row}>
+        <span className="text-ink-muted">Tổng đơn</span>
+        <span className="tabular-nums">{formatVnd(grandTotal)}</span>
+      </p>
+      <p className={cn(row, "font-semibold")}>
+        <span>Cần trả trước</span>
+        <span className="tabular-nums">{formatVnd(prepay.now)}</span>
+      </p>
+      {prepay.atStore > 0 ? (
+        <p className={row}>
+          <span className="text-ink-muted">Trả tại quầy khi lấy</span>
+          <span className="tabular-nums">{formatVnd(prepay.atStore)}</span>
+        </p>
+      ) : null}
+      <p className="text-caption text-ink-muted">
+        {prepay.dueMinutes ? `Chuyển trong ${prepay.dueMinutes} phút sau khi đặt để giữ khung giờ. ` : ""}Tiệm kiểm tra tiền rồi mới xác nhận đơn.
+      </p>
+    </Card>
   );
 }
 
@@ -516,11 +578,13 @@ interface OrderBarProps {
   retry: boolean;
   /** The chosen slot filled up: "Chọn giờ khác" until another time is picked (D3h 5b). */
   slotFull: boolean;
+  /** QR chosen: the bar asks for the transfer (D3j screen 5c). */
+  qr: Prepayment | null;
   onOrder: () => void;
 }
 
 /** Total from the server, and "Đặt đơn" (API 03 §3). */
-function OrderBar({ preview, loading, canOrder, placing, retry, slotFull, onOrder }: OrderBarProps) {
+function OrderBar({ preview, loading, canOrder, placing, retry, slotFull, qr, onOrder }: OrderBarProps) {
   const discount = preview && hasDiscount(preview) ? preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal : 0;
   return (
     <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
@@ -534,13 +598,13 @@ function OrderBar({ preview, loading, canOrder, placing, retry, slotFull, onOrde
           </dl>
         ) : null}
         <div className="flex justify-between text-body-lg font-semibold">
-          <span>Tổng cộng</span>
+          <span>{qr ? "Chuyển ngay" : "Tổng cộng"}</span>
           <span className="tabular-nums" aria-busy={loading || undefined}>
-            {preview ? formatVnd(preview.totals.grandTotal) : "…"}
+            {qr ? formatVnd(qr.now) : preview ? formatVnd(preview.totals.grandTotal) : "…"}
           </span>
         </div>
         <Button block density="touch" disabled={!canOrder} busy={placing} onClick={onOrder}>
-          {placing ? "Đang đặt đơn…" : slotFull ? "Chọn giờ khác" : retry ? "Thử lại" : "Đặt đơn"}
+          {placing ? "Đang đặt đơn…" : slotFull ? "Chọn giờ khác" : retry ? "Thử lại" : qr ? "Đặt đơn và lấy mã QR" : "Đặt đơn"}
         </Button>
       </div>
     </div>

@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerProviders } from "../../../lib/customer-api";
 import { me, signedOutAnswer } from "../../../test/customer-session";
 import { FakeEventSource } from "../../../test/fake-event-source";
+import type { CustomerPayment } from "../../payment/payment-view";
+import { aPayment } from "../../payment/test/payment";
 import { anOrder } from "../test/order";
 import type { OrderDetail } from "../order-view";
 import { OrderScreen } from "./order-screen";
@@ -145,6 +147,61 @@ describe("Self-cancel (D3h screen 7c, FE #95, API 04 §2)", () => {
     renderOrder();
     await screen.findByRole("heading", { level: 1, name: "Đơn HY261202K7Q2M" });
     expect(screen.queryByRole("button", { name: "Huỷ đơn" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Order screen, QR transfer (D3j screen 7d, FE #122)", () => {
+  const qrOrder = anOrder({
+    payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "UNPAID", workflowState: "NONE", payableAmount: 110000, paidAmount: 0, refundedAmount: 0, outstandingAmount: 110000 },
+  });
+  function servePayment(payment: CustomerPayment) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path === "/api/customer/v1/auth/me") return Response.json(me);
+        if (path === "/api/customer/v1/orders/o-1") return Response.json(qrOrder);
+        if (path === "/api/customer/v1/orders/o-1/payment") return Response.json(payment);
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+  }
+
+  it("unpaid: what to prepay, the deadline, a way to the QR, and a payment step in the progress", async () => {
+    servePayment(aPayment());
+    renderOrder();
+    const pay = within(await screen.findByRole("region", { name: /Chuyển khoản QR/ }));
+    expect(pay.getByText("Chưa thanh toán")).toBeInTheDocument();
+    expect(pay.getByText("Cần trả trước").nextElementSibling).toHaveTextContent(/^110\.000\s₫$/);
+    expect(pay.getByText("Tiệm đã nhận").nextElementSibling).toHaveTextContent(/^0\s₫$/);
+    expect(pay.getByText("Chuyển trước 12:20 để giữ khung giờ. Quá hạn, tiệm sẽ xem lại đơn.")).toBeInTheDocument();
+    expect(pay.getByRole("link", { name: "Thanh toán ngay" })).toHaveAttribute("href", "/orders/o-1/pay");
+    expect(screen.queryByRole("region", { name: "Trả tại quầy" })).not.toBeInTheDocument();
+    const steps = within(screen.getByRole("region", { name: "Tiến độ" })).getAllByRole("listitem");
+    expect(steps.map((s) => s.textContent)).toEqual(["Đã đặt đơn (xong)12:01", "Chờ bạn chuyển khoản (đang tới)", "Tiệm đã xác nhận", "Đang pha", "Sẵn sàng lấy", "Đã nhận nước"]);
+  });
+
+  it("deposit received: the rest at the counter, no QR to pay", async () => {
+    servePayment(
+      aPayment({
+        prepaymentRequirement: "PARTIAL_PREPAYMENT_REQUIRED",
+        requiredPrepaymentAmount: 55000,
+        paidAmount: 55000,
+        verifiedNetPaidAmount: 55000,
+        outstandingAmount: 55000,
+        settlementStatus: "PARTIALLY_PAID",
+        transactions: [{ transactionId: "t-1", transactionCode: "HYPAY1", method: "MANUAL_QR_TRANSFER", amount: 55000, status: "SUCCEEDED", customerReportedAt: null, verifiedAt: "2026-12-02T05:09:00Z", expiresAt: null }],
+      }),
+    );
+    renderOrder();
+    const pay = within(await screen.findByRole("region", { name: /Chuyển khoản QR/ }));
+    expect(await pay.findByText("Đã nhận tiền cọc")).toBeInTheDocument();
+    expect(pay.getByText("Tiệm đã nhận").nextElementSibling).toHaveTextContent(/^55\.000\s₫$/);
+    expect(pay.getByText("Trả tại quầy khi lấy").nextElementSibling).toHaveTextContent(/^55\.000\s₫$/);
+    expect(pay.queryByRole("link", { name: "Thanh toán ngay" })).not.toBeInTheDocument();
+    const steps = within(screen.getByRole("region", { name: "Tiến độ" })).getAllByRole("listitem");
+    expect(steps[1]).toHaveTextContent("Tiệm đã nhận tiền (xong)12:09");
+    expect(steps[2]).toHaveTextContent("Tiệm đã xác nhận (đang tới)");
   });
 });
 
