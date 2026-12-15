@@ -366,7 +366,7 @@ function ActiveQr({ qr, order, due, dueAt, now, evidence, report }: ActiveQrProp
   const slot = order.fulfillment.slotStart;
   return (
     <>
-      <main className="grid content-start gap-3.5 p-4 pb-32">
+      <main className="grid content-start gap-3.5 p-4 pb-48">
         <div role="timer" aria-live="off" className="grid gap-0.5 rounded-md bg-warning-soft px-3 py-2.5 text-body">
           {due && dueAt ? (
             <span>
@@ -498,7 +498,10 @@ function Done({ tone, title, body, back, children }: { tone: "info" | "success";
               {tone === "success" ? (
                 <path d="M4.5 10.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
               ) : (
-                <path d="M10 5.5V10l3 2" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <>
+                  <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="1.8" />
+                  <path d="M10 6.5V10l2.5 1.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </>
               )}
             </svg>
           </span>
