@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ScreenPlaceholder } from "../../../../features/staff/components/screens";
+import { Outlet, createFileRoute } from "@tanstack/react-router";
 
-export const Route = createFileRoute("/_app/branches/$branchId/payments")({ component: () => <ScreenPlaceholder id="payments" /> });
+/** Payment Review (D3j screens 33–34): the queue and one Payment. */
+export const Route = createFileRoute("/_app/branches/$branchId/payments")({ component: Outlet });

@@ -22,7 +22,7 @@ describe("NavMenu — shows only what the scope permits (UX guard; the API still
   });
 
   it("shows a Manager the operations and branch-management groups", () => {
-    renderMenu(branch, ["ORDER_VIEW", "ORDER_PREPARE", "PAYMENT_VERIFY", "SOLD_OUT_MANAGE", "FULFILLMENT_CONFIG_MANAGE", "STAFF_VIEW"]);
+    renderMenu(branch, ["ORDER_VIEW", "ORDER_PREPARE", "PAYMENT_VIEW", "SOLD_OUT_MANAGE", "FULFILLMENT_CONFIG_MANAGE", "STAFF_VIEW"]);
 
     expect(links()).toEqual(["Bảng đơn", "Màn pha chế", "Duyệt thanh toán", "Hết hàng", "Cấu hình khung giờ", "Nhân sự"]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Vận hành", "Quản lý chi nhánh"]);
