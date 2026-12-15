@@ -229,6 +229,10 @@ describe("Payment method config (D3j screen 36)", () => {
 
     await waitFor(() => expect(qrCard().getByLabelText("Số tài khoản")).toHaveAccessibleDescription("Nhập số tài khoản."));
     expect(qrCard().getByLabelText("Số tài khoản")).toHaveFocus();
+
+    // Once the only marked field is fixed, nothing says the save failed for another reason.
+    await user.type(qrCard().getByLabelText("Số tài khoản"), "9");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("on 412 keeps the edits and offers to reload", async () => {

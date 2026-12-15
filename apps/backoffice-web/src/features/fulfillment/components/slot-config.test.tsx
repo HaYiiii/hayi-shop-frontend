@@ -301,6 +301,11 @@ describe("Pickup schedule — weekly (D3b screen 13)", () => {
     expect(rules.getByLabelText("Cho đặt trước tối đa")).not.toHaveAccessibleDescription("Nhập số nguyên từ 0 trở lên.");
     expect(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/)).toHaveAccessibleDescription("Nhập số nguyên từ 0 trở lên.");
     expect(rules.getByLabelText("Cho đặt trước tối đa")).toHaveFocus();
+
+    // Once every marked rule is fixed, nothing says the save failed for another reason.
+    await user.clear(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/));
+    await user.type(rules.getByLabelText(/Đặt trước giờ lấy tối thiểu/), "120");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("stops a window without times on the client", async () => {

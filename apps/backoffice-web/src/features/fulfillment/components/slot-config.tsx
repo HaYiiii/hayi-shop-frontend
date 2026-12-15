@@ -354,6 +354,7 @@ function SlotConfigEditor({ branchId, config, schedule, openingHours, onReload }
                 partlySaved={partlySaved}
                 badWindows={badWindows}
                 otherErrors={badCount - badWindows.length}
+                refused={refused}
                 onReload={() => {
                   save.reset();
                   onReload();
@@ -399,11 +400,13 @@ interface SaveAlertProps {
   partlySaved: boolean;
   badWindows: string[];
   otherErrors: number;
+  /** The save was refused with 422: its marks are the whole reason, even once they are all fixed. */
+  refused: boolean;
   onReload: () => void;
 }
 
 /** Why the last save did not (fully) go through, by Problem `code`. */
-function SaveAlert({ code, failed, partlySaved, badWindows, otherErrors, onReload }: SaveAlertProps) {
+function SaveAlert({ code, failed, partlySaved, badWindows, otherErrors, refused, onReload }: SaveAlertProps) {
   const prefix = partlySaved ? "Đã lưu quy tắc đặt trước, nhưng lịch tuần chưa lưu. " : "";
   if (badWindows.length > 0 || otherErrors > 0) {
     return (
@@ -414,6 +417,7 @@ function SaveAlert({ code, failed, partlySaved, badWindows, otherErrors, onReloa
     );
   }
   if (!failed) return null;
+  if (refused) return partlySaved ? <FormAlert tone="warning">{prefix}Bấm Lưu thay đổi để lưu phần còn lại.</FormAlert> : null;
   if (code === "VERSION_CONFLICT") {
     return (
       <div className="grid justify-items-start gap-2">

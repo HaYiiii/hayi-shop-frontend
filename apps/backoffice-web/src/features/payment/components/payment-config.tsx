@@ -218,6 +218,7 @@ function PaymentConfigEditor({ branchId, payAtStore, qr, onReload }: EditorProps
         failed={save.isError}
         partlySaved={partlySaved}
         invalid={badCount > 0}
+        refused={refused !== null}
         onReload={() => {
           save.reset();
           onReload();
@@ -464,14 +465,17 @@ interface SaveAlertProps {
   failed: boolean;
   partlySaved: boolean;
   invalid: boolean;
+  /** The save was refused with 422: its marks are the whole reason, even once they are all fixed. */
+  refused: boolean;
   onReload: () => void;
 }
 
 /** Why the last save did not (fully) go through, by Problem `code`. */
-function SaveAlert({ code, failed, partlySaved, invalid, onReload }: SaveAlertProps): ReactNode {
+function SaveAlert({ code, failed, partlySaved, invalid, refused, onReload }: SaveAlertProps): ReactNode {
   const prefix = partlySaved ? "Đã lưu Trả tại quầy, nhưng Chuyển khoản QR chưa lưu. " : "";
   if (invalid) return <FormAlert tone="danger">{prefix}Có ô chưa hợp lệ, được đánh dấu bên dưới. Bạn sửa lại trước khi lưu nhé.</FormAlert>;
   if (!failed) return null;
+  if (refused) return partlySaved ? <FormAlert tone="warning">{prefix}Bấm Lưu cấu hình để lưu phần còn lại.</FormAlert> : null;
   if (code === "VERSION_CONFLICT") {
     return (
       <div className="grid justify-items-start gap-2">

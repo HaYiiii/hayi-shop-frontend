@@ -5,6 +5,7 @@ import { Link, useMatchRoute } from "@tanstack/react-router";
 import { type ReactNode, createContext, use, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
+import { useWorkspace } from "../../../lib/workspace";
 import { type LifecycleCommand, branchQuery } from "../api/branches";
 import { useLifecycle } from "../hooks/use-lifecycle";
 import type { Branch } from "../branch-form";
@@ -42,6 +43,7 @@ export const tabClass = cn(
 export function BranchPage({ branchId, children }: { branchId: string; children: ReactNode }) {
   const api = useApi();
   const matchRoute = useMatchRoute();
+  const { permissions } = useWorkspace();
   const { data: branch, error, refetch, isFetching } = useQuery(branchQuery(api, branchId));
   const [notice, setNotice] = useState<Notice | null>(null);
 
@@ -103,9 +105,11 @@ export function BranchPage({ branchId, children }: { branchId: string; children:
             <Link to="/branches/$branchId/slots" params={{ branchId: branch.branchId }} className={tabClass}>
               Khung giờ nhận đơn
             </Link>
-            <Link to="/branches/$branchId/payment-methods" params={{ branchId: branch.branchId }} className={tabClass}>
-              Thanh toán
-            </Link>
+            {permissions.has("PAYMENT_VIEW") ? (
+              <Link to="/branches/$branchId/payment-methods" params={{ branchId: branch.branchId }} className={tabClass}>
+                Thanh toán
+              </Link>
+            ) : null}
           </>
         )}
       </nav>
