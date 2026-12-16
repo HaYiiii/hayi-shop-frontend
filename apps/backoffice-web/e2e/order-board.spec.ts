@@ -155,7 +155,7 @@ test("Staff read the board per slot and per status, filter, search and open an O
   await expect(page).toHaveURL(/status=PENDING/);
   await expect(page.getByRole("article")).toHaveCount(1);
 
-  await page.getByRole("button", { name: "Tất cả" }).click();
+  await page.getByRole("group", { name: "Lọc theo trạng thái" }).getByRole("button", { name: "Tất cả" }).click();
   await page.getByRole("searchbox", { name: "Tìm đơn" }).fill("HY261204Z");
   await expect(page).toHaveURL(/q=HY261204Z/);
   await expect(page.getByRole("article")).toHaveCount(1);
