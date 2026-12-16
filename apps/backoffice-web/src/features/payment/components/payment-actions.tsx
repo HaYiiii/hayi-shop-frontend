@@ -62,9 +62,10 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
     });
   }
 
-  const record = (amount: number, reference: string | null) => (result: { payment: BranchPayment; orderEligibleForConfirmation?: boolean }) =>
+  /** A verify belongs to its transfer; a collect (`txId` undefined) belongs to the Payment, whichever row is picked. */
+  const record = (txId: string | undefined, amount: number, reference: string | null) => (result: { payment: BranchPayment; orderEligibleForConfirmation?: boolean }) =>
     setRecorded({
-      txId: tx?.transactionId,
+      txId,
       value: { amount, reference, eligible: Boolean(result.orderEligibleForConfirmation), missing: outstandingDeposit(result.payment) },
     });
 
@@ -73,7 +74,7 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
     setFailure(null);
   };
 
-  const shown = recorded && recorded.txId === tx?.transactionId ? recorded.value : null;
+  const shown = recorded && (recorded.txId === undefined || recorded.txId === tx?.transactionId) ? recorded.value : null;
   const open_ = isOpen(payment);
   const verifiable = canAct && tx && canVerify(tx);
   const rejectable = canAct && tx && canReject(tx);
@@ -99,7 +100,7 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
           tx={tx}
           busy={action.isPending && open === null}
           failure={open === null ? failure : null}
-          onVerify={(body) => send({ kind: "verify", transactionId: tx.transactionId, body }, record(body.receivedAmount, body.providerReference))}
+          onVerify={(body) => send({ kind: "verify", transactionId: tx.transactionId, body }, record(tx.transactionId, body.receivedAmount, body.providerReference))}
         />
       ) : null}
       <Dialog.Root open={open !== null} onOpenChange={(next) => (next ? undefined : closeDialog())}>
@@ -137,7 +138,7 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
             initialAmount={open.amount}
             busy={action.isPending}
             failure={failure}
-            onCollect={(body) => send({ kind: "collect", body }, record(body.amount, body.providerReference ?? null))}
+            onCollect={(body) => send({ kind: "collect", body }, record(undefined, body.amount, body.providerReference ?? null))}
           />
         ) : null}
         {open?.kind === "hold" ? (

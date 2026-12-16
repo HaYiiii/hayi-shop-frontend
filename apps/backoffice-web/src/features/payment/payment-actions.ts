@@ -39,16 +39,16 @@ export interface ActionFailure {
   text: string;
 }
 
-const fieldTexts: Record<string, string> = {
-  MUST_BE_FUTURE: "Chọn một thời điểm sau bây giờ.",
-  REQUIRED: "Ghi lý do.",
-  TOO_LONG: "Tối đa 500 ký tự.",
+/** Texts per field and code: `REQUIRED` on `holdUntil` asks for a time, on `reason` for a reason. */
+const fieldTexts: Record<"holdUntil" | "reason", Record<string, string>> = {
+  holdUntil: { MUST_BE_FUTURE: "Chọn một thời điểm sau bây giờ.", REQUIRED: "Chọn giờ giữ đến." },
+  reason: { REQUIRED: "Ghi lý do.", TOO_LONG: "Tối đa 500 ký tự." },
 };
 
 function fieldFailure(error: ApiError): ActionFailure | null {
   const errors = (error.problem as { errors?: { field?: string; code?: string }[] }).errors ?? [];
   for (const { field, code } of errors) {
-    if (field === "holdUntil" || field === "reason") return { field, text: fieldTexts[code ?? ""] ?? "Giá trị chưa hợp lệ." };
+    if (field === "holdUntil" || field === "reason") return { field, text: fieldTexts[field][code ?? ""] ?? "Giá trị chưa hợp lệ." };
     if (field === "receivedAmount" || field === "amount") return { field, text: "Nhập số tiền lớn hơn 0." };
     if (field === "providerReference") return { field, text: "Nhập mã giao dịch ngân hàng." };
   }

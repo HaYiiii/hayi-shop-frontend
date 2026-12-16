@@ -164,6 +164,62 @@ describe("Reject, collect, hold (D3j screen 35, API 05 §3.2–§3.3)", () => {
     expect(await screen.findByRole("status", { name: "Kết quả xác nhận tiền" })).toHaveTextContent("Đã ghi nhận 115.000 ₫ · FT9");
     expect(api.bodyOf(route)).toEqual({ method: "MANUAL_QR_TRANSFER", amount: 115000, providerReference: "FT9", note: null });
     expect(api.calls.findLast((c) => c.route === route)?.headers.get("Idempotency-Key")).toBeTruthy();
+
+    // A collect belongs to the Payment, not to the picked transfer: picking another row keeps the result.
+    await user.click(screen.getByRole("button", { name: "HYPAY3B8R1" }));
+    expect(screen.getByRole("status", { name: "Kết quả xác nhận tiền" })).toHaveTextContent("Đã ghi nhận 115.000 ₫ · FT9");
+  });
+
+  it("a retry after a lost answer sends the same Idempotency-Key, so a collect is never recorded twice (Decision BI)", async () => {
+    const route = "POST /branches/b-q1/payments/p-1/collect";
+    let lost = true;
+    const { api, user } = open(verifier, {
+      [route]: () => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Failed to fetch");
+        }
+        return json({ payment: verified(115000), orderEligibleForConfirmation: true });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Thu tại quầy…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Thu tiền tại quầy" }));
+    const submit = /^Ghi nhận đã thu 115\.000\s₫$/;
+    await user.click(dialog.getByRole("button", { name: submit }));
+    expect(await dialog.findByText("Chưa gửi được. Kiểm tra mạng rồi thử lại.")).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: submit }));
+    await screen.findByRole("status", { name: "Kết quả xác nhận tiền" });
+
+    const keys = api.calls.filter((c) => c.route === route).map((c) => c.headers.get("Idempotency-Key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  it("a different body gets a new Idempotency-Key", async () => {
+    const route = "POST /branches/b-q1/payments/p-1/collect";
+    let lost = true;
+    const { api, user } = open(verifier, {
+      [route]: () => {
+        if (lost) {
+          lost = false;
+          throw new TypeError("Failed to fetch");
+        }
+        return json({ payment: verified(115000), orderEligibleForConfirmation: true });
+      },
+    });
+    await user.click(await screen.findByRole("button", { name: "Thu tại quầy…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Thu tiền tại quầy" }));
+    await user.click(dialog.getByRole("button", { name: /^Ghi nhận đã thu/ }));
+    await dialog.findByText("Chưa gửi được. Kiểm tra mạng rồi thử lại.");
+    await user.clear(dialog.getByLabelText("Số tiền thu"));
+    await user.type(dialog.getByLabelText("Số tiền thu"), "100000");
+    await user.click(dialog.getByRole("button", { name: /^Ghi nhận đã thu/ }));
+    await screen.findByRole("status", { name: "Kết quả xác nhận tiền" });
+
+    const keys = api.calls.filter((c) => c.route === route).map((c) => c.headers.get("Idempotency-Key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]);
   });
 
   it("holds until a time with a reason, then shows the hold with 'Bỏ giữ'", async () => {

@@ -59,6 +59,8 @@ describe("why an action did not go through, by Problem code", () => {
     expect(actionFailure(invalid)).toEqual({ field: "holdUntil", text: "Chọn một thời điểm sau bây giờ." });
     const noReason = new ApiError({ status: 400, code: "VALIDATION_FAILED", errors: [{ field: "reason", code: "REQUIRED" }] });
     expect(actionFailure(noReason)).toEqual({ field: "reason", text: "Ghi lý do." });
+    const noTime = new ApiError({ status: 400, code: "VALIDATION_FAILED", errors: [{ field: "holdUntil", code: "REQUIRED" }] });
+    expect(actionFailure(noTime)).toEqual({ field: "holdUntil", text: "Chọn giờ giữ đến." });
   });
 
   it("other refusals are a sentence for the dialog", () => {

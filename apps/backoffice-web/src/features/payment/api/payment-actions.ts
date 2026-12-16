@@ -1,5 +1,6 @@
 import type { BackofficeComponents } from "@hayi/api-client";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRef } from "react";
 import { type BackofficeClient, errorCode, unwrap, useApi } from "../../../lib/api";
 import { orderKeys } from "../../order/api/orders";
 import { reloadCodes } from "../payment-actions";
@@ -65,19 +66,32 @@ export function runPaymentAction(
 }
 
 /**
- * Actions on one Payment, a new key per attempt. The answer replaces the cached Payment; the queue and the Order
- * data reload (the Board's prepayment changes). A stale Payment (409, a hold gone) is loaded again.
+ * Actions on one Payment. One `Idempotency-Key` per action + body: a retry after a lost answer reuses it, so the server
+ * replays instead of recording the money twice (Decision BI); a changed body gets a new key, a success drops it.
+ * The answer replaces the cached Payment; the queue and the Order data reload (the Board's prepayment changes).
+ * A stale Payment (409, a hold gone) is loaded again.
  */
 export function usePaymentAction(branchId: string, paymentId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
+  const keys = useRef(new Map<string, string>());
+  const keyFor = (action: PaymentAction) => {
+    const id = JSON.stringify(action);
+    let key = keys.current.get(id);
+    if (!key) {
+      key = crypto.randomUUID();
+      keys.current.set(id, key);
+    }
+    return key;
+  };
   const reloadAround = () => {
     void queryClient.invalidateQueries({ queryKey: [...reviewKeys.all(branchId), "queue"] });
     void queryClient.invalidateQueries({ queryKey: orderKeys.all(branchId) });
   };
   return useMutation({
-    mutationFn: (action: PaymentAction) => runPaymentAction(api, branchId, paymentId, action, crypto.randomUUID()),
-    onSuccess: ({ payment }) => {
+    mutationFn: (action: PaymentAction) => runPaymentAction(api, branchId, paymentId, action, keyFor(action)),
+    onSuccess: ({ payment }, action) => {
+      keys.current.delete(JSON.stringify(action));
       queryClient.setQueryData(reviewKeys.payment(branchId, paymentId), payment);
       reloadAround();
     },
