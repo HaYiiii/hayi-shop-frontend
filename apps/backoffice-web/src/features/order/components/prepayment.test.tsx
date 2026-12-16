@@ -1,0 +1,135 @@
+import { screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Me } from "../../../lib/scope";
+import { json } from "../../../test/fake-api";
+import { aBranch, renderAdmin } from "../../branch/test/render-admin";
+import type { OrderBoardItem } from "../api/orders";
+import { aBoardItem, anOrderDetail } from "../test/orders";
+
+const cashier = (extra: string[] = []): Me => ({
+  userId: "u-c",
+  email: "minh@hayi.vn",
+  displayName: "Trần Minh",
+  mfaEnrolled: true,
+  storeRoles: [],
+  storePermissions: [],
+  branches: [{ branchId: "b-q1", roles: ["CASHIER"], permissions: ["BRANCH_VIEW", "ORDER_VIEW", "ORDER_CONFIRM", "ORDER_CANCEL", ...extra] }],
+});
+
+const qr = (eligible: boolean, reasons: string[] = [], settlementStatus: OrderBoardItem["payment"]["settlementStatus"] = "UNPAID") => ({
+  method: "MANUAL_QR_TRANSFER" as const,
+  settlementStatus,
+  workflowState: "PENDING_VERIFICATION",
+  eligibleForConfirmation: eligible,
+  ineligibleReasons: reasons,
+});
+
+const rows: OrderBoardItem[] = [
+  aBoardItem({ payment: qr(true, [], "PAID") }),
+  aBoardItem({ orderId: "o-2", orderCode: "HY261204M9C1R", payment: qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID"), allowedActions: ["CANCEL"] }),
+  aBoardItem({ orderId: "o-3", orderCode: "HY261204P3D8X", payment: qr(false, ["PAYMENT_PENDING_VERIFICATION"]), allowedActions: ["CANCEL"] }),
+];
+
+/** 422 on confirm / start-preparing with the amounts (API 04 §3.2). */
+const notSatisfied = () =>
+  new Response(
+    JSON.stringify({
+      status: 422,
+      code: "PREPAYMENT_NOT_SATISFIED",
+      requiredPrepaymentAmount: 115000,
+      verifiedNetPaidAmount: 100000,
+      reasons: ["PREPAYMENT_NOT_SATISFIED"],
+    }),
+    { status: 422, headers: { "Content-Type": "application/problem+json" } },
+  );
+
+function server(extra: Record<string, (body: unknown, request: Request) => Response> = {}) {
+  const queries: URLSearchParams[] = [];
+  return {
+    queries,
+    handlers: {
+      "GET /branches": () => json({ items: [aBranch({ branchId: "b-q1" })] }),
+      "GET /branches/b-q1/orders": (_b: unknown, request: Request) => {
+        queries.push(new URL(request.url).searchParams);
+        return json({ items: rows, page: { number: 0, size: 50, totalItems: rows.length, totalPages: 1 } });
+      },
+      "GET /branches/b-q1/orders/o-1": () =>
+        json(anOrderDetail({ payment: { ...anOrderDetail().payment, method: "MANUAL_QR_TRANSFER", paymentId: "pay-1" } })),
+      ...extra,
+    },
+  };
+}
+
+describe("Prepayment on the Order Board (D3j screen 37, Decision C)", () => {
+  it("shows whether each QR Order's prepayment lets it be confirmed, and why not", async () => {
+    renderAdmin("/branches/b-q1/orders", server().handlers, cashier());
+    const ok = await screen.findByRole("row", { name: /HY261204K7Q2M/ });
+    expect(within(ok).getByText("Đủ trả trước")).toBeInTheDocument();
+    const short = screen.getByRole("row", { name: /HY261204M9C1R/ });
+    expect(within(short).getByText("Chưa đủ trả trước")).toBeInTheDocument();
+    expect(within(short).getByText("Cần đủ trả trước để xác nhận.")).toBeInTheDocument();
+    expect(within(short).queryByRole("button", { name: /Xác nhận đơn/ })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /HY261204P3D8X/ })).getByText("Chờ kiểm tra chuyển khoản")).toBeInTheDocument();
+  });
+
+  it("filters by payment: all, unpaid, partly paid, paid — always with the day (paymentState needs requestedDate)", async () => {
+    const fake = server();
+    const { user } = renderAdmin("/branches/b-q1/orders", fake.handlers, cashier());
+    const chips = within(await screen.findByRole("group", { name: "Lọc theo thanh toán" }));
+    expect(chips.getAllByRole("button").map((b) => b.textContent)).toEqual(["Tất cả", "Chưa trả", "Trả một phần", "Đã trả đủ"]);
+    await user.click(chips.getByRole("button", { name: "Trả một phần" }));
+    await screen.findByRole("row", { name: /HY261204M9C1R/ });
+    const query = fake.queries.at(-1)!;
+    expect(query.get("paymentState")).toBe("PARTIALLY_PAID");
+    expect(query.get("requestedDate")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  });
+
+  it("a confirm refused for the prepayment (422 PREPAYMENT_NOT_SATISFIED) explains it with the amounts", async () => {
+    const { user } = renderAdmin("/branches/b-q1/orders", server({ "POST /branches/b-q1/orders/o-1/confirm": notSatisfied }).handlers, cashier());
+    const row = await screen.findByRole("row", { name: /HY261204K7Q2M/ });
+    await user.click(within(row).getByRole("button", { name: "Xác nhận đơn HY261204K7Q2M" }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: "Chưa xác nhận được đơn HY261204K7Q2M" });
+    expect(dialog).toHaveTextContent("Tiền trả trước chưa đủ.");
+    const amounts = within(dialog).getByRole("definition", { name: "Còn thiếu" });
+    expect(amounts).toHaveTextContent("15.000");
+    expect(within(dialog).getByRole("definition", { name: "Cần trả trước" })).toHaveTextContent("115.000");
+    expect(within(dialog).getByRole("definition", { name: "Đã xác minh" })).toHaveTextContent("100.000");
+    expect(within(dialog).getByRole("link", { name: "Mở đơn" })).toHaveAttribute("href", "/branches/b-q1/orders/o-1");
+    await user.click(within(dialog).getByRole("button", { name: "Đóng" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("Prepayment on the Order detail", () => {
+  it("links to the payment (PAYMENT_VIEW) and explains a refused confirm with 'Mở thanh toán'", async () => {
+    const { user } = renderAdmin(
+      "/branches/b-q1/orders/o-1",
+      server({ "POST /branches/b-q1/orders/o-1/confirm": notSatisfied }).handlers,
+      cashier(["PAYMENT_VIEW"]),
+    );
+    const actions = within(await screen.findByRole("region", { name: "Thao tác" }));
+    expect(actions.getByRole("link", { name: "Mở thanh toán" })).toHaveAttribute("href", "/branches/b-q1/payments/pay-1");
+    await user.click(actions.getByRole("button", { name: "Xác nhận đơn" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Chưa xác nhận được đơn HY261204K7Q2M" });
+    expect(within(dialog).getByRole("link", { name: "Mở thanh toán" })).toHaveAttribute("href", "/branches/b-q1/payments/pay-1");
+  });
+
+  it("without PAYMENT_VIEW there is no link to the payment", async () => {
+    renderAdmin("/branches/b-q1/orders/o-1", server().handlers, cashier());
+    const actions = within(await screen.findByRole("region", { name: "Thao tác" }));
+    expect(actions.queryByRole("link", { name: "Mở thanh toán" })).not.toBeInTheDocument();
+  });
+
+  it("cancelling an Order with verified money (409 ORDER_CANCEL_REFUND_REQUIRED) says why", async () => {
+    const refund = () =>
+      new Response(JSON.stringify({ status: 409, code: "ORDER_CANCEL_REFUND_REQUIRED" }), { status: 409, headers: { "Content-Type": "application/problem+json" } });
+    const { user } = renderAdmin("/branches/b-q1/orders/o-1", server({ "POST /branches/b-q1/orders/o-1/cancel": refund }).handlers, cashier());
+    await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
+    expect(
+      await dialog.findByText("Chưa thực hiện được: đơn đã có tiền được xác minh, cần hoàn tiền trước khi huỷ (chưa làm được trên hệ thống)."),
+    ).toBeInTheDocument();
+  });
+});

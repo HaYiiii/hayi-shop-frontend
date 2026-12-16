@@ -74,6 +74,27 @@ describe("Live board (API 15 §4, FE #107)", () => {
     expect(await within(await screen.findByRole("row", { name: /HY261204K7Q2M/ })).findByText("Đã xác nhận")).toBeInTheDocument();
   });
 
+  it("reloads the board when a payment changes (payment.changed, FE #125)", async () => {
+    let payment = { method: "MANUAL_QR_TRANSFER" as const, settlementStatus: "UNPAID" as const, workflowState: "PENDING_VERIFICATION", eligibleForConfirmation: false, ineligibleReasons: ["PAYMENT_PENDING_VERIFICATION"] };
+    renderAdmin(
+      "/branches/b-q1/orders",
+      {
+        "GET /branches": () => json({ items: [aBranch({ branchId: "b-q1", name: "Quận 1 · Lê Lợi" })] }),
+        "GET /branches/b-q1/orders": () => json({ items: [aBoardItem({ payment })], page: { number: 0, size: 50, totalItems: 1, totalPages: 1 } }),
+      },
+      staff,
+    );
+    const row = await screen.findByRole("row", { name: /HY261204K7Q2M/ });
+    expect(within(row).getByText("Chờ kiểm tra chuyển khoản")).toBeInTheDocument();
+
+    act(() => FakeSource.last!.open());
+    payment = { ...payment, settlementStatus: "PAID" as never, eligibleForConfirmation: true, ineligibleReasons: [] };
+    act(() =>
+      FakeSource.last!.emit("payment.changed", "01J2", { orderId: "o-1", paymentId: "p-1", settlementStatus: "PAID", workflowState: "NONE", version: 4 }),
+    );
+    expect(await within(await screen.findByRole("row", { name: /HY261204K7Q2M/ })).findByText("Đủ trả trước")).toBeInTheDocument();
+  });
+
   it("says it falls back to polling while the stream is down", async () => {
     renderAdmin(
       "/branches/b-q1/orders",

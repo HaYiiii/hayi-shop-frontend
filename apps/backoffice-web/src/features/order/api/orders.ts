@@ -24,7 +24,7 @@ export interface BoardFilters {
   /** `slotStart` (`HH:mm`) of one slot. */
   slot?: string;
   /** Payment settlement filter: not paid yet, or paid. */
-  pay?: "UNPAID" | "PAID";
+  pay?: "UNPAID" | "PARTIALLY_PAID" | "PAID";
   q?: string;
   page?: number;
 }

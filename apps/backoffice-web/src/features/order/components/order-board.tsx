@@ -27,9 +27,12 @@ import {
   groupByStatus,
   orderStatusLabel,
   paymentLabel,
+  prepaymentState,
   slotCountdown,
   slotLabel,
 } from "../order-board";
+import { type PrepaymentShortfall, prepaymentShortfall } from "../../payment/payment-actions";
+import { PrepaymentDialog } from "./prepayment-dialog";
 import { pollInterval, useBranchEvents } from "../hooks/use-branch-events";
 import { useBulkCommand, useOrderCommand } from "./order-commands";
 import { LiveBadge } from "./live-badge";
@@ -51,11 +54,12 @@ const statusChips: { status: OrderStatus | undefined; label: string }[] = [
   { status: "CANCELLED", label: "Đã huỷ" },
 ];
 
-/** Payment filters (`paymentState`, the Payment settlement status). */
+/** Payment filters (`paymentState`, the Payment settlement status; sent with the day, BE #163). D3j screen 37. */
 const payChips: { pay: BoardFilters["pay"]; label: string }[] = [
-  { pay: undefined, label: "Mọi thanh toán" },
-  { pay: "UNPAID", label: "Chưa thanh toán" },
-  { pay: "PAID", label: "Đã thanh toán" },
+  { pay: undefined, label: "Tất cả" },
+  { pay: "UNPAID", label: "Chưa trả" },
+  { pay: "PARTIALLY_PAID", label: "Trả một phần" },
+  { pay: "PAID", label: "Đã trả đủ" },
 ];
 
 /** Commands the bulk bar offers (Staff Ops §16.9); cancelling needs a reason per order, so it stays per order. */
@@ -122,6 +126,7 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [notice, setNotice] = useState<Notice | null>(null);
   const [outcome, setOutcome] = useState<BulkOutcome | null>(null);
+  const [refused, setRefused] = useState<{ item: OrderBoardItem; action: StaffOrderAction; shortfall: PrepaymentShortfall } | null>(null);
   const command = useOrderCommand(branchId);
   const bulk = useBulkCommand(branchId);
 
@@ -142,14 +147,20 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
       { orderId: item.orderId, action },
       {
         onSuccess: () => setNotice({ tone: "success", text: `${doneLabel(action)} đơn ${item.orderCode}.` }),
-        onError: (e) =>
+        onError: (e) => {
+          const shortfall = prepaymentShortfall(e);
+          if (shortfall) {
+            setRefused({ item, action, shortfall });
+            return;
+          }
           setNotice({
             tone: errorCode(e) === "ORDER_INVALID_TRANSITION" ? "warning" : "danger",
             text:
               errorCode(e) === "CHECKLIST_INCOMPLETE"
                 ? `${item.orderCode}: checklist pha chế chưa xong. Mở đơn để báo sẵn sàng có lý do, hoặc đánh dấu ly xong ở Màn pha chế.`
                 : `${item.orderCode}: ${failureReason(errorCode(e))}.${errorCode(e) === "ORDER_INVALID_TRANSITION" ? " Bảng đã tải lại." : ""}`,
-          }),
+          });
+        },
       },
     );
   }
@@ -222,6 +233,7 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
           ))}
         </ChipGroup>
         <ChipGroup aria-label="Lọc theo thanh toán">
+          <span className="text-label text-ink-muted">Thanh toán:</span>
           {payChips.map((chip) => (
             <Chip key={chip.label} pressed={filters.pay === chip.pay} onClick={() => change({ pay: chip.pay })}>
               {chip.label}
@@ -237,6 +249,22 @@ function BoardScreen({ branchId, filters, onFiltersChange }: OrderBoardProps) {
 
       {notice ? <FormAlert tone={notice.tone}>{notice.text}</FormAlert> : null}
       {outcome ? <BulkOutcomeNotice outcome={outcome} branchId={branchId} /> : null}
+      {refused ? (
+        <PrepaymentDialog
+          orderCode={refused.item.orderCode}
+          verb={refused.action === "START_PREPARING" ? "bắt đầu pha" : "xác nhận"}
+          shortfall={refused.shortfall}
+          onClose={() => setRefused(null)}
+          // The Board item has no payment id: the Order detail links on to its payment.
+          next={
+            <Button asChild>
+              <Link to="/branches/$branchId/orders/$orderId" params={{ branchId, orderId: refused.item.orderId }}>
+                Mở đơn
+              </Link>
+            </Button>
+          }
+        />
+      ) : null}
 
       {onPage.length > 0 ? (
         <div
@@ -380,9 +408,16 @@ function StatusCell({ item }: { item: OrderBoardItem }) {
   );
 }
 
+/** The payment, or for a QR Order not yet preparing, whether its prepayment allows the next step (D3j screen 37). */
 function PaymentBadge({ item }: { item: OrderBoardItem }) {
-  const payment = paymentLabel(item.payment.method, item.payment.settlementStatus);
-  return <StatusBadge tone={payment.tone}>{payment.label}</StatusBadge>;
+  const prepayment = prepaymentState(item);
+  const payment = prepayment ?? paymentLabel(item.payment.method, item.payment.settlementStatus);
+  return (
+    <span className="grid justify-items-start gap-0.5">
+      <StatusBadge tone={payment.tone}>{payment.label}</StatusBadge>
+      {prepayment?.hint ? <span className="text-caption text-ink-muted">{prepayment.hint}</span> : null}
+    </span>
+  );
 }
 
 interface RowActionProps {

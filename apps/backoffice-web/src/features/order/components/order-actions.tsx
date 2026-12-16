@@ -1,11 +1,14 @@
 import { Button, Dialog } from "@hayi/ui";
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { errorCode } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { useWorkspace } from "../../../lib/workspace";
 import type { BranchOrderDetail, StaffOrderAction } from "../api/orders";
 import { actionLabel, doneLabel, failureReason } from "../order-board";
+import { type PrepaymentShortfall, prepaymentShortfall } from "../../payment/payment-actions";
 import { CancelDialog, OverrideDialog, useOrderCommand } from "./order-commands";
+import { PrepaymentDialog } from "./prepayment-dialog";
 
 type Notice = { tone: "success" | "danger" | "warning"; text: string };
 type Open = "cancel" | "override" | null;
@@ -30,6 +33,7 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
   const [open, setOpen] = useState<Open>(null);
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [pending, setPending] = useState<StaffOrderAction | null>(null);
+  const [refused, setRefused] = useState<{ action: StaffOrderAction; shortfall: PrepaymentShortfall } | null>(null);
 
   function run(action: StaffOrderAction, body?: Parameters<typeof command.mutate>[0]["body"]) {
     if (command.isPending) return;
@@ -45,6 +49,11 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
         },
         onError: (error) => {
           const code = errorCode(error);
+          const shortfall = prepaymentShortfall(error);
+          if (shortfall) {
+            setRefused({ action, shortfall });
+            return;
+          }
           if (action === "MARK_READY" && code === "CHECKLIST_INCOMPLETE" && !body?.override) {
             if (permissions.has("ORDER_READY_OVERRIDE")) {
               setOpen("override");
@@ -72,6 +81,23 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
   return (
     <>
       {notice ? <FormAlert tone={notice.tone}>{notice.text}</FormAlert> : null}
+      {refused ? (
+        <PrepaymentDialog
+          orderCode={order.orderCode}
+          verb={refused.action === "START_PREPARING" ? "bắt đầu pha" : "xác nhận"}
+          shortfall={refused.shortfall}
+          onClose={() => setRefused(null)}
+          next={
+            permissions.has("PAYMENT_VIEW") ? (
+              <Button asChild>
+                <Link to="/branches/$branchId/payments/$paymentId" params={{ branchId, paymentId: order.payment.paymentId }}>
+                  Mở thanh toán
+                </Link>
+              </Button>
+            ) : null
+          }
+        />
+      ) : null}
       {order.allowedActions.length === 0 ? (
         <p className="text-caption text-ink-muted">Không còn thao tác nào cho đơn này.</p>
       ) : (

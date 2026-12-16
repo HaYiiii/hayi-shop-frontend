@@ -32,7 +32,7 @@ export function paymentLabel(method: PaymentMethod, settlement: SettlementStatus
     case "PAID":
       return { label: method === "PAY_AT_STORE" ? "Đã thu tại quầy" : "Đã chuyển khoản", tone: "success" };
     case "PARTIALLY_PAID":
-      return { label: "Đã trả một phần", tone: "warning" };
+      return { label: "Trả một phần", tone: "warning" };
     case "PARTIALLY_REFUNDED":
       return { label: "Đã hoàn một phần", tone: "neutral" };
     case "REFUNDED":
@@ -44,6 +44,24 @@ export function paymentLabel(method: PaymentMethod, settlement: SettlementStatus
         ? { label: "Trả tại quầy · chưa thu", tone: "neutral" }
         : { label: "Chờ chuyển khoản", tone: "warning" };
   }
+}
+
+export interface PrepaymentState extends Label {
+  /** Why confirm / start-preparing is missing, under the badge; `null` when nothing blocks. */
+  hint: string | null;
+}
+
+/**
+ * D3j screen 37: whether a QR Order's prepayment lets it be confirmed or prepared (the server's projection,
+ * Decision C). `null` when the plain payment badge says enough: paid at the counter, or past start-preparing.
+ */
+export function prepaymentState(item: Pick<OrderBoardItem, "status" | "payment">): PrepaymentState | null {
+  const { payment, status } = item;
+  if (payment.method === "PAY_AT_STORE" || (status !== "PENDING" && status !== "CONFIRMED")) return null;
+  if (payment.eligibleForConfirmation) return { label: "Đủ trả trước", tone: "success", hint: null };
+  if (payment.ineligibleReasons.includes("PAYMENT_PENDING_VERIFICATION"))
+    return { label: "Chờ kiểm tra chuyển khoản", tone: "info", hint: status === "PENDING" ? "Kiểm tra khoản chuyển trước khi xác nhận." : "Kiểm tra khoản chuyển trước khi pha." };
+  return { label: "Chưa đủ trả trước", tone: "warning", hint: status === "PENDING" ? "Cần đủ trả trước để xác nhận." : "Cần thu đủ trước khi pha." };
 }
 
 const actionLabels: Record<StaffOrderAction, string> = {
@@ -111,7 +129,9 @@ export function failureReason(code: string | null | undefined): string {
     case "ORDER_INVALID_TRANSITION":
       return "đơn vừa đổi trạng thái ở nơi khác";
     case "PREPAYMENT_NOT_SATISFIED":
-      return "chưa đủ điều kiện thanh toán trước";
+      return "chưa đủ tiền trả trước";
+    case "ORDER_CANCEL_REFUND_REQUIRED":
+      return "đơn đã có tiền được xác minh, cần hoàn tiền trước khi huỷ (chưa làm được trên hệ thống)";
     case "CHECKLIST_INCOMPLETE":
       return "checklist pha chế chưa xong";
     case "CANCEL_REASON_REQUIRED":

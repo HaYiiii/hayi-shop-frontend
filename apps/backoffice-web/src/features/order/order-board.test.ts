@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupBySlot, groupByStatus, isMaskedPhone, paymentLabel, slotCountdown, slotLabel } from "./order-board";
+import { failureReason, groupBySlot, groupByStatus, isMaskedPhone, paymentLabel, prepaymentState, slotCountdown, slotLabel } from "./order-board";
 import { aBoardItem } from "./test/orders";
 
 describe("Order Board helpers", () => {
@@ -36,6 +36,42 @@ describe("Order Board helpers", () => {
   it("names the payment by method and settlement", () => {
     expect(paymentLabel("PAY_AT_STORE", "UNPAID").label).toBe("Trả tại quầy · chưa thu");
     expect(paymentLabel("MANUAL_QR_TRANSFER", "PAID").label).toBe("Đã chuyển khoản");
+  });
+
+  it("shows the prepayment before confirm / start-preparing (D3j screen 37, Decision C)", () => {
+    const qr = (eligible: boolean, reasons: string[], settlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" = "UNPAID") => ({
+      method: "MANUAL_QR_TRANSFER" as const,
+      settlementStatus,
+      workflowState: "PENDING_VERIFICATION",
+      eligibleForConfirmation: eligible,
+      ineligibleReasons: reasons,
+    });
+    expect(prepaymentState(aBoardItem({ payment: qr(false, ["PAYMENT_PENDING_VERIFICATION"]) }))).toEqual({
+      label: "Chờ kiểm tra chuyển khoản",
+      tone: "info",
+      hint: "Kiểm tra khoản chuyển trước khi xác nhận.",
+    });
+    expect(prepaymentState(aBoardItem({ payment: qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID") }))).toEqual({
+      label: "Chưa đủ trả trước",
+      tone: "warning",
+      hint: "Cần đủ trả trước để xác nhận.",
+    });
+    expect(prepaymentState(aBoardItem({ status: "CONFIRMED", payment: qr(false, ["PREPAYMENT_NOT_SATISFIED"]) }))?.hint).toBe(
+      "Cần thu đủ trước khi pha.",
+    );
+    expect(prepaymentState(aBoardItem({ payment: qr(true, [], "PAID") }))).toEqual({ label: "Đủ trả trước", tone: "success", hint: null });
+    // Paid at the counter, or past start-preparing: the plain payment badge says enough.
+    expect(prepaymentState(aBoardItem())).toBeNull();
+    expect(prepaymentState(aBoardItem({ status: "PREPARING", payment: qr(true, [], "PAID") }))).toBeNull();
+  });
+
+  it("a partly paid transfer reads 'Trả một phần'", () => {
+    expect(paymentLabel("MANUAL_QR_TRANSFER", "PARTIALLY_PAID").label).toBe("Trả một phần");
+  });
+
+  it("explains the refusals of S7 by code", () => {
+    expect(failureReason("PREPAYMENT_NOT_SATISFIED")).toBe("chưa đủ tiền trả trước");
+    expect(failureReason("ORDER_CANCEL_REFUND_REQUIRED")).toBe("đơn đã có tiền được xác minh, cần hoàn tiền trước khi huỷ (chưa làm được trên hệ thống)");
   });
 
   it("tells a masked phone from a full one", () => {
