@@ -141,13 +141,15 @@ const qr = (eligible: boolean, reasons: string[], settlementStatus: string) => (
   ineligibleReasons: reasons,
 });
 
+const slotEnds: Record<string, string> = { "14:30": "15:00", "15:00": "15:30", "15:30": "16:00", "16:00": "16:30" };
+
 const boardItem = (orderId: string, orderCode: string, recipientName: string, status: string, slotStart: string, pay: object, allowedActions: string[]) => ({
   orderId,
   orderCode,
   status,
   requestedDate: today,
   slotStart,
-  slotEnd: `${slotStart.slice(0, 3)}${slotStart.endsWith("00") ? "30" : "00"}`,
+  slotEnd: slotEnds[slotStart],
   minutesToSlot: 40,
   isLate: false,
   itemCount: 2,
@@ -160,10 +162,10 @@ const boardItem = (orderId: string, orderCode: string, recipientName: string, st
 });
 
 const board = [
-  boardItem("o-1", "HY251218K7Q2M", "Chị Hà", "PENDING", "15:00", qr(true, [], "PAID"), ["CONFIRM", "CANCEL"]),
-  boardItem("o-3", "HY251218M9C1R", "Anh Huy", "PENDING", "16:00", qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID"), ["CANCEL"]),
-  boardItem("o-2", "HY251218P3D8X", "Chị My", "PENDING", "15:30", qr(false, ["PAYMENT_PENDING_VERIFICATION"], "UNPAID"), ["CANCEL"]),
   boardItem("o-5", "HY251218R8K3W", "Chị Lan", "CONFIRMED", "14:30", qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID"), ["CANCEL"]),
+  boardItem("o-1", "HY251218K7Q2M", "Chị Hà", "PENDING", "15:00", qr(true, [], "PAID"), ["CONFIRM", "CANCEL"]),
+  boardItem("o-2", "HY251218P3D8X", "Chị My", "PENDING", "15:30", qr(false, ["PAYMENT_PENDING_VERIFICATION"], "UNPAID"), ["CANCEL"]),
+  boardItem("o-3", "HY251218M9C1R", "Anh Huy", "PENDING", "16:00", qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID"), ["CANCEL"]),
 ];
 
 /** A phone screenshot of a bank app, drawn as SVG (the storage serves the customer's file as it is). */
@@ -237,10 +239,11 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
   });
 }
 
-async function shot(page: Page, name: string) {
+/** A modal's backdrop covers only the viewport, so shots with a dialog open pass `fullPage = false`. */
+async function shot(page: Page, name: string, fullPage = true) {
   if (!process.env.SHOTS_DIR) return;
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage: true });
+  await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -317,5 +320,5 @@ test("The Board shows each Order's prepayment and explains a refused confirm (FE
   await expect(dialog).toContainText("Còn thiếu");
   await expect(dialog).toContainText("15.000");
   await expect(dialog.getByRole("link", { name: "Mở đơn" })).toHaveAttribute("href", "/branches/q1/orders/o-1");
-  await shot(page, "37b-confirm-refused");
+  await shot(page, "37b-confirm-refused", false);
 });
