@@ -26,6 +26,7 @@ export function aTransaction(overrides: Partial<BranchPaymentTransaction> = {}):
     transactionCode: "HYPAY7K2M9",
     method: "MANUAL_QR_TRANSFER",
     amount: 115000,
+    receivedAmount: null,
     status: "CUSTOMER_REPORTED",
     customerReportedAt: "2026-12-15T05:06:00Z",
     verifiedAt: null,
@@ -60,6 +61,7 @@ export function aBranchPayment(overrides: Partial<BranchPayment> = {}): BranchPa
       aTransaction({ transactionId: "t-0", transactionCode: "HYPAY3B8R1", status: "EXPIRED", customerReportedAt: null, expiresAt: "2026-12-15T05:02:00Z", hasEvidence: false }),
       aTransaction(),
     ],
+    holds: [],
     version: 3,
     ...overrides,
   };

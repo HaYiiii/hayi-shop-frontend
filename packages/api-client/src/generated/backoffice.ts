@@ -2028,7 +2028,7 @@ export interface paths {
         /**
          * Cancel many Orders
          * @description Bulk `cancel` (`ORDER_CANCEL`; after `PREPARING` each Order also needs `ORDER_CANCEL_PRIVILEGED` and a `reason`,
-         *     as the single command); as `bulk/confirm`. Requires `X-CSRF-Token`.
+         *     as the single command); as `bulk/confirm`. An Order holding verified money fails with `ORDER_CANCEL_REFUND_REQUIRED` (Decision BI13). Requires `X-CSRF-Token`.
          */
         post: operations["bulkCancelBranchOrders"];
         delete?: never;
@@ -2157,7 +2157,7 @@ export interface paths {
          *     (missing → `422 CANCEL_REASON_REQUIRED`). Once `PREPARING` or `READY` it is exceptional: `ORDER_CANCEL_PRIVILEGED`
          *     (missing → `403 PERMISSION_DENIED`) and a `reason` (missing → `422 CANCEL_REASON_REQUIRED`). Same consequences as
          *     T5: the slot is released, a Payment with nothing collected becomes `CANCELLED`, `OrderCancelled` is published.
-         *     Audited. `COMPLETED` / `CANCELLED` → `409 ORDER_INVALID_TRANSITION`. Requires `X-CSRF-Token`.
+         *     Audited. `COMPLETED` / `CANCELLED` → `409 ORDER_INVALID_TRANSITION`; an Order whose Payment holds verified money → `409 ORDER_CANCEL_REFUND_REQUIRED` until S8 Refunds (Decision BI13). Requires `X-CSRF-Token`.
          */
         post: operations["cancelBranchOrder"];
         delete?: never;
@@ -2318,9 +2318,8 @@ export interface paths {
          *     (default) sorts by `requestedDate`, `slotStart`, `placedAt`; `view=STATUS` by lifecycle order, then slot. Filters
          *     combine with AND; `paymentState` is the Payment `settlementStatus`. `q`: exactly 4 digits → the last 4 digits of
          *     the recipient phone; otherwise the `orderCode`, case-insensitive, as a prefix when ≥ 6 characters. Offset paged
-         *     (README §5). `payment` is a projection of the Payment (Decision C): with `PAY_AT_STORE` only (S6) every Order
-         *     is `eligibleForConfirmation`. `checklistProgress.total` counts cups; `done` stays 0 until the checklist (BE #139).
-         *     `allowedActions` follow the state and the caller's permissions at this Branch (§3.2). The phone is always masked
+         *     (README §5). `payment` is a projection of the Payment (Decision C, Payment §9.12): `eligibleForConfirmation` is true for `NOT_REQUIRED`, or once the verified net paid covers the required prepayment; a reported transfer does not count (`ineligibleReasons` `PAYMENT_PENDING_VERIFICATION`, otherwise `PREPAYMENT_NOT_SATISFIED`). `checklistProgress.total` counts cups; `done` stays 0 until the checklist (BE #139).
+         *     `allowedActions` follow the state, the prepayment (`CONFIRM` / `START_PREPARING` only when eligible) and the caller's permissions at this Branch (§3.2). The phone is always masked
          *     on the Board.
          */
         get: operations["listBranchOrders"];
@@ -2360,7 +2359,7 @@ export interface paths {
          *     Payment, not a Payment state: `PENDING_VERIFICATION` (a `CUSTOMER_REPORTED` transaction), `PARTIALLY_PAID`
          *     (settlement status), `REVIEW_REQUIRED` (workflow state), `PAYMENT_EXPIRING` (due within
          *     `hayi.payment.review.expiring-window`, default 5 minutes, with the deposit still missing), `OVERPAYMENT` (verified net paid above payable), `UNDERPAYMENT` (a verified transfer
-         *     and the deposit still short). `STAFF_HOLD` comes with holds (BE #165) and refund labels with S8; cancelled or
+         *     and the deposit still short), `STAFF_HOLD` (an active hold, Decision BJ); refund labels come with S8; cancelled or
          *     refunded Payments are not listed. Only Payments with a label (or `label`), by `paymentDueAt` (none last), then
          *     creation. Offset paged (README §5).
          *     `reportedTransactions[].evidenceUsedElsewhere`: the same evidence is linked to another Payment's transaction.
@@ -2394,6 +2393,155 @@ export interface paths {
         get: operations["getBranchPayment"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/transactions/{transactionId}/verify": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff found the QR transfer in the bank
+         * @description `PAYMENT_VERIFY` at the Branch (API 05 §3.2, Payment §9.7, Decision BI). A `MANUAL_QR_TRANSFER` transaction
+         *     that is `CUSTOMER_REPORTED`, `CREATED` or `EXPIRED` (a late transfer is still money, BD1) becomes `SUCCEEDED`
+         *     with `receivedAmount`, which may differ from the expected `amount`: `paidAmount` grows by exactly that, the
+         *     settlement status follows (`UNPAID` / `PARTIALLY_PAID` / `PAID`) and the labels show `UNDERPAYMENT` /
+         *     `OVERPAYMENT`. `workflowState` becomes `NONE` unless another transfer is still reported or a review still
+         *     waits for the deposit. `providerReference` is unique per method across verify and collect →
+         *     `409 PAYMENT_REFERENCE_DUPLICATE`. Settled or failed transaction, cancelled or refunded Payment →
+         *     `409 PAYMENT_TRANSACTION_INVALID_STATE`. Never confirms the Order (Decision C):
+         *     `orderEligibleForConfirmation` tells the UI whether it may. Audited (`PAYMENT_VERIFY`); signals
+         *     `payment.changed`. Requires `X-CSRF-Token` and `Idempotency-Key`.
+         */
+        post: operations["verifyPaymentTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/transactions/{transactionId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff found no such transfer
+         * @description `PAYMENT_VERIFY` at the Branch (API 05 §3.2, Decision BI). A `CUSTOMER_REPORTED` or `CREATED` transaction
+         *     becomes `FAILED` with `reason`; no money changes and the Payment itself never fails. `workflowState` as for
+         *     verify. Anything else → `409 PAYMENT_TRANSACTION_INVALID_STATE`. Audited (`PAYMENT_REJECT`); signals
+         *     `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional.
+         */
+        post: operations["rejectPaymentTransaction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/collect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff took money at the counter, or a transfer outside the app QR
+         * @description `PAYMENT_VERIFY` at the Branch (API 05 §3.2, Decision BD1, BI). A new `SUCCEEDED` transaction of `amount`:
+         *     `PAY_AT_STORE` (cash; `providerReference` optional) or `MANUAL_QR_TRANSFER` (a transfer not made through the
+         *     app QR; `providerReference` **required** → else `400`). Whatever the Payment's method; more than outstanding is
+         *     taken (`OVERPAYMENT`). Reference dedup and settlement as for verify. Cancelled or refunded Payment →
+         *     `409 PAYMENT_TRANSACTION_INVALID_STATE`. Audited (`PAYMENT_COLLECT`); signals `payment.changed`. Requires
+         *     `X-CSRF-Token` and `Idempotency-Key`.
+         */
+        post: operations["collectPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff pause the review auto-cancel of a Payment
+         * @description `PAYMENT_HOLD` at the Branch (API 05 §3.3, Payment §9.8, Decision BJ). While the hold is active (not released,
+         *     `holdUntil` ahead) the Payment Review Auto-cancel job leaves the Order alone; the hold never moves the review
+         *     expiry. `reason` is required (1–500 after trimming) and `holdUntil` must be in the future, else
+         *     `400 VALIDATION_FAILED` (`reason` `REQUIRED` / `TOO_LONG`, `holdUntil` `MUST_BE_FUTURE`). Only an open Payment
+         *     (`UNPAID` / `PARTIALLY_PAID`) takes a hold → else `409 PAYMENT_TRANSACTION_INVALID_STATE`. The Payment shows
+         *     the label `STAFF_HOLD` and the hold in `holds`. Audited (`PAYMENT_HOLD`); signals `payment.changed`. Requires
+         *     `X-CSRF-Token`.
+         */
+        post: operations["placePaymentHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/holds/{holdId}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                holdId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff end a hold
+         * @description `PAYMENT_HOLD` at the Branch (API 05 §3.3, Decision BJ6). An active hold ends now; the auto-cancel job may then
+         *     cancel the Order on its next run if the review has expired. A hold already released or past its `holdUntil`
+         *     → `200` with nothing changed. A hold that does not exist on this Payment → `404 PAYMENT_HOLD_NOT_FOUND`.
+         *     Audited (`PAYMENT_HOLD_RELEASE`); signals `payment.changed`. Requires `X-CSRF-Token`.
+         */
+        post: operations["releasePaymentHold"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2624,6 +2772,8 @@ export interface components {
             paymentDueAt: string | null;
             labels: components["schemas"]["PaymentReviewLabel"][];
             transactions: components["schemas"]["BranchPaymentTransaction"][];
+            /** @description The active holds (Decision BJ7); empty when none. */
+            holds: components["schemas"]["BranchPaymentHold"][];
             /** Format: int64 */
             version: number;
         };
@@ -2633,8 +2783,16 @@ export interface components {
             transactionCode: string;
             /** @enum {string} */
             method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
-            /** Format: int64 */
+            /**
+             * Format: int64
+             * @description What was asked.
+             */
             amount: number;
+            /**
+             * Format: int64
+             * @description What arrived, once verified or collected (Decision BI).
+             */
+            receivedAmount: number | null;
             /** @enum {string} */
             status: "CREATED" | "PENDING" | "CUSTOMER_REPORTED" | "PROCESSING" | "SUCCEEDED" | "FAILED" | "EXPIRED" | "CANCELLED" | "REVERSED";
             /** Format: date-time */
@@ -2646,6 +2804,57 @@ export interface components {
             hasEvidence: boolean;
             providerReference: string | null;
             failureReason: string | null;
+        };
+        VerifyTransactionRequest: {
+            /**
+             * Format: int64
+             * @description What arrived; may differ from the expected amount.
+             */
+            receivedAmount: number;
+            /** @description The bank reference, e.g. `FT25284123456`; trimmed. */
+            providerReference: string;
+            note?: string | null;
+        };
+        RejectTransactionRequest: {
+            reason: string;
+        };
+        CollectPaymentRequest: {
+            /** @enum {string} */
+            method: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
+            /** Format: int64 */
+            amount: number;
+            /** @description Required for `MANUAL_QR_TRANSFER` (Decision BD1). */
+            providerReference?: string | null;
+            note?: string | null;
+        };
+        PaymentSettled: {
+            payment: components["schemas"]["BranchPayment"];
+            /** @description Payment §9.12 — no deposit asked, or the verified net paid covers it. The Order is not confirmed (Decision C). */
+            orderEligibleForConfirmation: boolean;
+        };
+        PlacePaymentHoldRequest: {
+            /** @description Why Staff hold the Payment; trimmed. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description When the hold ends by itself; must be in the future.
+             */
+            holdUntil: string;
+        };
+        PaymentHoldResult: {
+            payment: components["schemas"]["BranchPayment"];
+        };
+        /** @description An active Staff hold (Decision BJ7). */
+        BranchPaymentHold: {
+            /** Format: uuid */
+            holdId: string;
+            reason: string;
+            /** Format: date-time */
+            holdUntil: string;
+            /** Format: uuid */
+            heldByUserId: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         /** @description API 06 §2. */
         DownloadLink: {
@@ -8285,7 +8494,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `ORDER_CANCEL_REFUND_REQUIRED`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -8503,7 +8712,7 @@ export interface operations {
                 status?: components["schemas"]["OrderStatus"][];
                 requestedDate?: string;
                 slotStart?: string;
-                /** @description Only Orders whose Payment is in these settlement statuses. */
+                /** @description Only Orders whose Payment is in these settlement statuses. Accepted only together with `requestedDate` (user decision 2026-12-14), else `400 VALIDATION_FAILED` (`requestedDate` `REQUIRED`). */
                 paymentState?: components["schemas"]["SettlementStatus"][];
                 q?: string;
                 page?: number;
@@ -8667,6 +8876,297 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description `PAYMENT_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    verifyPaymentTransaction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyTransactionRequest"];
+            };
+        };
+        responses: {
+            /** @description The Payment after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSettled"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` or `PAYMENT_TRANSACTION_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE`, `PAYMENT_REFERENCE_DUPLICATE`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rejectPaymentTransaction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                transactionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectTransactionRequest"];
+            };
+        };
+        responses: {
+            /** @description The Payment after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSettled"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` or `PAYMENT_TRANSACTION_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    collectPayment: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CollectPaymentRequest"];
+            };
+        };
+        responses: {
+            /** @description The Payment after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentSettled"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE`, `PAYMENT_REFERENCE_DUPLICATE`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    placePaymentHold: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlacePaymentHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description The Payment with its new hold. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentHoldResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_TRANSACTION_INVALID_STATE` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    releasePaymentHold: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+                holdId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Payment after the release. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaymentHoldResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` or `PAYMENT_HOLD_NOT_FOUND` */
             404: {
                 headers: {
                     [name: string]: unknown;
