@@ -235,7 +235,7 @@ describe("Commands on the board (D3i screens 8, 31)", () => {
       staff(),
     );
     await user.click(await screen.findByRole("button", { name: "Chỉ xem khung này" }));
-    await user.click(screen.getByRole("button", { name: "Chưa thanh toán" }));
+    await user.click(screen.getByRole("button", { name: "Chưa trả" }));
     await waitFor(() => expect(router.state.location.search).toEqual({ slot: "14:30", pay: "UNPAID" }));
     expect([queries.at(-1)!.get("slotStart"), queries.at(-1)!.get("paymentState")]).toEqual(["14:30", "UNPAID"]);
 

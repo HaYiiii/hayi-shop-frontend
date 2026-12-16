@@ -17,7 +17,7 @@ export const Route = createFileRoute("/_app/branches/$branchId/orders/")({
       status: statusOrder.find((s) => s === search.status),
       date: typeof search.date === "string" && ISO_DATE.test(search.date) ? search.date : undefined,
       slot: typeof search.slot === "string" && SLOT.test(search.slot) ? search.slot : undefined,
-      pay: search.pay === "UNPAID" || search.pay === "PAID" ? search.pay : undefined,
+      pay: search.pay === "UNPAID" || search.pay === "PARTIALLY_PAID" || search.pay === "PAID" ? search.pay : undefined,
       q: typeof search.q === "string" && search.q.trim() ? search.q.trim().slice(0, 32) : undefined,
       page: Number.isInteger(page) && page > 0 ? page : undefined,
     };

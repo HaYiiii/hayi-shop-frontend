@@ -13,13 +13,14 @@ import { slotLabel } from "../../order/order-board";
 import { type BranchPayment, type BranchPaymentTransaction, branchPaymentQuery, evidenceLinkQuery } from "../api/payment-review";
 import { dueText, outstandingDeposit, prepaymentLabel, reviewLabel, transactionStatus } from "../payment-review";
 import { useNow } from "../use-now";
+import { HoldBanner, PaymentActions } from "./payment-actions";
 
 interface PaymentDetailProps {
   branchId: string;
   paymentId: string;
 }
 
-/** D3j screen 34: one Payment for Staff, its transactions and the customer's screenshot (API 05 §3.2). Read-only. */
+/** D3j screens 34–35: one Payment for Staff, its transactions, the customer's screenshot and the actions (API 05 §3.2–§3.3). */
 export function PaymentDetail(props: PaymentDetailProps) {
   return (
     <PermissionGuard permission="PAYMENT_VIEW">
@@ -111,6 +112,7 @@ function Detail({ payment, branchId }: { payment: BranchPayment; branchId: strin
 
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div className="grid min-w-0 gap-4">
+          <HoldBanner branchId={branchId} payment={payment} />
           <Card role="region" aria-labelledby="pay-tx" className="gap-3 p-5">
             <h2 id="pay-tx" className="text-title">
               Giao dịch
@@ -139,7 +141,9 @@ function Detail({ payment, branchId }: { payment: BranchPayment; branchId: strin
           {selected ? <Evidence key={selected.transactionId} branchId={branchId} paymentId={payment.paymentId} tx={selected} /> : null}
         </div>
 
-        <Facts payment={payment} branchId={branchId} canSeeOrder={canSeeOrder} />
+        <Facts payment={payment} branchId={branchId} canSeeOrder={canSeeOrder}>
+          <PaymentActions branchId={branchId} payment={payment} tx={selected} />
+        </Facts>
       </div>
     </>
   );
@@ -247,11 +251,19 @@ function EvidenceViewer({ branchId, paymentId, tx }: { branchId: string; payment
   );
 }
 
-function Facts({ payment, branchId, canSeeOrder }: { payment: BranchPayment; branchId: string; canSeeOrder: boolean }) {
+interface FactsProps {
+  payment: BranchPayment;
+  branchId: string;
+  canSeeOrder: boolean;
+  /** The actions under the amounts (D3j screens 34–35). */
+  children?: ReactNode;
+}
+
+function Facts({ payment, branchId, canSeeOrder, children }: FactsProps) {
   const now = useNow();
   const due = dueText(payment.paymentDueAt, now, payment.labels.includes("STAFF_HOLD"));
   return (
-    <Card role="complementary" aria-label="Số tiền" className="gap-2 p-5">
+    <Card role="complementary" aria-label="Số tiền" className="gap-3.5 p-5">
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-body">
         <Fact label="Yêu cầu trả trước">{prepaymentLabel[payment.prepaymentRequirement]}</Fact>
         <Fact label="Cần trả trước">{formatVnd(payment.requiredPrepaymentAmount)}</Fact>
@@ -260,6 +272,7 @@ function Facts({ payment, branchId, canSeeOrder }: { payment: BranchPayment; bra
         {due ? <Fact label="Hạn thanh toán">{`${due.time} · ${due.note}`}</Fact> : null}
         {canSeeOrder ? <PickupFact branchId={branchId} orderId={payment.orderId} /> : null}
       </dl>
+      {children}
     </Card>
   );
 }

@@ -2505,7 +2505,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `ORDER_SELF_CANCEL_NOT_ALLOWED`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
+            /** @description `ORDER_SELF_CANCEL_NOT_ALLOWED`, `ORDER_CANCEL_REFUND_REQUIRED` (verified money held until S8 Refunds, Decision BI13), `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` (with `Retry-After`) */
             409: {
                 headers: {
                     [name: string]: unknown;

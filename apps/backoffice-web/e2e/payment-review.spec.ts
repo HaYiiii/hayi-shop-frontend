@@ -1,20 +1,23 @@
 import { type Page, expect, test } from "@playwright/test";
 
 /**
- * Payment Review (D3j screens 33–34, FE #124) happy path against a mocked API (no backend): a cashier opens the
- * queue, opens a Payment and looks at the customer's transfer screenshot through its short-lived link.
- * Set SHOTS_DIR to save the screenshots used in the PR.
+ * Payment Review (D3j screens 33–37) happy paths against a mocked API (no backend): a cashier opens the queue, a
+ * Payment and the customer's transfer screenshot (FE #124); verifies the transfer and confirms the Order, and the
+ * Board explains a confirm refused for the prepayment (FE #125). Set SHOTS_DIR to save the screenshots used in the PR.
  */
 
-const me = {
+const viewOnly = ["BRANCH_VIEW", "ORDER_VIEW", "PAYMENT_VIEW"];
+const cashier = [...viewOnly, "PAYMENT_VERIFY", "PAYMENT_HOLD", "ORDER_CONFIRM", "ORDER_CANCEL"];
+
+const meWith = (permissions: string[]) => ({
   userId: "u-c",
   email: "minh@hayi.vn",
   displayName: "Trần Minh",
   mfaEnrolled: true,
   storeRoles: [],
   storePermissions: [],
-  branches: [{ branchId: "q1", roles: ["CASHIER"], permissions: ["BRANCH_VIEW", "ORDER_VIEW", "PAYMENT_VIEW"] }],
-};
+  branches: [{ branchId: "q1", roles: ["CASHIER"], permissions }],
+});
 
 const branch = { branchId: "q1", branchCode: "Q1-LELOI", name: "Quận 1 · Lê Lợi", status: "ACTIVE", timezone: "Asia/Ho_Chi_Minh" };
 
@@ -107,11 +110,63 @@ const payment = {
   paymentDueAt: at(2),
   labels: ["PENDING_VERIFICATION", "PAYMENT_EXPIRING"],
   transactions: [
-    { transactionId: "t-0", transactionCode: "HYPAY3B8R1", method: "MANUAL_QR_TRANSFER", amount: 115000, status: "EXPIRED", customerReportedAt: null, verifiedAt: null, expiresAt: at(-16), hasEvidence: false, providerReference: null, failureReason: null },
-    { transactionId: "t-1", transactionCode: "HYPAY7K2M9", method: "MANUAL_QR_TRANSFER", amount: 115000, status: "CUSTOMER_REPORTED", customerReportedAt: at(-12), verifiedAt: null, expiresAt: at(-3), hasEvidence: true, providerReference: null, failureReason: null },
+    { transactionId: "t-0", transactionCode: "HYPAY3B8R1", method: "MANUAL_QR_TRANSFER", amount: 115000, receivedAmount: null, status: "EXPIRED", customerReportedAt: null, verifiedAt: null, expiresAt: at(-16), hasEvidence: false, providerReference: null, failureReason: null },
+    { transactionId: "t-1", transactionCode: "HYPAY7K2M9", method: "MANUAL_QR_TRANSFER", amount: 115000, receivedAmount: null, status: "CUSTOMER_REPORTED", customerReportedAt: at(-12), verifiedAt: null, expiresAt: at(-3), hasEvidence: true, providerReference: null, failureReason: null },
   ],
+  holds: [],
   version: 3,
 };
+
+/** The Payment once the cashier verified the full amount (Decision BI). */
+const paid = {
+  ...payment,
+  paidAmount: 115000,
+  verifiedNetPaidAmount: 115000,
+  outstandingAmount: 0,
+  settlementStatus: "PAID",
+  workflowState: "NONE",
+  labels: [],
+  transactions: [
+    payment.transactions[0],
+    { ...payment.transactions[1], status: "SUCCEEDED", receivedAmount: 115000, verifiedAt: at(0), providerReference: "FT25284123456" },
+  ],
+  version: 4,
+};
+
+const qr = (eligible: boolean, reasons: string[], settlementStatus: string) => ({
+  method: "MANUAL_QR_TRANSFER",
+  settlementStatus,
+  workflowState: "PENDING_VERIFICATION",
+  eligibleForConfirmation: eligible,
+  ineligibleReasons: reasons,
+});
+
+const slotEnds: Record<string, string> = { "14:30": "15:00", "15:00": "15:30", "15:30": "16:00", "16:00": "16:30" };
+
+const boardItem = (orderId: string, orderCode: string, recipientName: string, status: string, slotStart: string, pay: object, allowedActions: string[]) => ({
+  orderId,
+  orderCode,
+  status,
+  requestedDate: today,
+  slotStart,
+  slotEnd: slotEnds[slotStart],
+  minutesToSlot: 40,
+  isLate: false,
+  itemCount: 2,
+  grandTotal: 115000,
+  recipientName,
+  recipientPhoneMasked: "090****218",
+  payment: pay,
+  checklistProgress: { done: 0, total: 2 },
+  allowedActions,
+});
+
+const board = [
+  boardItem("o-5", "HY251218R8K3W", "Chị Lan", "CONFIRMED", "14:30", qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID"), ["CANCEL"]),
+  boardItem("o-1", "HY251218K7Q2M", "Chị Hà", "PENDING", "15:00", qr(true, [], "PAID"), ["CONFIRM", "CANCEL"]),
+  boardItem("o-2", "HY251218P3D8X", "Chị My", "PENDING", "15:30", qr(false, ["PAYMENT_PENDING_VERIFICATION"], "UNPAID"), ["CANCEL"]),
+  boardItem("o-3", "HY251218M9C1R", "Anh Huy", "PENDING", "16:00", qr(false, ["PREPAYMENT_NOT_SATISFIED"], "PARTIALLY_PAID"), ["CANCEL"]),
+];
 
 /** A phone screenshot of a bank app, drawn as SVG (the storage serves the customer's file as it is). */
 const screenshot = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="640" viewBox="0 0 360 640">
@@ -127,19 +182,25 @@ const screenshot = `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="
 const orderDetail = {
   orderId: "o-1",
   orderCode: "HY251218K7Q2M",
+  status: "PENDING",
   fulfillment: { requestedDate: today, slotStart: "15:00", slotEnd: "15:30" },
 };
 
 let links = 0;
+/** What the mocked API was sent, by route key. */
+let sent: Map<string, { body: unknown; key: string | null }>;
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false) {
   links = 0;
+  sent = new Map();
+  let current: object = payment;
   await page.route("https://storage.test/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: screenshot }));
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
     const key = `${request.method()} ${url.pathname.replace(/.*\/api\/backoffice\/v1/, "")}`;
-    if (key === "GET /auth/me") return route.fulfill({ json: me });
+    if (request.method() === "POST") sent.set(key, { body: request.postDataJSON(), key: request.headers()["idempotency-key"] ?? null });
+    if (key === "GET /auth/me") return route.fulfill({ json: meWith(permissions) });
     if (key === "GET /branches") return route.fulfill({ json: { items: [branch] } });
     if (key === "GET /branches/q1/events") return route.fulfill({ status: 204 });
     if (key === "GET /branches/q1/payment-review-queue") {
@@ -147,7 +208,28 @@ async function mockApi(page: Page) {
       const items = label ? queue.filter((i) => i.labels.includes(label)) : queue;
       return route.fulfill({ json: { items, page: { number: 0, size: 50, totalItems: items.length, totalPages: 1 } } });
     }
-    if (key === "GET /branches/q1/payments/p-1") return route.fulfill({ json: payment });
+    if (key === "GET /branches/q1/payments/p-1") return route.fulfill({ json: current });
+    if (key === "POST /branches/q1/payments/p-1/transactions/t-1/verify") {
+      current = paid;
+      return route.fulfill({ json: { payment: paid, orderEligibleForConfirmation: true } });
+    }
+    if (key === "POST /branches/q1/orders/o-1/confirm") {
+      // The prepayment changed after the Board loaded: the server refuses with the amounts (API 04 §3.2).
+      if (refuseConfirm)
+        return route.fulfill({
+          status: 422,
+          contentType: "application/problem+json",
+          body: JSON.stringify({
+            status: 422,
+            code: "PREPAYMENT_NOT_SATISFIED",
+            requiredPrepaymentAmount: 115000,
+            verifiedNetPaidAmount: 100000,
+            reasons: ["PREPAYMENT_NOT_SATISFIED"],
+          }),
+        });
+      return route.fulfill({ json: { ...orderDetail, status: "CONFIRMED" } });
+    }
+    if (key === "GET /branches/q1/orders") return route.fulfill({ json: { items: board, page: { number: 0, size: 20, totalItems: board.length, totalPages: 1 } } });
     if (key === "GET /branches/q1/orders/o-1") return route.fulfill({ json: orderDetail });
     if (key === "GET /branches/q1/payments/p-1/transactions/t-1/evidence") {
       links += 1;
@@ -157,18 +239,19 @@ async function mockApi(page: Page) {
   });
 }
 
-async function shot(page: Page, name: string) {
+/** A modal's backdrop covers only the viewport, so shots with a dialog open pass `fullPage = false`. */
+async function shot(page: Page, name: string, fullPage = true) {
   if (!process.env.SHOTS_DIR) return;
   await page.waitForTimeout(300);
-  await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage: true });
+  await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png`, fullPage });
 }
 
 test.beforeEach(async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await mockApi(page);
 });
 
 test("Cashier opens the payment queue, a payment and its transfer screenshot", async ({ page }) => {
+  await mockApi(page);
   await page.goto("/branches/q1/payments");
   await expect(page.getByRole("heading", { level: 1, name: "Duyệt thanh toán" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Tất cả 4" })).toHaveAttribute("aria-pressed", "true");
@@ -199,4 +282,43 @@ test("Cashier opens the payment queue, a payment and its transfer screenshot", a
 
   await evidence.getByRole("button", { name: "Xoay" }).click();
   await expect(evidence.getByRole("link", { name: /Mở tab mới/ })).toHaveAttribute("href", /storage\.test\/evidence\/t-1\.svg/);
+});
+
+test("Cashier verifies a reported transfer, then confirms the Order (FE #125)", async ({ page }) => {
+  await mockApi(page, cashier);
+  await page.goto("/branches/q1/payments/p-1");
+  const form = page.getByRole("form", { name: "Xác nhận tiền cho HYPAY7K2M9" });
+  await expect(form.getByLabel("Số tiền thực nhận")).toHaveValue("115.000");
+  await form.getByLabel("Mã giao dịch ngân hàng").fill("FT25284123456");
+  await page.mouse.move(0, 0);
+  await shot(page, "35-payment-actions");
+
+  await form.getByRole("button", { name: "Xác nhận đã nhận tiền" }).click();
+  const result = page.getByRole("status", { name: "Kết quả xác nhận tiền" });
+  await expect(result).toContainText("Đơn đủ điều kiện xác nhận.");
+  const verify = sent.get("POST /branches/q1/payments/p-1/transactions/t-1/verify")!;
+  expect(verify.body).toMatchObject({ receivedAmount: 115000, providerReference: "FT25284123456" });
+  expect(verify.key).toBeTruthy();
+
+  await result.getByRole("button", { name: "Xác nhận đơn" }).click();
+  await expect(page.getByText("Đã xác nhận đơn HY251218K7Q2M.")).toBeVisible();
+  expect(sent.has("POST /branches/q1/orders/o-1/confirm")).toBe(true);
+  await shot(page, "35b-payment-verified");
+});
+
+test("The Board shows each Order's prepayment and explains a refused confirm (FE #125)", async ({ page }) => {
+  await mockApi(page, cashier, true);
+  await page.goto("/branches/q1/orders");
+  await expect(page.getByRole("row", { name: /HY251218K7Q2M/ })).toContainText("Đủ trả trước");
+  await expect(page.getByRole("row", { name: /HY251218M9C1R/ })).toContainText("Chưa đủ trả trước");
+  await expect(page.getByRole("row", { name: /HY251218P3D8X/ })).toContainText("Chờ kiểm tra chuyển khoản");
+  await expect(page.getByRole("row", { name: /HY251218R8K3W/ })).toContainText("Cần thu đủ trước khi pha.");
+  await shot(page, "37-board-prepayment");
+
+  await page.getByRole("button", { name: "Xác nhận đơn HY251218K7Q2M" }).click();
+  const dialog = page.getByRole("alertdialog", { name: "Chưa xác nhận được đơn HY251218K7Q2M" });
+  await expect(dialog).toContainText("Còn thiếu");
+  await expect(dialog).toContainText("15.000");
+  await expect(dialog.getByRole("link", { name: "Mở đơn" })).toHaveAttribute("href", "/branches/q1/orders/o-1");
+  await shot(page, "37b-confirm-refused", false);
 });

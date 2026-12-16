@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { PermissionGuard } from "../../../lib/permission-guard";
+import { useWorkspace } from "../../../lib/workspace";
 import { type BranchOrderDetail, orderDetailQuery } from "../api/orders";
 import { isMaskedPhone, orderStatusLabel, paymentLabel, slotLabel } from "../order-board";
 import { FALLBACK_POLL_MS, useBranchEvents } from "../hooks/use-branch-events";
@@ -70,6 +71,7 @@ function Detail({ order, branchId }: { order: BranchOrderDetail; branchId: strin
   const { requestedDate, slotStart, slotEnd } = order.fulfillment;
   const day = requestedDate === todayInBranch(new Date(), tz) ? "hôm nay" : formatIsoDate(requestedDate);
   const masked = isMaskedPhone(order.recipient.phone);
+  const canSeePayment = useWorkspace().permissions.has("PAYMENT_VIEW");
 
   return (
     <>
@@ -138,7 +140,7 @@ function Detail({ order, branchId }: { order: BranchOrderDetail; branchId: strin
           </Card>
         </div>
 
-        <Card className="gap-2.5 p-5" aria-labelledby="order-actions">
+        <Card role="region" className="gap-2.5 p-5" aria-labelledby="order-actions">
           <h2 id="order-actions" className="text-title">
             Thao tác
           </h2>
@@ -146,6 +148,15 @@ function Detail({ order, branchId }: { order: BranchOrderDetail; branchId: strin
           <StatusBadge tone={payment.tone} className="self-start justify-self-start">
             {payment.label}
           </StatusBadge>
+          {canSeePayment ? (
+            <Link
+              to="/branches/$branchId/payments/$paymentId"
+              params={{ branchId, paymentId: order.payment.paymentId }}
+              className="text-label text-matcha-700 underline-offset-2 hover:underline"
+            >
+              Mở thanh toán
+            </Link>
+          ) : null}
         </Card>
       </div>
     </>
