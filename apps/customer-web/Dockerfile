@@ -26,7 +26,9 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build --chown=node:node /repo/apps/customer-web/.next/standalone ./
 COPY --from=build --chown=node:node /repo/apps/customer-web/.next/static ./apps/customer-web/.next/static
 COPY --from=build --chown=node:node /repo/apps/customer-web/public ./apps/customer-web/public
+# Appends this hop to X-Forwarded-For before Next.js reads the request (Decision AU3, FE #160).
+COPY --from=build --chown=node:node /repo/apps/customer-web/server/forwarded-hop.cjs ./forwarded-hop.cjs
 USER node
 EXPOSE 3000
 # Without HAYI_API_ORIGIN the proxy would fall back to localhost:8080, which is nothing in a container: stop instead.
-CMD ["sh", "-c", ": \"${HAYI_API_ORIGIN:?HAYI_API_ORIGIN is not set: give the backend origin, e.g. -e HAYI_API_ORIGIN=http://backend:8080}\"; exec node apps/customer-web/server.js"]
+CMD ["sh", "-c", ": \"${HAYI_API_ORIGIN:?HAYI_API_ORIGIN is not set: give the backend origin, e.g. -e HAYI_API_ORIGIN=http://backend:8080}\"; exec node --require ./forwarded-hop.cjs apps/customer-web/server.js"]
