@@ -40,7 +40,7 @@ interface RefundPanelProps {
  */
 export function RefundPanel({ branchId, payment }: RefundPanelProps) {
   const { permissions, me } = useWorkspace();
-  const canRequest = permissions.has("REFUND_REQUEST") && payment.verifiedNetPaidAmount > 0;
+  const canRequest = permissions.has("REFUND_REQUEST") && payment.refundableAmount > 0;
   const canDecide = permissions.has("REFUND_APPROVE");
   const request = useRequestRefund(branchId, payment.paymentId);
   const decide = useRefundDecision(branchId, payment.paymentId);
@@ -129,7 +129,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
             </Dialog.Trigger>
           ) : null}
         </div>
-        {open ? <CreateDialog orderCode={payment.orderCode} busy={request.isPending} failure={failure} onCreate={send} /> : null}
+        {open ? <CreateDialog orderCode={payment.orderCode} refundableAmount={payment.refundableAmount} busy={request.isPending} failure={failure} onCreate={send} /> : null}
       </Dialog.Root>
       <Dialog.Root
         open={deciding !== null}
@@ -261,13 +261,20 @@ function RefundRow({ refund, onDecide }: RefundRowProps) {
 
 interface CreateDialogProps {
   orderCode: string;
+  /** What the server says is left to refund (BE #200): the starting amount and the hint. */
+  refundableAmount: number;
   busy: boolean;
   failure: RefundFailure | null;
   onCreate: (body: RefundRequestBody) => void;
 }
 
-function CreateDialog({ orderCode, busy, failure, onCreate }: CreateDialogProps) {
-  const [draft, setDraft] = useState<RefundDraft>({ amount: "", method: "MANUAL_BANK_TRANSFER", reasonCode: undefined, reasonText: "" });
+function CreateDialog({ orderCode, refundableAmount, busy, failure, onCreate }: CreateDialogProps) {
+  const [draft, setDraft] = useState<RefundDraft>(() => ({
+    amount: formatVnd(refundableAmount).replace(/\s*₫$/, ""),
+    method: "MANUAL_BANK_TRANSFER",
+    reasonCode: undefined,
+    reasonText: "",
+  }));
   const [local, setLocal] = useState<RefundErrors>({});
   // A server failure belongs to the draft it answered: typing again clears it.
   const [answered, setAnswered] = useState<RefundFailure | null>(null);
@@ -317,7 +324,7 @@ function CreateDialog({ orderCode, busy, failure, onCreate }: CreateDialogProps)
             aria-invalid={amountError ? true : undefined}
             onChange={(e) => change({ amount: e.currentTarget.value }, "amount")}
           />
-          {amountError ? <Field.Error>{amountError}</Field.Error> : null}
+          {amountError ? <Field.Error>{amountError}</Field.Error> : <Field.Hint>{`Còn hoàn được ${formatVnd(refundableAmount)}.`}</Field.Hint>}
         </Field.Root>
         <fieldset className="grid gap-2">
           <legend className="pb-2 text-label font-semibold">Cách hoàn</legend>

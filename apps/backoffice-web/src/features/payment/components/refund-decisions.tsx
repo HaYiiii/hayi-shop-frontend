@@ -19,7 +19,7 @@ import {
 
 const verbs: Record<RefundDecisionKind, string> = { approve: "duyệt", adjust: "sửa", reject: "từ chối" };
 
-const dialogBox ="max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),480px)] overflow-y-auto overscroll-contain p-6";
+const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),480px)] overflow-y-auto overscroll-contain p-6";
 
 interface DecisionDialogProps {
   kind: RefundDecisionKind;

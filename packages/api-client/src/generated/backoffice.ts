@@ -2886,6 +2886,11 @@ export interface components {
             verifiedNetPaidAmount: number;
             /** Format: int64 */
             outstandingAmount: number;
+            /**
+             * Format: int64
+             * @description What a new Refund may still take: `verifiedNetPaidAmount` − the open refunds (`REQUESTED` / `APPROVED` / `PROCESSING`), never below 0 (API 05 §3.4, BE #200).
+             */
+            refundableAmount: number;
             settlementStatus: components["schemas"]["SettlementStatus"];
             /** @enum {string} */
             workflowState: "NONE" | "PENDING_VERIFICATION" | "REVIEW_REQUIRED";
@@ -9437,7 +9442,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` */
+            /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` with `refundableAmount` and `requestedAmount` (BE #200) */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -9516,7 +9521,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` */
+            /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` with `refundableAmount` and `requestedAmount` (BE #200) */
             422: {
                 headers: {
                     [name: string]: unknown;

@@ -69,6 +69,7 @@ export function aBranchPayment(overrides: Partial<BranchPayment> = {}): BranchPa
     requiredPrepaymentAmount: 115000,
     paidAmount: 0,
     refundedAmount: 0,
+    refundableAmount: 0,
     verifiedNetPaidAmount: 0,
     outstandingAmount: 115000,
     settlementStatus: "UNPAID",

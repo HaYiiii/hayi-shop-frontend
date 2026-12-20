@@ -1,5 +1,5 @@
 import { ApiError } from "@hayi/api-client";
-import { formatBranchDate, formatBranchDayMonth, formatBranchTime } from "@hayi/domain-utils";
+import { formatBranchDate, formatBranchDayMonth, formatBranchTime, formatVnd } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import { parsePrice } from "../catalog/product-form";
 import type { AdjustRefundBody, RefundRequestBody, RejectRefundBody } from "./api/refunds";
@@ -107,7 +107,7 @@ export function refundFailure(error: unknown): RefundFailure {
   if (!(error instanceof ApiError)) return { text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." };
   switch (error.code) {
     case "REFUND_AMOUNT_EXCEEDS_REFUNDABLE":
-      return { field: "amount", text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền." };
+      return exceedsFailure(error);
     case "VALIDATION_FAILED":
       return fieldFailure(error) ?? { text: "Thông tin chưa hợp lệ. Kiểm tra lại các ô rồi gửi lại." };
     case "PAYMENT_NOT_FOUND":
@@ -181,7 +181,7 @@ export function decisionFailure(error: unknown, kind: RefundDecisionKind): Decis
     case "STEP_UP_REQUIRED":
       return { text: stepUpTexts[kind] };
     case "REFUND_AMOUNT_EXCEEDS_REFUNDABLE":
-      return { field: "amount", text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền." };
+      return exceedsFailure(error);
     case "VALIDATION_FAILED": {
       const errors = (error.problem as { errors?: { field?: string; code?: string }[] }).errors ?? [];
       for (const { field, code } of errors) {
@@ -224,4 +224,14 @@ export function isSelfApproved(refund: BranchRefund): boolean {
 /** A system refund for a cancelled Order cannot be rejected, only adjusted then approved (Decision BK5). */
 export function canReject(refund: BranchRefund): boolean {
   return !(refund.requestedByUserId === null && refund.reasonCode === "ORDER_CANCELLED");
+}
+
+/**
+ * `422 REFUND_AMOUNT_EXCEEDS_REFUNDABLE` (API 05 §3.4): the problem carries the server's limit at that moment
+ * (`refundableAmount`, BE #200); the client never computes it. An older answer without it still reads well.
+ */
+function exceedsFailure(error: ApiError): { field: "amount"; text: string } {
+  const limit = (error.problem as { refundableAmount?: unknown }).refundableAmount;
+  if (typeof limit !== "number") return { field: "amount", text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền." };
+  return { field: "amount", text: `Vượt số còn hoàn được: tối đa ${formatVnd(limit)}. Đã tải lại thanh toán.` };
 }
