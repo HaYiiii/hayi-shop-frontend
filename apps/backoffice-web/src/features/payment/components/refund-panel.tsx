@@ -123,7 +123,7 @@ function RefundRow({ refund }: { refund: BranchRefund }) {
       <Table.Cell numeric>{formatVnd(refund.amount)}</Table.Cell>
       <Table.Cell>
         <span className="block">{refundMethod(refund.method)}</span>
-        <span className="block text-caption text-ink-muted">{refund.reasonText ? `${reason} · “${refund.reasonText}”` : reason}</span>
+        <span className="block text-caption break-words text-ink-muted">{refund.reasonText ? `${reason} · “${refund.reasonText}”` : reason}</span>
       </Table.Cell>
       <Table.Cell>
         <span className="grid justify-items-start gap-0.5">
@@ -157,12 +157,15 @@ function CreateDialog({ orderCode, busy, failure, onCreate }: CreateDialogProps)
     setAnswered(failure);
   };
 
-  function submit(event: FormEvent) {
+  function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const result = validateRefund(draft);
     if (!result.ok) {
       setLocal(result.errors);
+      // Focus the first field in error, in form order.
+      const first = (["amount", "reasonCode", "reasonText"] as const).find((f) => result.errors[f]);
+      if (first) event.currentTarget.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
       return;
     }
     setLocal({});
@@ -241,6 +244,7 @@ function CreateDialog({ orderCode, busy, failure, onCreate }: CreateDialogProps)
           </Field.Label>
           <Field.Textarea
             name="reasonText"
+            autoComplete="off"
             maxLength={REFUND_TEXT_MAX}
             value={draft.reasonText}
             aria-invalid={textError ? true : undefined}

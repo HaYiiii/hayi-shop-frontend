@@ -145,6 +145,7 @@ describe("Create a refund (D3k screen 39)", () => {
     await user.click(dialog.getByRole("button", { name: "Tạo yêu cầu hoàn" }));
     expect(dialog.getByText("Nhập số tiền hoàn, lớn hơn 0.")).toBeInTheDocument();
     expect(dialog.getByText("Chọn lý do hoàn tiền.")).toBeInTheDocument();
+    expect(dialog.getByLabelText("Số tiền hoàn")).toHaveFocus();
     await user.type(dialog.getByLabelText("Số tiền hoàn"), "10000");
     await user.click(dialog.getByRole("radio", { name: "Khác" }));
     await user.click(dialog.getByRole("button", { name: /^Tạo yêu cầu hoàn/ }));
