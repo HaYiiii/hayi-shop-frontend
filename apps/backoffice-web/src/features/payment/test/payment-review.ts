@@ -1,4 +1,23 @@
-import type { BranchPayment, BranchPaymentTransaction, PaymentReviewItem } from "../api/payment-review";
+import type { BranchPayment, BranchPaymentTransaction, BranchRefund, PaymentReviewItem } from "../api/payment-review";
+
+export function aRefund(overrides: Partial<BranchRefund> = {}): BranchRefund {
+  return {
+    refundId: "r-1",
+    refundCode: "HYRF7M2Q4K",
+    amount: 30000,
+    status: "REQUESTED",
+    method: "MANUAL_BANK_TRANSFER",
+    reasonCode: "OUT_OF_STOCK",
+    reasonText: "Hết topping trân châu",
+    providerReference: null,
+    requestedByUserId: "u-a",
+    approvedByUserId: null,
+    createdAt: "2026-12-15T05:40:00Z",
+    approvedAt: null,
+    completedAt: null,
+    ...overrides,
+  };
+}
 
 export function aReviewItem(overrides: Partial<PaymentReviewItem> = {}): PaymentReviewItem {
   return {
@@ -62,6 +81,7 @@ export function aBranchPayment(overrides: Partial<BranchPayment> = {}): BranchPa
       aTransaction(),
     ],
     holds: [],
+    refunds: [],
     version: 3,
     ...overrides,
   };

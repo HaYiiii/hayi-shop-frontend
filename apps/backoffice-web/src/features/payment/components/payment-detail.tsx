@@ -14,6 +14,7 @@ import { type BranchPayment, type BranchPaymentTransaction, branchPaymentQuery, 
 import { dueText, outstandingDeposit, prepaymentLabel, reviewLabel, transactionStatus } from "../payment-review";
 import { useNow } from "../use-now";
 import { HoldBanner, PaymentActions } from "./payment-actions";
+import { RefundPanel } from "./refund-panel";
 
 interface PaymentDetailProps {
   branchId: string;
@@ -139,6 +140,7 @@ function Detail({ payment, branchId }: { payment: BranchPayment; branchId: strin
             )}
           </Card>
           {selected ? <Evidence key={selected.transactionId} branchId={branchId} paymentId={payment.paymentId} tx={selected} /> : null}
+          <RefundPanel branchId={branchId} payment={payment} />
         </div>
 
         <Facts payment={payment} branchId={branchId} canSeeOrder={canSeeOrder}>
@@ -269,6 +271,7 @@ function Facts({ payment, branchId, canSeeOrder, children }: FactsProps) {
         <Fact label="Cần trả trước">{formatVnd(payment.requiredPrepaymentAmount)}</Fact>
         <Fact label="Đã xác minh">{formatVnd(payment.verifiedNetPaidAmount)}</Fact>
         <Fact label="Còn thiếu">{formatVnd(outstandingDeposit(payment))}</Fact>
+        {payment.refunds.length ? <Fact label="Đã hoàn">{formatVnd(payment.refundedAmount)}</Fact> : null}
         {due ? <Fact label="Hạn thanh toán">{`${due.time} · ${due.note}`}</Fact> : null}
         {canSeeOrder ? <PickupFact branchId={branchId} orderId={payment.orderId} /> : null}
       </dl>

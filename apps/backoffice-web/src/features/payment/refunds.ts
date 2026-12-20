@@ -1,0 +1,122 @@
+import { ApiError } from "@hayi/api-client";
+import type { StatusBadgeTone } from "@hayi/ui";
+import { parsePrice } from "../catalog/product-form";
+import type { RefundRequestBody } from "./api/refunds";
+import type { BranchRefund } from "./api/payment-review";
+
+export const REFUND_TEXT_MAX = 500;
+
+export type RefundMethod = RefundRequestBody["method"];
+export type RefundReasonCode = RefundRequestBody["reasonCode"];
+
+/** Decision BK2, in the design's order (D3k screen 39). */
+export const refundMethods: { value: RefundMethod; label: string }[] = [
+  { value: "MANUAL_BANK_TRANSFER", label: "Chuyển khoản lại" },
+  { value: "CASH", label: "Tiền mặt tại quầy" },
+];
+
+/** Decision BK1: the Staff list. `ORDER_CANCELLED` is the system's only (G6), never offered. */
+export const refundReasons: { value: RefundReasonCode; label: string }[] = [
+  { value: "CUSTOMER_REQUEST", label: "Khách yêu cầu" },
+  { value: "OUT_OF_STOCK", label: "Hết nguyên liệu" },
+  { value: "STORE_ISSUE", label: "Sự cố tại tiệm" },
+  { value: "OVERPAYMENT", label: "Khách chuyển dư" },
+  { value: "OTHER", label: "Khác" },
+];
+
+const reasonLabels: Record<string, string> = {
+  ...Object.fromEntries(refundReasons.map((r) => [r.value, r.label])),
+  ORDER_CANCELLED: "Huỷ đơn",
+};
+
+/** A reason code as text; a code this screen does not know stays as it is. */
+export function refundReason(code: string): string {
+  return reasonLabels[code] ?? code;
+}
+
+export function refundMethod(method: RefundMethod): string {
+  return refundMethods.find((m) => m.value === method)?.label ?? method;
+}
+
+const statuses: Record<BranchRefund["status"], { label: string; tone: StatusBadgeTone }> = {
+  REQUESTED: { label: "Chờ duyệt", tone: "warning" },
+  APPROVED: { label: "Đã duyệt · chờ hoàn", tone: "warning" },
+  PROCESSING: { label: "Đang hoàn", tone: "info" },
+  COMPLETED: { label: "Đã hoàn", tone: "success" },
+  FAILED: { label: "Không hoàn được", tone: "danger" },
+  CANCELLED: { label: "Đã từ chối", tone: "neutral" },
+};
+
+/** D3k screen 38 (Payment §9.9). */
+export function refundStatus(status: BranchRefund["status"]): { label: string; tone: StatusBadgeTone } {
+  return statuses[status];
+}
+
+/** What the create dialog holds while typing. */
+export interface RefundDraft {
+  amount: string;
+  method: RefundMethod;
+  reasonCode: RefundReasonCode | undefined;
+  reasonText: string;
+}
+
+export type RefundField = "amount" | "method" | "reasonCode" | "reasonText";
+export type RefundErrors = Partial<Record<RefundField, string>>;
+
+const texts = {
+  amount: "Nhập số tiền hoàn, lớn hơn 0.",
+  reasonCode: "Chọn lý do hoàn tiền.",
+  reasonText: "Ghi rõ lý do khi chọn “Khác”.",
+  tooLong: `Tối đa ${REFUND_TEXT_MAX} ký tự.`,
+};
+
+/** The checks the server also makes (API 05 §3.4, Decision BK1), shown under the fields before sending. */
+export function validateRefund(draft: RefundDraft): { ok: true; body: RefundRequestBody } | { ok: false; errors: RefundErrors } {
+  const amount = parsePrice(draft.amount);
+  const text = draft.reasonText.trim();
+  const errors: RefundErrors = {
+    ...(!amount && { amount: texts.amount }),
+    ...(!draft.reasonCode && { reasonCode: texts.reasonCode }),
+    ...(draft.reasonCode === "OTHER" && !text && { reasonText: texts.reasonText }),
+    ...(text.length > REFUND_TEXT_MAX && { reasonText: texts.tooLong }),
+  };
+  if (!amount || !draft.reasonCode || Object.keys(errors).length) return { ok: false, errors };
+  return { ok: true, body: { amount, method: draft.method, reasonCode: draft.reasonCode, reasonText: text || null } };
+}
+
+export interface RefundFailure {
+  /** The field to show it under; absent → a sentence for the whole dialog. */
+  field?: RefundField;
+  text: string;
+}
+
+function fieldFailure(error: ApiError): RefundFailure | null {
+  const errors = (error.problem as { errors?: { field?: string; code?: string }[] }).errors ?? [];
+  for (const { field, code } of errors) {
+    if (field === "amount") return { field, text: texts.amount };
+    if (field === "reasonCode") return { field, text: texts.reasonCode };
+    if (field === "method") return { field, text: "Chọn cách hoàn tiền." };
+    if (field === "reasonText") return { field, text: code === "TOO_LONG" ? texts.tooLong : texts.reasonText };
+  }
+  return null;
+}
+
+/** Why a refund request did not go through (API 05 §3.4, §5), branching on the Problem `code`. */
+export function refundFailure(error: unknown): RefundFailure {
+  if (!(error instanceof ApiError)) return { text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." };
+  switch (error.code) {
+    case "REFUND_AMOUNT_EXCEEDS_REFUNDABLE":
+      return { field: "amount", text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền." };
+    case "VALIDATION_FAILED":
+      return fieldFailure(error) ?? { text: "Thông tin chưa hợp lệ. Kiểm tra lại các ô rồi gửi lại." };
+    case "PAYMENT_NOT_FOUND":
+      return { text: "Không tìm thấy thanh toán này ở chi nhánh đang chọn." };
+    case "PERMISSION_DENIED":
+    case "BRANCH_SCOPE_DENIED":
+      return { text: "Bạn không có quyền tạo hoàn tiền ở chi nhánh này." };
+    case "IDEMPOTENCY_IN_PROGRESS":
+      return { text: "Yêu cầu trước đang được xử lý. Đợi vài giây rồi thử lại." };
+    default:
+      return { text: "Chưa gửi được, có lỗi chưa rõ. Thử lại sau ít phút." };
+  }
+}
