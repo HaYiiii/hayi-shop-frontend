@@ -5,6 +5,7 @@ import { json, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment } from "../api/payment-review";
+import { FakeSource } from "../test/fake-source";
 import { aBranchPayment, aRefund, aTransaction } from "../test/payment-review";
 
 const staffWith = (permissions: string[]): Me => ({
@@ -195,31 +196,6 @@ describe("Create a refund (D3k screen 39)", () => {
     expect(keys[1]).toBe(keys[0]);
   });
 });
-
-/** EventSource the test drives (same shape as live-updates.test.tsx). */
-class FakeSource {
-  static last: FakeSource | undefined;
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  private listeners = new Map<string, ((e: MessageEvent) => void)[]>();
-  constructor(readonly url: string) {
-    FakeSource.last = this;
-  }
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-  close() {
-    this.readyState = 2;
-  }
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-  emit(type: string, id: string, data: unknown) {
-    for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data), lastEventId: id }));
-  }
-}
 
 describe("Refund list stays live (API 15 §4, BE #184)", () => {
   beforeEach(() => vi.stubGlobal("EventSource", FakeSource));

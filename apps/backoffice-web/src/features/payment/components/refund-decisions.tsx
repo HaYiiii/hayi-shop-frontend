@@ -17,11 +17,16 @@ import {
   validateReject,
 } from "../refunds";
 
-const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),480px)] overflow-y-auto overscroll-contain p-6";
+const verbs: Record<RefundDecisionKind, string> = { approve: "duyệt", adjust: "sửa", reject: "từ chối" };
+
+const dialogBox ="max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),480px)] overflow-y-auto overscroll-contain p-6";
 
 interface DecisionDialogProps {
   kind: RefundDecisionKind;
+  /** The refund as the live Payment has it now. */
   refund: BranchRefund;
+  /** Its amount when the dialog opened: a difference means someone adjusted it meanwhile. */
+  openedAmount: number;
   payment: BranchPayment;
   meId: string;
   busy: boolean;
@@ -32,9 +37,17 @@ interface DecisionDialogProps {
 
 /** D3k screen 40: the content of the approve / adjust / reject dialog. Render it inside an open `Dialog.Root`. */
 export function DecisionDialog(props: DecisionDialogProps) {
+  const { kind, refund, openedAmount } = props;
   return (
     <Dialog.Content className={dialogBox}>
-      {props.kind === "approve" ? <ApproveForm {...props} /> : props.kind === "adjust" ? <AdjustForm {...props} /> : <RejectForm {...props} />}
+      {refund.amount !== openedAmount ? (
+        <div className="mb-4">
+          <FormAlert tone="warning">
+            {`Số tiền vừa được sửa từ ${formatVnd(openedAmount)} thành ${formatVnd(refund.amount)}. Kiểm tra lại trước khi ${verbs[kind]}.`}
+          </FormAlert>
+        </div>
+      ) : null}
+      {kind === "approve" ? <ApproveForm {...props} /> : props.kind === "adjust" ? <AdjustForm {...props} /> : <RejectForm {...props} />}
     </Dialog.Content>
   );
 }

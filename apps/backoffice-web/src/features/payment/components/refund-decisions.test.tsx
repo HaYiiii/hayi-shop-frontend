@@ -1,10 +1,11 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json, noContent, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment, BranchRefund } from "../api/payment-review";
+import { FakeSource, paymentChanged } from "../test/fake-source";
 import { aBranchPayment, aRefund, aTransaction } from "../test/payment-review";
 
 const staff = (userId: string, permissions: string[]): Me => ({
@@ -241,5 +242,48 @@ describe("Reject (D3k screen 40)", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Đã từ chối hoàn 30.000 ₫ (HYRF7M2Q4K).");
     expect(api.bodyOf(rejectRoute)).toEqual({ reason: "Khách đổi ý, vẫn lấy nước" });
     expect((await refundRow()).getByText("Đã từ chối")).toBeInTheDocument();
+  });
+});
+
+describe("An open dialog follows the live Payment (API 15 §4)", () => {
+  beforeEach(() => vi.stubGlobal("EventSource", FakeSource));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("shows the new amount when someone adjusts the refund while the approve dialog is open", async () => {
+    let current = paid([aRefund()]);
+    const { user } = open(approver, () => current);
+    await user.click((await refundRow()).getByRole("button", { name: "Duyệt…" }));
+    await screen.findByRole("dialog", { name: /^Duyệt hoàn 30\.000\s₫\?$/ });
+
+    act(() => FakeSource.last!.open());
+    current = paid([aRefund({ amount: 80000 })]);
+    act(() => FakeSource.last!.emit("payment.changed", "01JA", paymentChanged(current.version)));
+
+    const dialog = within(await screen.findByRole("dialog", { name: /^Duyệt hoàn 80\.000\s₫\?$/ }));
+    expect(dialog.getByText(/Số tiền vừa được sửa từ 30\.000\s₫ thành 80\.000\s₫\. Kiểm tra lại trước khi duyệt\./)).toBeInTheDocument();
+  });
+
+  it("closes and explains when the refund is no longer waiting for approval", async () => {
+    let current = paid([aRefund()]);
+    const { user } = open(approver, () => current);
+    await user.click((await refundRow()).getByRole("button", { name: "Từ chối…" }));
+    await screen.findByRole("dialog");
+
+    act(() => FakeSource.last!.open());
+    current = paid([aRefund({ status: "CANCELLED" })]);
+    act(() => FakeSource.last!.emit("payment.changed", "01JB", paymentChanged(current.version)));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    const region = within(screen.getByRole("region", { name: "Hoàn tiền" }));
+    expect(await region.findByRole("alert")).toHaveTextContent(
+      "Hoàn tiền HYRF7M2Q4K vừa được người khác xử lý nên thao tác của bạn không áp dụng. Danh sách đã tải lại.",
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("names each row's buttons with the refund they act on", async () => {
+    open(approver, () => paid([aRefund(), aRefund({ refundId: "r-2", refundCode: "HYRF2T6N4M" })]));
+    const approve = (await refundRow("HYRF2T6N4M")).getByRole("button", { name: "Duyệt…" });
+    expect(approve).toHaveAccessibleDescription("HYRF2T6N4M");
   });
 });

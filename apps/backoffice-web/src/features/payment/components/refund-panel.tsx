@@ -47,33 +47,48 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<RefundFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [deciding, setDeciding] = useState<{ kind: RefundDecisionKind; refund: BranchRefund } | null>(null);
+  /**
+   * The refund being decided, by id: the dialog always reads it from the live Payment (the Branch stream reloads it),
+   * so it never approves an amount it did not show. `openedAmount` is what the user saw when they opened it.
+   */
+  const [deciding, setDeciding] = useState<{ kind: RefundDecisionKind; refundId: string; refundCode: string; openedAmount: number } | null>(null);
   const [decisionError, setDecisionError] = useState<DecisionFailure | null>(null);
-  /** The code of a refund someone else handled first (409 / 404). */
+  /** The code of a refund someone else handled first (409 / 404, or seen on reload). */
   const [conflict, setConflict] = useState<string | null>(null);
+
+  const live = deciding ? payment.refunds.find((r) => r.refundId === deciding.refundId) : undefined;
+  // Our own answer moves the refund on before `onSuccess` closes the dialog: that is not a conflict.
+  const ownAnswer = decide.isPending || (decide.isSuccess && decide.variables?.refundId === deciding?.refundId);
+  if (deciding && !ownAnswer && live?.status !== "REQUESTED") {
+    // Adjusting state while rendering (react.dev "storing information from previous renders").
+    setDeciding(null);
+    setDecisionError(null);
+    setConflict(deciding.refundCode);
+  }
 
   function startDecision(kind: RefundDecisionKind, refund: BranchRefund) {
     setNotice(null);
     setConflict(null);
     setDecisionError(null);
-    setDeciding({ kind, refund });
+    decide.reset();
+    setDeciding({ kind, refundId: refund.refundId, refundCode: refund.refundCode, openedAmount: refund.amount });
   }
 
   function sendDecision(decision: RefundDecision) {
     if (decide.isPending || !deciding) return;
-    const { refund } = deciding;
+    const { refundCode } = deciding;
     setDecisionError(null);
     decide.mutate(decision, {
       onSuccess: ({ payment: next }) => {
-        const updated = next.refunds.find((r) => r.refundId === refund.refundId) ?? refund;
+        const updated = next.refunds.find((r) => r.refundId === decision.refundId);
         setDeciding(null);
-        setNotice(decisionNotice(decision.kind, updated));
+        if (updated) setNotice(decisionNotice(decision.kind, updated));
       },
       onError: (error) => {
         const result = decisionFailure(error, decision.kind);
         if (result.conflict) {
           setDeciding(null);
-          setConflict(refund.refundCode);
+          setConflict(refundCode);
         } else setDecisionError(result);
       },
     });
@@ -123,11 +138,12 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
           setDecisionError(null);
         }}
       >
-        {deciding ? (
+        {deciding && live ? (
           <DecisionDialog
-            key={`${deciding.kind}-${deciding.refund.refundId}`}
+            key={`${deciding.kind}-${deciding.refundId}`}
             kind={deciding.kind}
-            refund={deciding.refund}
+            refund={live}
+            openedAmount={deciding.openedAmount}
             payment={payment}
             meId={me.userId}
             busy={decide.isPending}
@@ -178,7 +194,6 @@ function decisionNotice(kind: RefundDecisionKind, refund: BranchRefund): string 
   return `Đã từ chối hoàn ${amount} (${refund.refundCode}).`;
 }
 
-const when = (instant: string) => refundTime(instant);
 
 interface RefundRowProps {
   refund: BranchRefund;
@@ -189,16 +204,16 @@ interface RefundRowProps {
 function RefundRow({ refund, onDecide }: RefundRowProps) {
   const status = refundStatus(refund.status);
   const reason = refundReason(refund.reasonCode);
-  const note = [refund.completedAt ? when(refund.completedAt) : null, isSelfApproved(refund) ? "tự duyệt" : null].filter(Boolean).join(" · ");
+  const note = [refund.completedAt ? refundTime(refund.completedAt) : null, isSelfApproved(refund) ? "tự duyệt" : null].filter(Boolean).join(" · ");
   return (
     <Table.Row>
       <Table.Cell>
-        <span translate="no" className="block font-semibold">
+        <span id={`rf-code-${refund.refundId}`} translate="no" className="block font-semibold">
           {refund.refundCode}
         </span>
         <span className="block text-caption whitespace-nowrap text-ink-muted">
           {/* The API gives only the user id; null is the system (Decision G6). */}
-          {`${when(refund.createdAt)} · ${refund.requestedByUserId ? "Nhân viên" : "Hệ thống"}`}
+          {`${refundTime(refund.createdAt)} · ${refund.requestedByUserId ? "Nhân viên" : "Hệ thống"}`}
         </span>
       </Table.Cell>
       <Table.Cell numeric>{formatVnd(refund.amount)}</Table.Cell>
@@ -218,14 +233,14 @@ function RefundRow({ refund, onDecide }: RefundRowProps) {
         <Table.Cell>
           {refund.status === "REQUESTED" ? (
             <span className="grid justify-items-start gap-1">
-              <Button variant="outline" density="compact" onClick={() => onDecide("approve")}>
+              <Button variant="outline" density="compact" aria-describedby={`rf-code-${refund.refundId}`} onClick={() => onDecide("approve")}>
                 Duyệt…
               </Button>
-              <Button variant="ghost" density="compact" onClick={() => onDecide("adjust")}>
+              <Button variant="ghost" density="compact" aria-describedby={`rf-code-${refund.refundId}`} onClick={() => onDecide("adjust")}>
                 Sửa số tiền…
               </Button>
               {canReject(refund) ? (
-                <Button variant="ghost" density="compact" onClick={() => onDecide("reject")}>
+                <Button variant="ghost" density="compact" aria-describedby={`rf-code-${refund.refundId}`} onClick={() => onDecide("reject")}>
                   Từ chối…
                 </Button>
               ) : null}
