@@ -7,6 +7,9 @@ import { type NextRequest, NextResponse } from "next/server";
  *
  * This is a proxy, not `rewrites()` in next.config: those are fixed at build time, and the container image must reach
  * whatever backend its environment names (FE #151). `HAYI_API_ORIGIN` is read on every request.
+ *
+ * X-Forwarded-For goes on as the request carries it; `server/forwarded-hop.cjs` (loaded by `next start` and the image)
+ * has already appended this hop's peer (Decision AU3, FE #160), which this function cannot see.
  */
 export function proxy(request: NextRequest) {
   const origin = process.env.HAYI_API_ORIGIN ?? "http://localhost:8080";

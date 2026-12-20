@@ -41,7 +41,7 @@ Mỗi app có một `Dockerfile`, build từ thư mục gốc repo. Image chạy
 | customer-web | `ghcr.io/hayiiii/hayi-shop-customer-web` | 3000 | `HAYI_API_ORIGIN`: backend như server Next.js gọi tới (vd. `http://backend:8080`) |
 | backoffice-web | `ghcr.io/hayiiii/hayi-shop-backoffice-web` | 8080 | `HAYI_API_ORIGIN`: backend như nginx gọi tới |
 
-- **customer-web:** server standalone của Next.js. `src/proxy.ts` chuyển `/api/customer` và `/api/public` sang backend (Decision AU1), đọc `HAYI_API_ORIGIN` ở mỗi request. Server Components gọi `/api/public` thẳng tới đó.
+- **customer-web:** server standalone của Next.js. `src/proxy.ts` chuyển `/api/customer` và `/api/public` sang backend (Decision AU1), đọc `HAYI_API_ORIGIN` ở mỗi request. Server Components gọi `/api/public` thẳng tới đó. `server/forwarded-hop.cjs` (nạp bằng `--require` trong image và trong `pnpm start`) nối địa chỉ của hop trước vào `X-Forwarded-For` trước khi Next.js đọc request, đúng AU3 (FE #160).
 - **backoffice-web:** nginx phục vụ SPA. `/api/*` đi tới backend trước fallback SPA, không cache, không buffer (SSE) và nối thêm `X-Forwarded-For` (AU3). Cấu hình nằm ở `apps/backoffice-web/nginx.conf.template`.
 
 ```bash
@@ -55,6 +55,7 @@ docker run --rm -p 8080:8080 -e HAYI_API_ORIGIN=http://host.docker.internal:8080
 Job CI *Container images* build cả hai image ở mỗi PR rồi kiểm tra:
 - màn theo dõi đơn nhận SSE qua `/api` trong container customer-web (`E2E_SERVER=docker`, cùng bài kiểm của FE #126);
 - `apps/backoffice-web/scripts/image-smoke.mjs` kiểm container backoffice: cookie, `X-Forwarded-For`, fallback SPA, SSE, user không phải root.
+- `apps/customer-web/scripts/image-smoke.mjs` kiểm container customer-web: method, body, cookie hai chiều, hop nối vào `X-Forwarded-For`, không phục vụ `/api/backoffice`, user không phải root.
 
 Khi `main` xanh, job đẩy tag `:<sha>` và `:main` lên GHCR bằng `GITHUB_TOKEN`, không cần secret nào khác. Package GHCR mới tạo mặc định là private. Server staging cần quyền đọc package, hoặc chủ repo đổi package sang public (Settings của package trên GitHub).
 

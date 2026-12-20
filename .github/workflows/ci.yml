@@ -182,6 +182,9 @@ jobs:
           E2E_SERVER: docker
           E2E_IMAGE: ${{ env.CUSTOMER_IMAGE }}:${{ github.sha }}
 
+      - name: Customer image passes /api with cookies and appends its X-Forwarded-For hop
+        run: node apps/customer-web/scripts/image-smoke.mjs "$CUSTOMER_IMAGE:$GITHUB_SHA"
+
       - name: Backoffice image passes /api, falls back to the SPA, streams SSE
         run: node apps/backoffice-web/scripts/image-smoke.mjs "$BACKOFFICE_IMAGE:$GITHUB_SHA"
 
