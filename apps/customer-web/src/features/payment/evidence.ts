@@ -47,6 +47,9 @@ export function uploadErrorText(error: unknown): string | null {
     case "UPLOAD_MIME_MISMATCH":
     case "VALIDATION_FAILED":
       return `Tệp không đúng định dạng. ${WRONG_TYPE}`;
+    case "UPLOAD_EXPIRED":
+      // The intent passed its 10 minutes (Decision AF2): picking the file again starts a new one.
+      return "Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.";
     case "RATE_LIMITED":
       return "Bạn thao tác hơi nhanh. Đợi một chút rồi chọn lại ảnh.";
     default:
