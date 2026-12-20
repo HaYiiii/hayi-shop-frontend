@@ -18,8 +18,9 @@ COPY --from=prune /repo/out/full/ .
 RUN pnpm turbo run build --filter=@hayi/backoffice-web
 
 # Runs as the unprivileged `nginx` user on :8080; templates in /etc/nginx/templates are filled from the env at start.
+# HAYI_API_ORIGIN has no default: the container stops at start without it.
 FROM nginxinc/nginx-unprivileged:1.29-alpine AS run
-ENV HAYI_API_ORIGIN=http://localhost:8080
+COPY --chmod=755 apps/backoffice-web/require-api-origin.sh /docker-entrypoint.d/05-require-api-origin.sh
 COPY apps/backoffice-web/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /repo/apps/backoffice-web/dist /usr/share/nginx/html
 EXPOSE 8080

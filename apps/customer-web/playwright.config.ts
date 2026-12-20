@@ -35,6 +35,8 @@ export default defineConfig({
     // the default is the dev server. The API origin is read at run time (src/proxy.ts).
     command: serverCommand(),
     url: "http://localhost:3000",
+    // The default SIGKILL leaves a `docker run` container behind; SIGTERM reaches it through the docker CLI.
+    gracefulShutdown: { signal: "SIGTERM", timeout: 10_000 },
     reuseExistingServer: !process.env.CI,
     env: { HAYI_API_ORIGIN: process.env.HAYI_API_ORIGIN ?? "http://localhost:8080" },
   },
