@@ -30,6 +30,10 @@ describe("transfer evidence (API 06 §1, D3j screen 6b)", () => {
     expect(uploadErrorText(new StorageUploadError("aborted"))).toBeNull();
   });
 
+  it("asks to pick the image again when the upload session expired (409 UPLOAD_EXPIRED, Decision AF2)", () => {
+    expect(uploadErrorText(problem(409, "UPLOAD_EXPIRED"))).toBe("Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.");
+  });
+
   it("writes sizes the Vietnamese way", () => {
     expect(fileSize(1_258_291)).toBe("1,2 MB");
     expect(fileSize(839_680)).toBe("820 KB");

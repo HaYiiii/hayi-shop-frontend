@@ -2,7 +2,7 @@ import type * as ApiClient from "@hayi/api-client";
 import { StorageUploadError } from "@hayi/api-client";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { json } from "../../../test/fake-api";
+import { json, problem } from "../../../test/fake-api";
 import { owner, renderAdmin } from "../../branch/test/render-admin";
 import type { ProductImage } from "../api/images";
 import type { Product } from "../api/products";
@@ -129,6 +129,34 @@ describe("Product images (D3d screen 25)", () => {
     });
     expect(screen.getByRole("alert")).toHaveTextContent("Chưa tải được “hero.heic”: chỉ nhận ảnh JPEG, PNG hoặc WebP, tối đa 5 MB.");
     expect(api.calls.some((c) => c.route === "POST /uploads")).toBe(false);
+  });
+
+  it("on 409 UPLOAD_EXPIRED asks to pick the image again, and a new pick starts a new upload intent (Decision AF2)", async () => {
+    storage.put.mockResolvedValue();
+    const s = server();
+    const finalize = s.handlers["POST /uploads/o-new/finalize"];
+    let expired = true;
+    const { api, user } = renderAdmin(
+      PATH,
+      {
+        ...s.handlers,
+        "POST /uploads/o-new/finalize": () => {
+          if (!expired) return finalize();
+          expired = false;
+          return problem(409, "UPLOAD_EXPIRED");
+        },
+      },
+      catalogOwner,
+    );
+    const picker = await screen.findByLabelText(/Kéo ảnh vào đây hoặc chọn từ máy/);
+    await user.upload(picker, jpeg());
+    expect(await screen.findByRole("alert")).toHaveTextContent("Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.");
+    expect(api.calls.some((c) => c.route === "POST /products/p-new/images")).toBe(false);
+
+    await user.upload(screen.getByLabelText(/Kéo ảnh vào đây hoặc chọn từ máy/), jpeg());
+    expect(await screen.findByRole("article", { name: "Ảnh 3" })).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.route === "POST /uploads")).toHaveLength(2);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("cancels an upload with Huỷ tải: nothing is attached and no error shows", async () => {

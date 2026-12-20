@@ -360,4 +360,47 @@ describe("Category image (FE #49, D2 form pattern with screen 25's upload)", () 
     expect(api.bodyOf("PATCH /categories/c-tea-peach")).toEqual({ imageObjectId: "o-cat" });
     expect(headerOf(api, "PATCH /categories/c-tea-peach", "If-Match")).toBe('"v2"');
   });
+
+  it("on 409 UPLOAD_EXPIRED asks to pick the image again and keeps what was typed (Decision AF2)", async () => {
+    storage.put.mockResolvedValue(undefined);
+    const s = server();
+    let intents = 0;
+    const { api, user } = renderAdmin(
+      "/admin/categories",
+      {
+        ...s.handlers,
+        "POST /uploads": () => {
+          intents += 1;
+          return json(
+            {
+              storedObjectId: `o-cat-${intents}`,
+              upload: { method: "PUT", url: "https://storage.test/put", headers: { "Content-Type": "image/png" }, expiresAt: "2026-11-21T03:10:00Z" },
+              constraints: { maxSizeBytes: 5242880, allowedMimeTypes: ["image/jpeg", "image/png", "image/webp"] },
+            },
+            201,
+          );
+        },
+        "POST /uploads/o-cat-1/finalize": () => problem(409, "UPLOAD_EXPIRED"),
+        "POST /uploads/o-cat-2/finalize": () =>
+          json({ storedObjectId: "o-cat-2", status: "ACTIVE", detectedMimeType: "image/png", sizeBytes: 3, width: 10, height: 10, publicUrl: "https://cdn.test/c.png" }),
+        "PATCH /categories/c-tea-peach": () => categoryResponse(aCategory({ categoryId: "c-tea-peach", version: 3, imageObjectId: "o-cat-2" })),
+      },
+      catalogOwner,
+    );
+
+    await user.click(await screen.findByRole("button", { name: "Sửa Trà đào" }));
+    const name = screen.getByLabelText("Tên");
+    await user.clear(name);
+    await user.type(name, "Trà đào cam sả");
+    await user.upload(screen.getByLabelText(/Kéo ảnh vào đây hoặc chọn từ máy/), new File(["png"], "dao.png", { type: "image/png" }));
+
+    expect(await screen.findByText("Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tên")).toHaveValue("Trà đào cam sả");
+    expect(api.calls.some((c) => c.route === "PATCH /categories/c-tea-peach")).toBe(false);
+
+    await user.upload(screen.getByLabelText(/Kéo ảnh vào đây hoặc chọn từ máy/), new File(["png"], "dao.png", { type: "image/png" }));
+    expect(await screen.findByText("Đã lưu ảnh danh mục.")).toBeInTheDocument();
+    expect(api.bodyOf("PATCH /categories/c-tea-peach")).toEqual({ imageObjectId: "o-cat-2" });
+    expect(screen.getByLabelText("Tên")).toHaveValue("Trà đào cam sả");
+  });
 });

@@ -30,6 +30,10 @@ describe("uploadErrorText", () => {
     expect(uploadErrorText(problem("CATALOG_IMAGE_LIMIT_REACHED", 409), "a.jpg")).toBe("Món đã có đủ 10 ảnh. Xoá bớt ảnh rồi tải thêm.");
     expect(uploadErrorText(new QuarantinedImageError(), "a.jpg")).toBe("Không đọc được “a.jpg” như một ảnh. Chọn ảnh khác.");
   });
+
+  it("asks to pick the image again when the upload session expired (409 UPLOAD_EXPIRED, Decision AF2)", () => {
+    expect(uploadErrorText(problem("UPLOAD_EXPIRED", 409), "a.jpg")).toBe("Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.");
+  });
 });
 
 describe("movedImageIds", () => {

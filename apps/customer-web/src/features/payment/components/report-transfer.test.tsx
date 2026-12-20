@@ -192,6 +192,29 @@ describe("Report the transfer (D3j screens 6b → 6c, FE #123, API 05 §2, API 0
     await waitFor(() => expect(calls.reports[0]?.body).toEqual({}));
   });
 
+  it("an upload session that expired (409 UPLOAD_EXPIRED) asks to pick again; a new pick starts a new upload (Decision AF2)", async () => {
+    storage.put.mockResolvedValue();
+    let finalizes = 0;
+    const { calls } = serve({
+      finalize: () => {
+        finalizes += 1;
+        return finalizes === 1
+          ? problem(409, "UPLOAD_EXPIRED")
+          : Response.json({ storedObjectId: "o-ev", status: "ACTIVE", detectedMimeType: "image/jpeg", sizeBytes: 2000, width: 10, height: 10, publicUrl: null });
+      },
+    });
+    const user = userEvent.setup();
+    renderPay();
+    await user.upload(await screen.findByLabelText(/Chọn ảnh chụp màn hình/), screenshot(2000));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.");
+
+    await user.upload(screen.getByLabelText(/Chọn ảnh chụp màn hình/), screenshot(2000));
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(calls.intents).toHaveLength(2);
+    await user.click(screen.getByRole("button", { name: "Tôi đã chuyển khoản" }));
+    await waitFor(() => expect(calls.reports[0]?.body).toEqual({ evidenceObjectId: "o-ev" }));
+  });
+
   it("'Bỏ ảnh' forgets the screenshot", async () => {
     storage.put.mockResolvedValue();
     const { calls } = serve();

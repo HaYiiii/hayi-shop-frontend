@@ -24,6 +24,8 @@ export class QuarantinedImageError extends Error {
   }
 }
 
+const UPLOAD_EXPIRED_TEXT = "Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.";
+
 /** Why an upload or attach failed, by Problem `code` (API 06 §1, API 08 §1.8); `null` when it was cancelled. */
 export function uploadErrorText(error: unknown, fileName: string): string | null {
   if (error instanceof StorageUploadError) {
@@ -40,6 +42,9 @@ export function uploadErrorText(error: unknown, fileName: string): string | null
     case "UPLOAD_CHECKSUM_MISMATCH":
     case "UPLOAD_NOT_FOUND_IN_STORAGE":
       return `“${fileName}” bị lỗi khi tải lên. Bạn tải lại nhé.`;
+    case "UPLOAD_EXPIRED":
+      // The intent passed its 10 minutes (Decision AF2): picking the image again starts a new one.
+      return UPLOAD_EXPIRED_TEXT;
     case "CATALOG_IMAGE_LIMIT_REACHED":
       return `Món đã có đủ ${IMAGES_MAX} ảnh. Xoá bớt ảnh rồi tải thêm.`;
     case "VERSION_CONFLICT":
