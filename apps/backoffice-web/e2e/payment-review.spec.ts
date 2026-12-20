@@ -212,6 +212,7 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
   links = 0;
   sent = new Map();
   let current: object = start;
+  let steppedUp = false;
   await page.route("https://storage.test/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: screenshot }));
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
@@ -236,6 +237,18 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
       // A refund request does not move the Payment version or refundedAmount (BE #184).
       current = { ...start, refunds: [requestedRefund(amount)] };
       return route.fulfill({ status: 201, json: { refundId: "r-1", payment: current } });
+    }
+    if (key === "POST /auth/step-up") {
+      steppedUp = true;
+      return route.fulfill({ status: 204 });
+    }
+    if (key === "POST /branches/q1/payments/p-1/refunds/r-1/approve") {
+      // Approving needs a fresh step-up (API 05 §3.4, API 01 §7).
+      if (!steppedUp)
+        return route.fulfill({ status: 403, contentType: "application/problem+json", body: JSON.stringify({ status: 403, code: "STEP_UP_REQUIRED" }) });
+      const requested = (current as typeof paid).refunds[0] as ReturnType<typeof requestedRefund>;
+      current = { ...current, refunds: [{ ...requested, status: "APPROVED", approvedByUserId: "u-c", approvedAt: at(0) }] };
+      return route.fulfill({ json: { refundId: "r-1", payment: current } });
     }
     if (key === "POST /branches/q1/orders/o-1/confirm") {
       // The prepayment changed after the Board loaded: the server refuses with the amounts (API 04 §3.2).
@@ -371,4 +384,41 @@ test("Cashier asks for a partial refund on a paid Payment; it is listed as waiti
   expect(sentRefund.key).toBeTruthy();
   await page.mouse.move(0, 0);
   await shot(page, "38-refund-panel");
+});
+
+test("Manager approves a refund after step-up; adjust and reject ask for a reason (FE #145)", async ({ page }) => {
+  // Requested by another staff member (u-a), so no self-approve note.
+  const waiting = { ...paid, refunds: [{ ...requestedRefund(30000), requestedByUserId: "u-a" }] };
+  await mockApi(page, [...cashier, "REFUND_REQUEST", "REFUND_APPROVE"], false, waiting);
+  await page.goto("/branches/q1/payments/p-1");
+  const refunds = page.getByRole("region", { name: "Hoàn tiền" });
+  const row = refunds.getByRole("row", { name: /HYRF7M2Q4K/ });
+
+  await row.getByRole("button", { name: "Sửa số tiền…" }).click();
+  const adjust = page.getByRole("dialog", { name: "Sửa số tiền hoàn HYRF7M2Q4K" });
+  await adjust.getByLabel("Số tiền hoàn mới").fill("25000");
+  await adjust.getByLabel(/Lý do sửa/).fill("Khách lấy lại 1 topping");
+  await shot(page, "40b-refund-adjust", false);
+  await adjust.getByRole("button", { name: "Quay lại" }).click();
+
+  await row.getByRole("button", { name: "Từ chối…" }).click();
+  const reject = page.getByRole("dialog", { name: /^Từ chối hoàn 30\.000\s₫\?$/ });
+  await reject.getByRole("button", { name: "Từ chối hoàn tiền" }).click();
+  await expect(reject).toContainText("Ghi lý do từ chối.");
+  await shot(page, "40c-refund-reject", false);
+  await reject.getByRole("button", { name: "Quay lại" }).click();
+
+  await row.getByRole("button", { name: "Duyệt…" }).click();
+  const approve = page.getByRole("dialog", { name: /^Duyệt hoàn 30\.000\s₫\?$/ });
+  await expect(approve).toContainText("Nhân viên");
+  await shot(page, "40-refund-approve", false);
+  await approve.getByRole("button", { name: "Duyệt hoàn tiền" }).click();
+
+  await page.getByLabel("Mã từ ứng dụng xác thực").fill("482913");
+  await page.getByRole("button", { name: "Xác thực và tiếp tục" }).click();
+  await expect(page.getByRole("status")).toContainText("Đã duyệt hoàn 30.000");
+  await expect(row).toContainText("Đã duyệt · chờ hoàn");
+  expect(sent.get("POST /branches/q1/payments/p-1/refunds/r-1/approve")!.key).toBeTruthy();
+  await page.mouse.move(0, 0);
+  await shot(page, "40d-refund-approved");
 });

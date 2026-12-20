@@ -1,7 +1,8 @@
 import { ApiError } from "@hayi/api-client";
+import { formatBranchDate, formatBranchDayMonth, formatBranchTime } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import { parsePrice } from "../catalog/product-form";
-import type { RefundRequestBody } from "./api/refunds";
+import type { AdjustRefundBody, RefundRequestBody, RejectRefundBody } from "./api/refunds";
 import type { BranchRefund } from "./api/payment-review";
 
 export const REFUND_TEXT_MAX = 500;
@@ -119,4 +120,108 @@ export function refundFailure(error: unknown): RefundFailure {
     default:
       return { text: "Chưa gửi được, có lỗi chưa rõ. Thử lại sau ít phút." };
   }
+}
+
+/** The three answers to a `REQUESTED` refund (API 05 §3.4, D3k screen 40). */
+export type RefundDecisionKind = "approve" | "adjust" | "reject";
+
+export type DecisionField = "amount" | "reason";
+export type DecisionErrors = Partial<Record<DecisionField, string>>;
+
+const decisionTexts = {
+  amount: "Nhập số tiền hoàn mới, lớn hơn 0.",
+  adjustReason: "Ghi lý do sửa số tiền.",
+  rejectReason: "Ghi lý do từ chối.",
+};
+
+export interface AdjustDraft {
+  amount: string;
+  reason: string;
+}
+
+export function validateAdjust(draft: AdjustDraft): { ok: true; body: AdjustRefundBody } | { ok: false; errors: DecisionErrors } {
+  const amount = parsePrice(draft.amount);
+  const reason = draft.reason.trim();
+  const errors: DecisionErrors = {
+    ...(!amount && { amount: decisionTexts.amount }),
+    ...(!reason && { reason: decisionTexts.adjustReason }),
+    ...(reason.length > REFUND_TEXT_MAX && { reason: texts.tooLong }),
+  };
+  if (Object.keys(errors).length || !amount) return { ok: false, errors };
+  return { ok: true, body: { amount, adjustReason: reason } };
+}
+
+export function validateReject(draft: { reason: string }): { ok: true; body: RejectRefundBody } | { ok: false; errors: DecisionErrors } {
+  const reason = draft.reason.trim();
+  if (!reason) return { ok: false, errors: { reason: decisionTexts.rejectReason } };
+  if (reason.length > REFUND_TEXT_MAX) return { ok: false, errors: { reason: texts.tooLong } };
+  return { ok: true, body: { reason } };
+}
+
+export interface DecisionFailure {
+  /** The refund is no longer `REQUESTED` (or gone): the dialog closes and the panel explains it. */
+  conflict?: true;
+  field?: DecisionField;
+  text: string;
+}
+
+const stepUpTexts: Record<RefundDecisionKind, string> = {
+  approve: "Cần xác thực lại để duyệt hoàn tiền. Bấm “Duyệt hoàn tiền” để thử lại.",
+  adjust: "Cần xác thực lại để sửa số tiền. Bấm “Lưu số tiền” để thử lại.",
+  reject: "Cần xác thực lại để từ chối hoàn tiền. Bấm “Từ chối hoàn tiền” để thử lại.",
+};
+
+/** Why approve / adjust / reject did not go through, branching on the Problem `code`. */
+export function decisionFailure(error: unknown, kind: RefundDecisionKind): DecisionFailure {
+  if (!(error instanceof ApiError)) return { text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." };
+  switch (error.code) {
+    case "REFUND_INVALID_TRANSITION":
+    case "REFUND_NOT_FOUND":
+      return { conflict: true, text: "" };
+    case "STEP_UP_REQUIRED":
+      return { text: stepUpTexts[kind] };
+    case "REFUND_AMOUNT_EXCEEDS_REFUNDABLE":
+      return { field: "amount", text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền." };
+    case "VALIDATION_FAILED": {
+      const errors = (error.problem as { errors?: { field?: string; code?: string }[] }).errors ?? [];
+      for (const { field, code } of errors) {
+        if (field === "amount") return { field: "amount", text: decisionTexts.amount };
+        if (field === "adjustReason" || field === "reason")
+          return { field: "reason", text: code === "TOO_LONG" ? texts.tooLong : kind === "reject" ? decisionTexts.rejectReason : decisionTexts.adjustReason };
+      }
+      return { text: "Thông tin chưa hợp lệ. Kiểm tra lại rồi gửi lại." };
+    }
+    case "PERMISSION_DENIED":
+    case "BRANCH_SCOPE_DENIED":
+      return { text: "Bạn không có quyền duyệt hoàn tiền ở chi nhánh này." };
+    case "IDEMPOTENCY_IN_PROGRESS":
+      return { text: "Yêu cầu trước đang được xử lý. Đợi vài giây rồi thử lại." };
+    default:
+      return { text: "Chưa gửi được, có lỗi chưa rõ. Thử lại sau ít phút." };
+  }
+}
+
+/** "12:40", or "14/12 12:40" for another day (Branch time). */
+export function refundTime(instant: string, now: Date = new Date()): string {
+  const time = formatBranchTime(instant);
+  return formatBranchDate(instant) === formatBranchDate(now.toISOString()) ? time : `${formatBranchDayMonth(instant)} ${time}`;
+}
+
+/**
+ * Who asked: "Bạn" for the signed-in user, else "Nhân viên"; `null` is the system (Decision G6). The API gives only
+ * the user id, so no name.
+ */
+export function refundRequester(refund: BranchRefund, meId: string): string {
+  if (!refund.requestedByUserId) return "Hệ thống";
+  return refund.requestedByUserId === meId ? "Bạn" : "Nhân viên";
+}
+
+/** The requester approved it themself (Decision G7; the audit says `selfApproved`). */
+export function isSelfApproved(refund: BranchRefund): boolean {
+  return refund.approvedByUserId !== null && refund.approvedByUserId === refund.requestedByUserId;
+}
+
+/** A system refund for a cancelled Order cannot be rejected, only adjusted then approved (Decision BK5). */
+export function canReject(refund: BranchRefund): boolean {
+  return !(refund.requestedByUserId === null && refund.reasonCode === "ORDER_CANCELLED");
 }

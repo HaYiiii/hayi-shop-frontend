@@ -2580,6 +2580,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/payments/{paymentId}/refunds/{refundId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Staff change the amount of a Refund still asked for
+         * @description `REFUND_APPROVE` at the Branch **with a fresh step-up** (API 01-security §7.3: the permission is **S**, missing →
+         *     `403 STEP_UP_REQUIRED`; API 05 §3.4, Decision G6). Only a `REQUESTED` Refund → else
+         *     `409 REFUND_INVALID_TRANSITION`. The new `amount` must fit the refundable amount besides the Refund's own share
+         *     (`verifiedNetPaidAmount` − the other open refunds) → else `422 REFUND_AMOUNT_EXCEEDS_REFUNDABLE`, e.g. to keep
+         *     part of the money of a cancelled Order. `adjustReason` is required (1–500 after trimming) → else `400`.
+         *     Audited (`REFUND_ADJUST`, old and new amount); signals `payment.changed`. Requires `X-CSRF-Token`;
+         *     `Idempotency-Key` optional.
+         */
+        patch: operations["adjustRefund"];
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A manager approves a Refund
+         * @description `REFUND_APPROVE` at the Branch **with a fresh step-up** (API 05 §3.4, API 01-security §8) → else
+         *     `403 STEP_UP_REQUIRED`. `REQUESTED` → `APPROVED` with who and when; any other status →
+         *     `409 REFUND_INVALID_TRANSITION`. The requester may approve their own Refund (Decision G7), still with step-up;
+         *     the audit then says `selfApproved: true`. Nothing is paid back yet. Audited (`REFUND_APPROVE`); signals
+         *     `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional.
+         */
+        post: operations["approveRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A manager turns a Refund request down
+         * @description `REFUND_APPROVE` at the Branch **with a fresh step-up** (API 01-security §7.3, missing →
+         *     `403 STEP_UP_REQUIRED`; API 05 §3.4). `REQUESTED` → `CANCELLED`; its amount is refundable again. Any
+         *     other status → `409 REFUND_INVALID_TRANSITION`. `reason` is required (1–500 after trimming) → else `400`.
+         *     Audited (`REFUND_REJECT`, with the reason); signals `payment.changed`. Requires `X-CSRF-Token`;
+         *     `Idempotency-Key` optional.
+         */
+        post: operations["rejectRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/payments/{paymentId}/transactions/{transactionId}/evidence": {
         parameters: {
             query?: never;
@@ -2919,6 +3008,24 @@ export interface components {
             /** Format: uuid */
             refundId: string;
             payment: components["schemas"]["BranchPayment"];
+        };
+        RefundResult: {
+            /** Format: uuid */
+            refundId: string;
+            payment: components["schemas"]["BranchPayment"];
+        };
+        AdjustRefundRequest: {
+            /**
+             * Format: int64
+             * @description VND; ≤ verifiedNetPaidAmount − the other open refunds.
+             */
+            amount: number;
+            /** @description Why the amount changes; trimmed. */
+            adjustReason: string;
+        };
+        RejectRefundRequest: {
+            /** @description Why the Refund is turned down; trimmed. */
+            reason: string;
         };
         /** @description A Refund as Staff see it (API 05 §3.4, ERD 09 `pay_refund`). */
         BranchRefund: {
@@ -4914,6 +5021,8 @@ export interface components {
         };
     };
     parameters: {
+        PaymentIdPath: string;
+        RefundIdPath: string;
         /** @description Opaque refresh token; missing or unknown → `401 AUTH_REQUIRED`. */
         RefreshTokenCookie: string;
         /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
@@ -9339,6 +9448,201 @@ export interface operations {
             };
             /** @description `IDEMPOTENCY_KEY_REQUIRED` */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    adjustRefund: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdjustRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description The Refund and the Payment after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` or `REFUND_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    approveRefund: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Refund and the Payment after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description `PERMISSION_DENIED`, `BRANCH_SCOPE_DENIED` or `STEP_UP_REQUIRED` */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `PAYMENT_NOT_FOUND` or `REFUND_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    rejectRefund: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RejectRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description The Refund and the Payment after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` or `REFUND_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

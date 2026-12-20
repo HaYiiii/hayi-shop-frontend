@@ -7,6 +7,13 @@ import { reviewKeys } from "./payment-review";
 
 type Schemas = BackofficeComponents["schemas"];
 export type RefundRequestBody = Schemas["RequestRefundRequest"];
+export type AdjustRefundBody = Schemas["AdjustRefundRequest"];
+export type RejectRefundBody = Schemas["RejectRefundRequest"];
+
+export type RefundDecision =
+  | { kind: "approve"; refundId: string }
+  | { kind: "adjust"; refundId: string; body: AdjustRefundBody }
+  | { kind: "reject"; refundId: string; body: RejectRefundBody };
 
 /** After these the Payment on screen is stale (the refundable amount moved): load it again. */
 const reloadCodes = new Set(["REFUND_AMOUNT_EXCEEDS_REFUNDABLE"]);
@@ -48,6 +55,52 @@ export function useRequestRefund(branchId: string, paymentId: string) {
     },
     onError: (error) => {
       if (!reloadCodes.has(errorCode(error) ?? "")) return;
+      void queryClient.invalidateQueries({ queryKey: reviewKeys.payment(branchId, paymentId) });
+    },
+  });
+}
+
+/** After these the refund on screen is stale (someone else handled it, or the limit moved): load the Payment again. */
+const decisionReloadCodes = new Set(["REFUND_INVALID_TRANSITION", "REFUND_NOT_FOUND", "REFUND_AMOUNT_EXCEEDS_REFUNDABLE"]);
+
+function sendDecision(api: ReturnType<typeof useApi>, branchId: string, paymentId: string, decision: RefundDecision, key: string) {
+  const params = { path: { branchId, paymentId, refundId: decision.refundId }, header: { "Idempotency-Key": key } };
+  switch (decision.kind) {
+    case "approve":
+      return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/approve", { params }));
+    case "adjust":
+      return unwrap(api.PATCH("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}", { params, body: decision.body }));
+    case "reject":
+      return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/reject", { params, body: decision.body }));
+  }
+}
+
+/**
+ * Approve / adjust / reject a `REQUESTED` refund (API 05 §3.4; `REFUND_APPROVE` + step-up). The API client opens the
+ * step-up dialog on `403 STEP_UP_REQUIRED` and replays the call (API 01 §7). Keys work as in `useRequestRefund`.
+ */
+export function useRefundDecision(branchId: string, paymentId: string) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const keys = useRef(new Map<string, string>());
+  const keyFor = (decision: RefundDecision) => {
+    const id = JSON.stringify(decision);
+    let key = keys.current.get(id);
+    if (!key) {
+      key = crypto.randomUUID();
+      keys.current.set(id, key);
+    }
+    return key;
+  };
+  return useMutation({
+    mutationFn: (decision: RefundDecision) => sendDecision(api, branchId, paymentId, decision, keyFor(decision)),
+    onSuccess: ({ payment }, decision) => {
+      keys.current.delete(JSON.stringify(decision));
+      queryClient.setQueryData(reviewKeys.payment(branchId, paymentId), payment);
+      void queryClient.invalidateQueries({ queryKey: [...reviewKeys.all(branchId), "queue"] });
+    },
+    onError: (error) => {
+      if (!decisionReloadCodes.has(errorCode(error) ?? "")) return;
       void queryClient.invalidateQueries({ queryKey: reviewKeys.payment(branchId, paymentId) });
     },
   });
