@@ -604,8 +604,8 @@ export interface paths {
         /**
          * The Payment of one of the caller's Orders
          * @description The Payment representation of API 05 §1 with its transactions, oldest first. Another Customer's Order, or an
-         *     unknown id → `404 ORDER_NOT_FOUND` (API README §3.2). Refunds come with S8 (Decision G6): `refunds` is empty
-         *     until then.
+         *     unknown id → `404 ORDER_NOT_FOUND` (API README §3.2). `refunds` lists the Payment's Refunds, oldest first
+         *     (Payment §9.9).
          */
         get: operations["getMyOrderPayment"];
         put?: never;
@@ -723,7 +723,9 @@ export interface paths {
          * @description API 06 §1, customer surface (BE #160): only `PAYMENT_EVIDENCE` — `PRIVATE`, at most 5 MB, jpeg/png/webp/pdf.
          *     Another purpose or type, more than 5 MB or a malformed checksum → `400` (as Decision AF1). Returns the `PUT`
          *     to send the bytes to, valid 10 minutes, with the headers it was signed with, then call `finalize`. The object
-         *     lands in the private bucket and is never readable by URL. Requires `X-CSRF-Token`.
+         *     lands in the private bucket and is never readable by URL. Per Customer at most 20 intents an hour and 5 open
+         *     (not yet finalized, not expired) at once (BE #173) → else `429 RATE_LIMITED` + `Retry-After`. Requires
+         *     `X-CSRF-Token`.
          */
         post: operations["createCustomerUpload"];
         delete?: never;
@@ -750,7 +752,8 @@ export interface paths {
          *     `422 UPLOAD_TOO_LARGE`; real type not the declared one → `422 UPLOAD_MIME_MISMATCH`; SHA-256 differs →
          *     `422 UPLOAD_CHECKSUM_MISMATCH` (these three end the intent). A PDF, or an image whose size is readable →
          *     `ACTIVE`; an image whose size is not → `QUARANTINED`. `publicUrl` is always `null` (private). Already
-         *     finalized → `409 UPLOAD_ALREADY_FINALIZED`; unknown → `404 UPLOAD_NOT_FOUND`. Requires `X-CSRF-Token`.
+         *     finalized → `409 UPLOAD_ALREADY_FINALIZED`; past `upload_expires_at` (10 minutes) or already cleaned up →
+         *     `409 UPLOAD_EXPIRED` (ask for a new upload); unknown → `404 UPLOAD_NOT_FOUND`. Requires `X-CSRF-Token`.
          */
         post: operations["finalizeCustomerUpload"];
         delete?: never;
@@ -1245,10 +1248,26 @@ export interface components {
              */
             paymentDueAt: string | null;
             transactions: components["schemas"]["PaymentTransaction"][];
-            /** @description Refunds of the Payment (S8, Decision G6); always empty for now. */
-            refunds: Record<string, never>[];
+            /** @description Every Refund of the Payment, oldest first (API 05 §1, Payment §9.9); empty when none. */
+            refunds: components["schemas"]["CustomerRefund"][];
             /** Format: int64 */
             version: number;
+        };
+        /** @description A Refund as the Customer sees it; Staff reasons and user ids are not shown. */
+        CustomerRefund: {
+            /** Format: uuid */
+            refundId: string;
+            refundCode: string;
+            /** Format: int64 */
+            amount: number;
+            /** @enum {string} */
+            status: "REQUESTED" | "APPROVED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED";
+            /** @enum {string} */
+            method: "MANUAL_BANK_TRANSFER" | "CASH";
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            completedAt: string | null;
         };
         PaymentTransaction: {
             /** Format: uuid */
@@ -2767,6 +2786,7 @@ export interface operations {
             400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            429: components["responses"]["RateLimited"];
         };
     };
     finalizeCustomerUpload: {
@@ -2803,7 +2823,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `UPLOAD_ALREADY_FINALIZED` */
+            /** @description `UPLOAD_ALREADY_FINALIZED`, `UPLOAD_EXPIRED` */
             409: {
                 headers: {
                     [name: string]: unknown;

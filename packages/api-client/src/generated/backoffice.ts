@@ -1703,7 +1703,8 @@ export interface paths {
          *     AF2): missing → `422 UPLOAD_NOT_FOUND_IN_STORAGE` (upload, then finalize again); over 5 MB →
          *     `422 UPLOAD_TOO_LARGE`; real type not jpeg/png/webp or not the declared one → `422 UPLOAD_MIME_MISMATCH`;
          *     SHA-256 differs → `422 UPLOAD_CHECKSUM_MISMATCH` (these three end the intent). Readable size → `ACTIVE` with
-         *     `publicUrl`; unreadable → `QUARANTINED`. Already finalized → `409 UPLOAD_ALREADY_FINALIZED`; unknown →
+         *     `publicUrl`; unreadable → `QUARANTINED`. Already finalized → `409 UPLOAD_ALREADY_FINALIZED`; past
+         *     `upload_expires_at` (10 minutes) or already cleaned up → `409 UPLOAD_EXPIRED`; unknown →
          *     `404 UPLOAD_NOT_FOUND`. Requires `X-CSRF-Token`.
          */
         post: operations["finalizeUpload"];
@@ -2548,6 +2549,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/payments/{paymentId}/refunds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Staff ask to give money back to the Customer
+         * @description `REFUND_REQUEST` at the Branch (API 05 §3.4, Payment §9.9). A new Refund `REQUESTED` of `amount` with a
+         *     generated `refundCode`; nothing is paid back yet and `refundedAmount` does not move (only `COMPLETED` does).
+         *     Partial refunds are allowed, in any settlement status (a cancelled Payment that still holds money too,
+         *     Decision BK4). `amount` must fit what is still refundable: `verifiedNetPaidAmount` − the open refunds
+         *     (`REQUESTED` / `APPROVED` / `PROCESSING`) → else `422 REFUND_AMOUNT_EXCEEDS_REFUNDABLE`. `method` and
+         *     `reasonCode` from fixed lists (Decision BK1–BK2; `ORDER_CANCELLED` is set by the system only, Decision G6);
+         *     `reasonText` optional, ≤ 500 after trimming, required for `OTHER` → else `400 VALIDATION_FAILED`. Audited
+         *     (`REFUND_REQUEST`); signals `payment.changed`. Requires `X-CSRF-Token` and `Idempotency-Key`.
+         */
+        post: operations["requestRefund"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/payments/{paymentId}/transactions/{transactionId}/evidence": {
         parameters: {
             query?: never;
@@ -2774,6 +2806,8 @@ export interface components {
             transactions: components["schemas"]["BranchPaymentTransaction"][];
             /** @description The active holds (Decision BJ7); empty when none. */
             holds: components["schemas"]["BranchPaymentHold"][];
+            /** @description Every Refund of the Payment, oldest first (API 05 §3.4); empty when none. */
+            refunds: components["schemas"]["BranchRefund"][];
             /** Format: int64 */
             version: number;
         };
@@ -2855,6 +2889,63 @@ export interface components {
             heldByUserId: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        /**
+         * @description Payment §9.9. Open = `REQUESTED`, `APPROVED`, `PROCESSING`.
+         * @enum {string}
+         */
+        RefundStatus: "REQUESTED" | "APPROVED" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED";
+        /**
+         * @description How the money goes back (ERD 09 `pay_refund.method`).
+         * @enum {string}
+         */
+        RefundMethod: "MANUAL_BANK_TRANSFER" | "CASH";
+        RequestRefundRequest: {
+            /**
+             * Format: int64
+             * @description VND; ≤ verifiedNetPaidAmount − open refunds.
+             */
+            amount: number;
+            method: components["schemas"]["RefundMethod"];
+            /**
+             * @description Decision BK1. `ORDER_CANCELLED` is set by the system only (Decision G6).
+             * @enum {string}
+             */
+            reasonCode: "CUSTOMER_REQUEST" | "OVERPAYMENT" | "OUT_OF_STOCK" | "STORE_ISSUE" | "OTHER";
+            /** @description Required for `OTHER` (Decision BK1); trimmed. */
+            reasonText?: string | null;
+        };
+        RefundRequested: {
+            /** Format: uuid */
+            refundId: string;
+            payment: components["schemas"]["BranchPayment"];
+        };
+        /** @description A Refund as Staff see it (API 05 §3.4, ERD 09 `pay_refund`). */
+        BranchRefund: {
+            /** Format: uuid */
+            refundId: string;
+            refundCode: string;
+            /** Format: int64 */
+            amount: number;
+            status: components["schemas"]["RefundStatus"];
+            method: components["schemas"]["RefundMethod"];
+            /** @description A code of Decision BK1, or `ORDER_CANCELLED` (system, Decision G6). */
+            reasonCode: string;
+            reasonText: string | null;
+            providerReference: string | null;
+            /**
+             * Format: uuid
+             * @description `null` when the system made it (Decision G6).
+             */
+            requestedByUserId: string | null;
+            /** Format: uuid */
+            approvedByUserId: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            approvedAt: string | null;
+            /** Format: date-time */
+            completedAt: string | null;
         };
         /** @description API 06 §2. */
         DownloadLink: {
@@ -4536,7 +4627,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description `UPLOAD_ALREADY_FINALIZED` (Decision AF2) */
+        /** @description `UPLOAD_ALREADY_FINALIZED`, `UPLOAD_EXPIRED` (Decision AF2, BE #182) */
         UploadConflict: {
             headers: {
                 [name: string]: unknown;
@@ -8825,6 +8916,8 @@ export interface operations {
         parameters: {
             query?: {
                 label?: components["schemas"]["PaymentReviewLabel"];
+                /** @description API 05 §3.1, the only order (BE */
+                sort?: string;
                 page?: number;
                 size?: number;
             };
@@ -9168,6 +9261,84 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             /** @description `PAYMENT_NOT_FOUND` or `PAYMENT_HOLD_NOT_FOUND` */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    requestRefund: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description **Required** for this command (API README §7, Decision AY); declared optional so a missing key answers
+                 *     `428 IDEMPOTENCY_KEY_REQUIRED`. A UUID (else `400`). The same key with the same request within 24 h replays
+                 *     the first `2xx` with `Idempotent-Replayed: true`; with a different request → `409 IDEMPOTENCY_KEY_REUSED`;
+                 *     while the first is still running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error is not kept: the
+                 *     same key runs again.
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyRequired"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RequestRefundRequest"];
+            };
+        };
+        responses: {
+            /** @description The new Refund and the Payment with it. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefundRequested"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description `IDEMPOTENCY_KEY_REQUIRED` */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };
