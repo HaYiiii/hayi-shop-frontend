@@ -108,11 +108,9 @@ jobs:
       # The app imports the built packages (@hayi/ui, @hayi/api-client, …).
       - run: pnpm turbo run build --filter=@hayi/customer-web^... --filter=@hayi/backoffice-web^...
       - run: pnpm --filter @hayi/customer-web exec playwright install --with-deps chromium
-      # A production build, as deployed: the rewrite to the mock API is fixed at build time (FE #128).
-      - name: Build customer-web against the mock API
+      # A production build, as deployed (FE #128). The API origin is read at run time (src/proxy.ts, FE #151).
+      - name: Build customer-web
         run: pnpm --filter @hayi/customer-web build
-        env:
-          HAYI_API_ORIGIN: http://localhost:8091
 
       - name: Order screen live over SSE; QR checkout (FE #122)
         run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout
@@ -132,3 +130,56 @@ jobs:
             apps/customer-web/test-results
             apps/backoffice-web/test-results
           retention-days: 7
+
+  # FE #151: production images. PRs build and check them; a green main also pushes them to GHCR as :<sha> and :main.
+  # The backend origin is runtime env (HAYI_API_ORIGIN), so the same image serves every environment.
+  images:
+    name: Container images
+    needs: [build, e2e-mocked]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    env:
+      CUSTOMER_IMAGE: ghcr.io/hayiiii/hayi-shop-customer-web
+      BACKOFFICE_IMAGE: ghcr.io/hayiiii/hayi-shop-backoffice-web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Build images
+        run: |
+          docker build -f apps/customer-web/Dockerfile -t "$CUSTOMER_IMAGE:$GITHUB_SHA" .
+          docker build -f apps/backoffice-web/Dockerfile -t "$BACKOFFICE_IMAGE:$GITHUB_SHA" .
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@hayi/customer-web^...
+      - run: pnpm --filter @hayi/customer-web exec playwright install --with-deps chromium
+
+      # The FE #126 check, against the container: the order screen follows SSE through the /api proxy.
+      - name: Customer image streams SSE through /api
+        run: pnpm --filter @hayi/customer-web e2e order-live
+        env:
+          HAYI_API_ORIGIN: http://localhost:8091
+          E2E_SERVER: docker
+          E2E_IMAGE: ${{ env.CUSTOMER_IMAGE }}:${{ github.sha }}
+
+      - name: Backoffice image passes /api, falls back to the SPA, streams SSE
+        run: node apps/backoffice-web/scripts/image-smoke.mjs "$BACKOFFICE_IMAGE:$GITHUB_SHA"
+
+      - name: Push to GHCR (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for image in "$CUSTOMER_IMAGE" "$BACKOFFICE_IMAGE"; do
+            docker tag "$image:$GITHUB_SHA" "$image:main"
+            docker push "$image:$GITHUB_SHA"
+            docker push "$image:main"
+          done

@@ -8,7 +8,7 @@ export type BrowserPublicClient = ReturnType<typeof createPublicClient>;
 
 const PublicApiContext = createContext<BrowserPublicClient | null>(null);
 
-/** The public API client for the browser (`/api/public` on this origin, proxied by next.config.ts, Decision AU1). */
+/** The public API client for the browser (`/api/public` on this origin, proxied by src/proxy.ts, Decision AU1). */
 export function PublicApiProvider({ children }: { children: ReactNode }) {
   const [client] = useState(() => createPublicClient({ baseUrl: typeof window === "undefined" ? "" : window.location.origin }));
   return <PublicApiContext value={client}>{children}</PublicApiContext>;

@@ -1,0 +1,40 @@
+# Backoffice Web in the container (FE #151). ${HAYI_API_ORIGIN} is filled in when the container starts.
+# Decision AU1/AU3: `/api/*` goes to the backend unchanged (cookies included), before the SPA fallback, never cached;
+# every hop appends X-Forwarded-For.
+
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+
+    location /api/ {
+        proxy_pass ${HAYI_API_ORIGIN};
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Connection "";
+        # SSE (/events) must reach the browser as it is written.
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        client_max_body_size 1m;
+    }
+
+    # Vite's hashed bundles never change.
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+
+    location / {
+        add_header Cache-Control "no-cache";
+        try_files $uri /index.html;
+    }
+}

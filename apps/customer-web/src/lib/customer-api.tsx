@@ -13,7 +13,7 @@ const ApiContext = createContext<CustomerClient | null>(null);
 
 /**
  * Client-side providers for pages that need a Customer session (API 01-security §2: they call the API from the
- * browser). The API is reached on this origin (`/api/customer`, proxied by next.config.ts), so the HttpOnly cookies
+ * browser). The API is reached on this origin (`/api/customer`, proxied by src/proxy.ts), so the HttpOnly cookies
  * and `hy_c_csrf` belong to this host. Public pages stay Server Components and do not use this.
  */
 export function CustomerProviders({ children }: { children: ReactNode }) {

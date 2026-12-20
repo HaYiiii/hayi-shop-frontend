@@ -49,12 +49,17 @@ HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web e2e order
 The mock sends the backend's stream headers (API 15 §4). Keep `Cache-Control: no-transform`: without it the Next.js
 server gzips the proxied stream and the events never arrive.
 
-CI runs it in the `E2E (mocked API)` job on a production build (`next build` + `next start`, FE #128), as deployed.
-Locally the same way (rewrites are fixed at build time, so build with the mock's origin):
+CI runs it in the `E2E (mocked API)` job on a production build (`next build` + `next start`, FE #128), and in the
+`Container images` job against the image (FE #151). The pass-through is `src/proxy.ts`, which reads
+`HAYI_API_ORIGIN` at run time, so the build does not need the mock's origin:
 
 ```bash
-HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web build
+pnpm --filter @hayi/customer-web build
 HAYI_API_ORIGIN=http://localhost:8091 E2E_SERVER=start pnpm --filter @hayi/customer-web e2e order-live
+
+docker build -f apps/customer-web/Dockerfile -t hayi-shop-customer-web:local .
+HAYI_API_ORIGIN=http://localhost:8091 E2E_SERVER=docker pnpm --filter @hayi/customer-web e2e order-live
 ```
 
-Without `E2E_SERVER=start` Playwright starts `next dev`.
+Without `E2E_SERVER` Playwright starts `next dev`. With `E2E_SERVER=docker` it runs `E2E_IMAGE` (default
+`hayi-shop-customer-web:local`) and points it at the mock as `host.docker.internal`.

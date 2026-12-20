@@ -1,0 +1,31 @@
+# Customer Web image (FE #151). Build from the repo root:
+#   docker build -f apps/customer-web/Dockerfile -t hayi-shop-customer-web .
+# Run: docker run -p 3000:3000 -e HAYI_API_ORIGIN=http://backend:8080 hayi-shop-customer-web
+# HAYI_API_ORIGIN is read at run time (src/proxy.ts, Server Components), so one image serves every environment.
+
+FROM node:24-alpine AS base
+RUN corepack enable
+WORKDIR /repo
+
+# Only the workspaces customer-web needs; the lockfile part first, so `pnpm install` stays cached.
+FROM base AS prune
+COPY . .
+RUN npx --yes turbo@2.11.7 prune @hayi/customer-web --docker
+
+FROM base AS build
+COPY --from=prune /repo/out/json/ .
+RUN pnpm install --frozen-lockfile
+COPY --from=prune /repo/out/full/ .
+ENV NEXT_TELEMETRY_DISABLED=1
+RUN pnpm turbo run build --filter=@hayi/customer-web
+
+FROM node:24-alpine AS run
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# The standalone server and its assets; `.next` stays writable for the data cache (Decision X1 revalidate).
+COPY --from=build --chown=node:node /repo/apps/customer-web/.next/standalone ./
+COPY --from=build --chown=node:node /repo/apps/customer-web/.next/static ./apps/customer-web/.next/static
+COPY --from=build --chown=node:node /repo/apps/customer-web/public ./apps/customer-web/public
+USER node
+EXPOSE 3000
+CMD ["node", "apps/customer-web/server.js"]
