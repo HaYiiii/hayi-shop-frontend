@@ -32,6 +32,32 @@ gh run download "$run" -R HaYiiii/hayi-shop-backend -n api-spec -D /tmp/hayi-api
 HAYI_API_SPEC_DIR=/tmp/hayi-api-spec pnpm generate:api
 ```
 
+## Container images
+
+Mỗi app có một `Dockerfile`, build từ thư mục gốc repo. Image chạy bằng user không phải root. Origin của backend là env lúc chạy, nên một image dùng được cho mọi môi trường (local, staging, production).
+
+| App | Image | Cổng | Env |
+|---|---|---|---|
+| customer-web | `ghcr.io/hayiiii/hayi-shop-customer-web` | 3000 | `HAYI_API_ORIGIN`: backend như server Next.js gọi tới (vd. `http://backend:8080`) |
+| backoffice-web | `ghcr.io/hayiiii/hayi-shop-backoffice-web` | 8080 | `HAYI_API_ORIGIN`: backend như nginx gọi tới |
+
+- **customer-web:** server standalone của Next.js. `src/proxy.ts` chuyển `/api/customer` và `/api/public` sang backend (Decision AU1), đọc `HAYI_API_ORIGIN` ở mỗi request. Server Components gọi `/api/public` thẳng tới đó.
+- **backoffice-web:** nginx phục vụ SPA. `/api/*` đi tới backend trước fallback SPA, không cache, không buffer (SSE) và nối thêm `X-Forwarded-For` (AU3). Cấu hình nằm ở `apps/backoffice-web/nginx.conf.template`.
+
+```bash
+docker build -f apps/customer-web/Dockerfile -t hayi-shop-customer-web:local .
+docker run --rm -p 3000:3000 -e HAYI_API_ORIGIN=http://host.docker.internal:8080 hayi-shop-customer-web:local
+
+docker build -f apps/backoffice-web/Dockerfile -t hayi-shop-backoffice-web:local .
+docker run --rm -p 8080:8080 -e HAYI_API_ORIGIN=http://host.docker.internal:8080 hayi-shop-backoffice-web:local
+```
+
+Job CI *Container images* build cả hai image ở mỗi PR rồi kiểm tra:
+- màn theo dõi đơn nhận SSE qua `/api` trong container customer-web (`E2E_SERVER=docker`, cùng bài kiểm của FE #126);
+- `apps/backoffice-web/scripts/image-smoke.mjs` kiểm container backoffice: cookie, `X-Forwarded-For`, fallback SPA, SSE, user không phải root.
+
+Khi `main` xanh, job đẩy tag `:<sha>` và `:main` lên GHCR bằng `GITHUB_TOKEN`, không cần secret nào khác. Package GHCR mới tạo mặc định là private. Server staging cần quyền đọc package, hoặc chủ repo đổi package sang public (Settings của package trên GitHub).
+
 ## Cấu trúc
 
 ```text

@@ -1,0 +1,14 @@
+# Build context for apps/*/Dockerfile (FE #151): the repo root. Keep it to sources.
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+**/test-results
+**/playwright-report
+**/*.tsbuildinfo
+.git
+.github
+.claude
+.agents
+**/.env
+**/.env.*
