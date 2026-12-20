@@ -8,6 +8,7 @@ export type PaymentReviewItem = Schemas["PaymentReviewItem"];
 export type PaymentReviewPage = Schemas["PaymentReviewPage"];
 export type BranchPayment = Schemas["BranchPayment"];
 export type BranchPaymentTransaction = Schemas["BranchPaymentTransaction"];
+export type BranchRefund = Schemas["BranchRefund"];
 export type DownloadLink = Schemas["DownloadLink"];
 
 export const REVIEW_PAGE_SIZE = 50;
