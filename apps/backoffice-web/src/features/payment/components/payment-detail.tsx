@@ -272,6 +272,8 @@ function Facts({ payment, branchId, canSeeOrder, children }: FactsProps) {
         <Fact label="Đã xác minh">{formatVnd(payment.verifiedNetPaidAmount)}</Fact>
         <Fact label="Còn thiếu">{formatVnd(outstandingDeposit(payment))}</Fact>
         {payment.refunds.length ? <Fact label="Đã hoàn">{formatVnd(payment.refundedAmount)}</Fact> : null}
+        {/* The server's figure (BE #200): verified − refunded − open refunds; never computed here. */}
+        {payment.verifiedNetPaidAmount > 0 ? <Fact label="Còn hoàn được">{formatVnd(payment.refundableAmount)}</Fact> : null}
         {due ? <Fact label="Hạn thanh toán">{`${due.time} · ${due.note}`}</Fact> : null}
         {canSeeOrder ? <PickupFact branchId={branchId} orderId={payment.orderId} /> : null}
       </dl>

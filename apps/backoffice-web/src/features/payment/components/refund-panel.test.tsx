@@ -1,7 +1,7 @@
 import { act, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
-import { json, problem } from "../../../test/fake-api";
+import { json } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment } from "../api/payment-review";
@@ -24,6 +24,7 @@ const paid = (over: Partial<BranchPayment> = {}): BranchPayment =>
   aBranchPayment({
     paidAmount: 115000,
     verifiedNetPaidAmount: 115000,
+    refundableAmount: 115000,
     outstandingAmount: 0,
     settlementStatus: "PAID",
     workflowState: "NONE",
@@ -60,6 +61,7 @@ describe("Refund list (D3k screen 38, API 05 §3.4)", () => {
       requester,
       paid({
         refundedAmount: 20000,
+        refundableAmount: 65000,
         settlementStatus: "PARTIALLY_REFUNDED",
         refunds: [
           aRefund({ refundId: "r-0", refundCode: "HYRF3B8K1P", amount: 20000, status: "COMPLETED", method: "CASH", reasonCode: "STORE_ISSUE", reasonText: null, createdAt: "2026-12-15T05:20:00Z", completedAt: "2026-12-15T05:35:00Z" }),
@@ -85,6 +87,7 @@ describe("Refund list (D3k screen 38, API 05 §3.4)", () => {
     // The summary shows the server's refunded amount.
     const facts = screen.getByRole("complementary", { name: "Số tiền" });
     expect(within(facts).getByText("Đã hoàn").nextElementSibling).toHaveTextContent(/^20\.000\s₫$/);
+    expect(within(facts).getByText("Còn hoàn được").nextElementSibling).toHaveTextContent(/^65\.000\s₫$/);
   });
 
   it("says there is none yet", async () => {
@@ -98,8 +101,8 @@ describe("Refund list (D3k screen 38, API 05 §3.4)", () => {
     expect(screen.queryByRole("button", { name: "Tạo hoàn tiền…" })).not.toBeInTheDocument();
   });
 
-  it("offers no refund while no money is verified", async () => {
-    open(requester, aBranchPayment());
+  it("offers no refund when nothing is left to refund (refundableAmount 0, BE #200)", async () => {
+    open(requester, paid({ refundableAmount: 0 }));
     await screen.findByRole("region", { name: "Hoàn tiền" });
     expect(screen.queryByRole("button", { name: "Tạo hoàn tiền…" })).not.toBeInTheDocument();
   });
@@ -127,6 +130,10 @@ describe("Create a refund (D3k screen 39)", () => {
       "OTHER",
     ]);
     expect(dialog.getByRole("radio", { name: "Chuyển khoản lại" })).toBeChecked();
+    // The amount starts at what the server says is left (BE #200); the client never computes it.
+    expect(dialog.getByLabelText("Số tiền hoàn")).toHaveValue("115.000");
+    expect(dialog.getByLabelText("Số tiền hoàn")).toHaveAccessibleDescription(/^Còn hoàn được 115\.000\s₫\.$/);
+    await user.clear(dialog.getByLabelText("Số tiền hoàn"));
     await user.type(dialog.getByLabelText("Số tiền hoàn"), "30000");
     await user.click(dialog.getByRole("radio", { name: "Khách yêu cầu" }));
     await user.type(dialog.getByLabelText(/Ghi rõ/), "Khách đổi ý");
@@ -143,6 +150,7 @@ describe("Create a refund (D3k screen 39)", () => {
     const { api, user } = open(requester, paid());
     await user.click(await screen.findByRole("button", { name: "Tạo hoàn tiền…" }));
     const dialog = within(await screen.findByRole("dialog"));
+    await user.clear(dialog.getByLabelText("Số tiền hoàn"));
     await user.click(dialog.getByRole("button", { name: "Tạo yêu cầu hoàn" }));
     expect(dialog.getByText("Nhập số tiền hoàn, lớn hơn 0.")).toBeInTheDocument();
     expect(dialog.getByText("Chọn lý do hoàn tiền.")).toBeInTheDocument();
@@ -154,18 +162,21 @@ describe("Create a refund (D3k screen 39)", () => {
     expect(api.calls.some((c) => c.route === refundRoute)).toBe(false);
   });
 
-  it("shows 422 REFUND_AMOUNT_EXCEEDS_REFUNDABLE on the amount and reloads the Payment", async () => {
+  it("shows 422 REFUND_AMOUNT_EXCEEDS_REFUNDABLE on the amount with the server's limit, and reloads the Payment", async () => {
     const { api, user } = open(requester, paid(), {
-      [refundRoute]: () => problem(422, "REFUND_AMOUNT_EXCEEDS_REFUNDABLE"),
+      [refundRoute]: () =>
+        new Response(JSON.stringify({ status: 422, code: "REFUND_AMOUNT_EXCEEDS_REFUNDABLE", refundableAmount: 65000, requestedAmount: 115000 }), {
+          status: 422,
+          headers: { "Content-Type": "application/problem+json" },
+        }),
     });
     await user.click(await screen.findByRole("button", { name: "Tạo hoàn tiền…" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.type(dialog.getByLabelText("Số tiền hoàn"), "200000");
     await user.click(dialog.getByRole("radio", { name: "Khách chuyển dư" }));
     const loads = api.calls.filter((c) => c.route === "GET /branches/b-q1/payments/p-1").length;
     await user.click(dialog.getByRole("button", { name: /^Tạo yêu cầu hoàn/ }));
     const amount = dialog.getByLabelText("Số tiền hoàn");
-    expect(await dialog.findByText("Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền.")).toBeInTheDocument();
+    expect(await dialog.findByText(/^Vượt số còn hoàn được: tối đa 65\.000\s₫\. Đã tải lại thanh toán\.$/)).toBeInTheDocument();
     expect(amount).toHaveAttribute("aria-invalid", "true");
     await vi.waitFor(() => expect(api.calls.filter((c) => c.route === "GET /branches/b-q1/payments/p-1").length).toBeGreaterThan(loads));
   });
@@ -183,6 +194,7 @@ describe("Create a refund (D3k screen 39)", () => {
     });
     await user.click(await screen.findByRole("button", { name: "Tạo hoàn tiền…" }));
     const dialog = within(await screen.findByRole("dialog"));
+    await user.clear(dialog.getByLabelText("Số tiền hoàn"));
     await user.type(dialog.getByLabelText("Số tiền hoàn"), "30000");
     await user.click(dialog.getByRole("radio", { name: "Hết nguyên liệu" }));
     const submit = dialog.getByRole("button", { name: /^Tạo yêu cầu hoàn/ });

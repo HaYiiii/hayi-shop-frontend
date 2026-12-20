@@ -103,6 +103,7 @@ const payment = {
   requiredPrepaymentAmount: 115000,
   paidAmount: 0,
   refundedAmount: 0,
+  refundableAmount: 0,
   verifiedNetPaidAmount: 0,
   outstandingAmount: 115000,
   settlementStatus: "UNPAID",
@@ -123,6 +124,7 @@ const paid = {
   ...payment,
   paidAmount: 115000,
   verifiedNetPaidAmount: 115000,
+  refundableAmount: 115000,
   outstandingAmount: 0,
   settlementStatus: "PAID",
   workflowState: "NONE",
@@ -235,7 +237,7 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
     if (key === "POST /branches/q1/payments/p-1/refunds") {
       const { amount } = request.postDataJSON() as { amount: number };
       // A refund request does not move the Payment version or refundedAmount (BE #184).
-      current = { ...start, refunds: [requestedRefund(amount)] };
+      current = { ...start, refunds: [requestedRefund(amount)], refundableAmount: 115000 - amount };
       return route.fulfill({ status: 201, json: { refundId: "r-1", payment: current } });
     }
     if (key === "POST /auth/step-up") {
@@ -368,6 +370,8 @@ test("Cashier asks for a partial refund on a paid Payment; it is listed as waiti
 
   await refunds.getByRole("button", { name: "Tạo hoàn tiền…" }).click();
   const dialog = page.getByRole("dialog", { name: "Tạo hoàn tiền cho đơn HY251218K7Q2M" });
+  await expect(dialog.getByLabel("Số tiền hoàn")).toHaveValue("115.000");
+  await expect(dialog).toContainText("Còn hoàn được 115.000");
   await dialog.getByLabel("Số tiền hoàn").fill("30000");
   await dialog.getByRole("radio", { name: "Hết nguyên liệu" }).check();
   await dialog.getByLabel(/Ghi rõ/).fill("Hết topping trân châu");

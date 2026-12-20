@@ -1,4 +1,5 @@
 import { ApiError } from "@hayi/api-client";
+import { formatVnd } from "@hayi/domain-utils";
 import { describe, expect, it } from "vitest";
 import { aRefund } from "./test/payment-review";
 import {
@@ -51,7 +52,12 @@ describe("validateRefund (API 05 §3.4, Decision BK1)", () => {
 });
 
 describe("refundFailure: by Problem code", () => {
-  it("puts REFUND_AMOUNT_EXCEEDS_REFUNDABLE on the amount", () => {
+  it("puts REFUND_AMOUNT_EXCEEDS_REFUNDABLE on the amount, with the server's limit (BE #200)", () => {
+    expect(refundFailure(problem(422, { code: "REFUND_AMOUNT_EXCEEDS_REFUNDABLE", refundableAmount: 65000, requestedAmount: 200000 }))).toEqual({
+      field: "amount",
+      text: `Vượt số còn hoàn được: tối đa ${formatVnd(65000)}. Đã tải lại thanh toán.`,
+    });
+    // Without the extension (an older server) the text still makes sense.
     expect(refundFailure(problem(422, { code: "REFUND_AMOUNT_EXCEEDS_REFUNDABLE" }))).toEqual({
       field: "amount",
       text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền.",
@@ -124,9 +130,9 @@ describe("decisionFailure (API 05 §3.4, API 01 §7)", () => {
   });
 
   it("puts a too-large amount and field errors under their field", () => {
-    expect(decisionFailure(problem(422, { code: "REFUND_AMOUNT_EXCEEDS_REFUNDABLE" }), "adjust")).toEqual({
+    expect(decisionFailure(problem(422, { code: "REFUND_AMOUNT_EXCEEDS_REFUNDABLE", refundableAmount: 100000, requestedAmount: 120000 }), "adjust")).toEqual({
       field: "amount",
-      text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền.",
+      text: `Vượt số còn hoàn được: tối đa ${formatVnd(100000)}. Đã tải lại thanh toán.`,
     });
     const invalid = problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "adjustReason", code: "REQUIRED" }] });
     expect(decisionFailure(invalid, "adjust")).toEqual({ field: "reason", text: "Ghi lý do sửa số tiền." });
