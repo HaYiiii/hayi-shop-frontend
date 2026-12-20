@@ -28,4 +28,5 @@ COPY --from=build --chown=node:node /repo/apps/customer-web/.next/static ./apps/
 COPY --from=build --chown=node:node /repo/apps/customer-web/public ./apps/customer-web/public
 USER node
 EXPOSE 3000
-CMD ["node", "apps/customer-web/server.js"]
+# Without HAYI_API_ORIGIN the proxy would fall back to localhost:8080, which is nothing in a container: stop instead.
+CMD ["sh", "-c", ": \"${HAYI_API_ORIGIN:?HAYI_API_ORIGIN is not set: give the backend origin, e.g. -e HAYI_API_ORIGIN=http://backend:8080}\"; exec node apps/customer-web/server.js"]

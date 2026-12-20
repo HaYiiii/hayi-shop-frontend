@@ -34,7 +34,7 @@ HAYI_API_SPEC_DIR=/tmp/hayi-api-spec pnpm generate:api
 
 ## Container images
 
-Mỗi app có một `Dockerfile`, build từ thư mục gốc repo. Image chạy bằng user không phải root. Origin của backend là env lúc chạy, nên một image dùng được cho mọi môi trường (local, staging, production).
+Mỗi app có một `Dockerfile`, build từ thư mục gốc repo. Image chạy bằng user không phải root. Origin của backend là env lúc chạy, nên một image dùng được cho mọi môi trường (local, staging, production). `HAYI_API_ORIGIN` là bắt buộc, không có giá trị mặc định: thiếu nó thì container dừng ngay khi khởi động và báo lỗi.
 
 | App | Image | Cổng | Env |
 |---|---|---|---|

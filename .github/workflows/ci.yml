@@ -157,6 +157,19 @@ jobs:
           docker build -f apps/customer-web/Dockerfile -t "$CUSTOMER_IMAGE:$GITHUB_SHA" .
           docker build -f apps/backoffice-web/Dockerfile -t "$BACKOFFICE_IMAGE:$GITHUB_SHA" .
 
+      # Without the backend origin a web cannot work (backoffice would even proxy /api to itself): both must refuse to
+      # start. Exit 124 would mean the container kept running.
+      - name: Images refuse to start without HAYI_API_ORIGIN
+        run: |
+          for image in "$CUSTOMER_IMAGE" "$BACKOFFICE_IMAGE"; do
+            code=0
+            timeout 30 docker run --rm "$image:$GITHUB_SHA" || code=$?
+            if [ "$code" -eq 0 ] || [ "$code" -eq 124 ]; then
+              echo "::error::$image started without HAYI_API_ORIGIN (exit $code)"
+              exit 1
+            fi
+          done
+
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@hayi/customer-web^...
       - run: pnpm --filter @hayi/customer-web exec playwright install --with-deps chromium
