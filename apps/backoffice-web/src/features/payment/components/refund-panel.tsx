@@ -1,12 +1,17 @@
-import { formatBranchDate, formatBranchDayMonth, formatBranchTime, formatVnd } from "@hayi/domain-utils";
+import { formatVnd } from "@hayi/domain-utils";
 import { Button, Card, Dialog, Field, StatusBadge, Table } from "@hayi/ui";
 import { type FormEvent, useState } from "react";
 import { FormAlert } from "../../../lib/form-alert";
 import { useWorkspace } from "../../../lib/workspace";
 import type { BranchPayment, BranchRefund } from "../api/payment-review";
-import { type RefundRequestBody, useRequestRefund } from "../api/refunds";
+import { type RefundDecision, type RefundRequestBody, useRefundDecision, useRequestRefund } from "../api/refunds";
 import {
+  type DecisionFailure,
   REFUND_TEXT_MAX,
+  type RefundDecisionKind,
+  decisionFailure,
+  isSelfApproved,
+  refundTime,
   type RefundDraft,
   type RefundErrors,
   type RefundFailure,
@@ -18,6 +23,7 @@ import {
   refundStatus,
   validateRefund,
 } from "../refunds";
+import { DecisionDialog } from "./refund-decisions";
 
 const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),520px)] overflow-y-auto overscroll-contain p-6";
 const optionBox = "flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 text-label font-medium";
@@ -32,12 +38,45 @@ interface RefundPanelProps {
  * (UX only; the server enforces). The list follows the cached Payment, which the Branch stream reloads.
  */
 export function RefundPanel({ branchId, payment }: RefundPanelProps) {
-  const { permissions } = useWorkspace();
+  const { permissions, me } = useWorkspace();
   const canRequest = permissions.has("REFUND_REQUEST") && payment.verifiedNetPaidAmount > 0;
+  const canDecide = permissions.has("REFUND_APPROVE");
   const request = useRequestRefund(branchId, payment.paymentId);
+  const decide = useRefundDecision(branchId, payment.paymentId);
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<RefundFailure | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [deciding, setDeciding] = useState<{ kind: RefundDecisionKind; refund: BranchRefund } | null>(null);
+  const [decisionError, setDecisionError] = useState<DecisionFailure | null>(null);
+  /** The code of a refund someone else handled first (409 / 404). */
+  const [conflict, setConflict] = useState<string | null>(null);
+
+  function startDecision(kind: RefundDecisionKind, refund: BranchRefund) {
+    setNotice(null);
+    setConflict(null);
+    setDecisionError(null);
+    setDeciding({ kind, refund });
+  }
+
+  function sendDecision(decision: RefundDecision) {
+    if (decide.isPending || !deciding) return;
+    const { refund } = deciding;
+    setDecisionError(null);
+    decide.mutate(decision, {
+      onSuccess: ({ payment: next }) => {
+        const updated = next.refunds.find((r) => r.refundId === refund.refundId) ?? refund;
+        setDeciding(null);
+        setNotice(decisionNotice(decision.kind, updated));
+      },
+      onError: (error) => {
+        const result = decisionFailure(error, decision.kind);
+        if (result.conflict) {
+          setDeciding(null);
+          setConflict(refund.refundCode);
+        } else setDecisionError(result);
+      },
+    });
+  }
 
   function send(body: RefundRequestBody) {
     if (request.isPending) return;
@@ -76,7 +115,37 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
         </div>
         {open ? <CreateDialog orderCode={payment.orderCode} busy={request.isPending} failure={failure} onCreate={send} /> : null}
       </Dialog.Root>
+      <Dialog.Root
+        open={deciding !== null}
+        onOpenChange={(next) => {
+          if (!next) setDeciding(null);
+          setDecisionError(null);
+        }}
+      >
+        {deciding ? (
+          <DecisionDialog
+            key={`${deciding.kind}-${deciding.refund.refundId}`}
+            kind={deciding.kind}
+            refund={deciding.refund}
+            payment={payment}
+            meId={me.userId}
+            busy={decide.isPending}
+            failure={decisionError}
+            onDecide={sendDecision}
+          />
+        ) : null}
+      </Dialog.Root>
       {notice ? <FormAlert tone="success">{notice}</FormAlert> : null}
+      {conflict ? (
+        <div className="grid justify-items-start gap-2">
+          <FormAlert tone="warning">
+            Hoàn tiền <span translate="no">{conflict}</span> vừa được người khác xử lý nên thao tác của bạn không áp dụng. Danh sách đã tải lại.
+          </FormAlert>
+          <Button variant="outline" density="compact" onClick={() => setConflict(null)}>
+            Đã hiểu
+          </Button>
+        </div>
+      ) : null}
       {payment.refunds.length ? (
         <Table.Root aria-label="Các hoàn tiền">
           <Table.Head>
@@ -85,11 +154,12 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
               <Table.HeaderCell numeric>Số tiền</Table.HeaderCell>
               <Table.HeaderCell>Cách hoàn · lý do</Table.HeaderCell>
               <Table.HeaderCell>Trạng thái</Table.HeaderCell>
+              {canDecide ? <Table.HeaderCell>Thao tác</Table.HeaderCell> : null}
             </Table.Row>
           </Table.Head>
           <Table.Body>
             {payment.refunds.map((refund) => (
-              <RefundRow key={refund.refundId} refund={refund} />
+              <RefundRow key={refund.refundId} refund={refund} onDecide={canDecide ? (kind) => startDecision(kind, refund) : undefined} />
             ))}
           </Table.Body>
         </Table.Root>
@@ -100,15 +170,25 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
   );
 }
 
-/** "12:40", or "14/12 12:40" for another day (Branch time). */
-function when(instant: string): string {
-  const time = formatBranchTime(instant);
-  return formatBranchDate(instant) === formatBranchDate(new Date().toISOString()) ? time : `${formatBranchDayMonth(instant)} ${time}`;
+function decisionNotice(kind: RefundDecisionKind, refund: BranchRefund): string {
+  const amount = formatVnd(refund.amount);
+  if (kind === "approve") return `Đã duyệt hoàn ${amount} (${refund.refundCode}). Người xử lý chuyển tiền cho khách rồi bấm “Đã hoàn”.`;
+  if (kind === "adjust") return `Đã sửa số tiền hoàn ${refund.refundCode} thành ${amount}.`;
+  return `Đã từ chối hoàn ${amount} (${refund.refundCode}).`;
 }
 
-function RefundRow({ refund }: { refund: BranchRefund }) {
+const when = (instant: string) => refundTime(instant);
+
+interface RefundRowProps {
+  refund: BranchRefund;
+  /** Set when the user may approve: the row offers its actions while the refund is `REQUESTED`. */
+  onDecide?: (kind: RefundDecisionKind) => void;
+}
+
+function RefundRow({ refund, onDecide }: RefundRowProps) {
   const status = refundStatus(refund.status);
   const reason = refundReason(refund.reasonCode);
+  const note = [refund.completedAt ? when(refund.completedAt) : null, isSelfApproved(refund) ? "tự duyệt" : null].filter(Boolean).join(" · ");
   return (
     <Table.Row>
       <Table.Cell>
@@ -130,9 +210,33 @@ function RefundRow({ refund }: { refund: BranchRefund }) {
           <StatusBadge tone={status.tone} dot>
             {status.label}
           </StatusBadge>
-          {refund.completedAt ? <span className="text-caption text-ink-muted">{when(refund.completedAt)}</span> : null}
+          {note ? <span className="text-caption text-ink-muted">{note}</span> : null}
         </span>
       </Table.Cell>
+      {onDecide ? (
+        <Table.Cell>
+          {refund.status === "REQUESTED" ? (
+            <span className="flex flex-wrap gap-2">
+              <Button variant="outline" density="compact" onClick={() => onDecide("approve")}>
+                Duyệt…
+              </Button>
+              <Button variant="ghost" density="compact" onClick={() => onDecide("adjust")}>
+                Sửa số tiền…
+              </Button>
+              <Button variant="ghost" density="compact" onClick={() => onDecide("reject")}>
+                Từ chối…
+              </Button>
+            </span>
+          ) : (
+            <>
+              <span className="text-ink-muted" aria-hidden="true">
+                —
+              </span>
+              <span className="sr-only">Không có thao tác</span>
+            </>
+          )}
+        </Table.Cell>
+      ) : null}
     </Table.Row>
   );
 }

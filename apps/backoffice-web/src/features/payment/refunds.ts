@@ -1,4 +1,5 @@
 import { ApiError } from "@hayi/api-client";
+import { formatBranchDate, formatBranchDayMonth, formatBranchTime } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import { parsePrice } from "../catalog/product-form";
 import type { AdjustRefundBody, RefundRequestBody, RejectRefundBody } from "./api/refunds";
@@ -198,4 +199,24 @@ export function decisionFailure(error: unknown, kind: RefundDecisionKind): Decis
     default:
       return { text: "Chưa gửi được, có lỗi chưa rõ. Thử lại sau ít phút." };
   }
+}
+
+/** "12:40", or "14/12 12:40" for another day (Branch time). */
+export function refundTime(instant: string, now: Date = new Date()): string {
+  const time = formatBranchTime(instant);
+  return formatBranchDate(instant) === formatBranchDate(now.toISOString()) ? time : `${formatBranchDayMonth(instant)} ${time}`;
+}
+
+/**
+ * Who asked: "Bạn" for the signed-in user, else "Nhân viên"; `null` is the system (Decision G6). The API gives only
+ * the user id, so no name.
+ */
+export function refundRequester(refund: BranchRefund, meId: string): string {
+  if (!refund.requestedByUserId) return "Hệ thống";
+  return refund.requestedByUserId === meId ? "Bạn" : "Nhân viên";
+}
+
+/** The requester approved it themself (Decision G7; the audit says `selfApproved`). */
+export function isSelfApproved(refund: BranchRefund): boolean {
+  return refund.approvedByUserId !== null && refund.approvedByUserId === refund.requestedByUserId;
 }
