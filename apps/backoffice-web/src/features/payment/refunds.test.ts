@@ -1,6 +1,15 @@
 import { ApiError } from "@hayi/api-client";
 import { describe, expect, it } from "vitest";
-import { type RefundDraft, refundFailure, refundReason, refundStatus, validateRefund } from "./refunds";
+import {
+  type RefundDraft,
+  decisionFailure,
+  refundFailure,
+  refundReason,
+  refundStatus,
+  validateAdjust,
+  validateReject,
+  validateRefund,
+} from "./refunds";
 
 const problem = (status: number, body: { code: string } & Record<string, unknown>) => new ApiError({ status, ...body });
 
@@ -78,5 +87,56 @@ describe("labels (D3k screen 38)", () => {
     expect(refundReason("STORE_ISSUE")).toBe("Sự cố tại tiệm");
     expect(refundReason("ORDER_CANCELLED")).toBe("Huỷ đơn");
     expect(refundReason("NEW_CODE")).toBe("NEW_CODE");
+  });
+});
+
+describe("validateAdjust / validateReject (API 05 §3.4)", () => {
+  it("needs a new amount above 0 and a reason, trimmed, at most 500 characters", () => {
+    expect(validateAdjust({ amount: "100.000", reason: "  Giữ lại 1 ly  " })).toEqual({ ok: true, body: { amount: 100000, adjustReason: "Giữ lại 1 ly" } });
+    expect(validateAdjust({ amount: "", reason: " " })).toEqual({
+      ok: false,
+      errors: { amount: "Nhập số tiền hoàn mới, lớn hơn 0.", reason: "Ghi lý do sửa số tiền." },
+    });
+    expect(validateAdjust({ amount: "1", reason: "x".repeat(501) })).toEqual({ ok: false, errors: { reason: "Tối đa 500 ký tự." } });
+  });
+
+  it("needs a reason to reject", () => {
+    expect(validateReject({ reason: " Khách đổi ý " })).toEqual({ ok: true, body: { reason: "Khách đổi ý" } });
+    expect(validateReject({ reason: "" })).toEqual({ ok: false, errors: { reason: "Ghi lý do từ chối." } });
+  });
+});
+
+describe("decisionFailure (API 05 §3.4, API 01 §7)", () => {
+  it("says the refund was handled by someone else on 409 / 404, and the list reloaded", () => {
+    expect(decisionFailure(problem(409, { code: "REFUND_INVALID_TRANSITION" }), "approve")).toEqual({ conflict: true, text: "" });
+    expect(decisionFailure(problem(404, { code: "REFUND_NOT_FOUND" }), "reject")).toEqual({ conflict: true, text: "" });
+  });
+
+  it("keeps the dialog open after a cancelled step-up, saying how to try again", () => {
+    expect(decisionFailure(problem(403, { code: "STEP_UP_REQUIRED" }), "approve").text).toBe(
+      "Cần xác thực lại để duyệt hoàn tiền. Bấm “Duyệt hoàn tiền” để thử lại.",
+    );
+    expect(decisionFailure(problem(403, { code: "STEP_UP_REQUIRED" }), "adjust").text).toBe(
+      "Cần xác thực lại để sửa số tiền. Bấm “Lưu số tiền” để thử lại.",
+    );
+  });
+
+  it("puts a too-large amount and field errors under their field", () => {
+    expect(decisionFailure(problem(422, { code: "REFUND_AMOUNT_EXCEEDS_REFUNDABLE" }), "adjust")).toEqual({
+      field: "amount",
+      text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền.",
+    });
+    const invalid = problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "adjustReason", code: "REQUIRED" }] });
+    expect(decisionFailure(invalid, "adjust")).toEqual({ field: "reason", text: "Ghi lý do sửa số tiền." });
+    const invalidReject = problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "reason", code: "TOO_LONG" }] });
+    expect(decisionFailure(invalidReject, "reject")).toEqual({ field: "reason", text: "Tối đa 500 ký tự." });
+  });
+
+  it("explains permission, in-progress and network failures", () => {
+    expect(decisionFailure(problem(403, { code: "PERMISSION_DENIED" }), "approve").text).toBe("Bạn không có quyền duyệt hoàn tiền ở chi nhánh này.");
+    expect(decisionFailure(problem(409, { code: "IDEMPOTENCY_IN_PROGRESS" }), "approve").text).toBe(
+      "Yêu cầu trước đang được xử lý. Đợi vài giây rồi thử lại.",
+    );
+    expect(decisionFailure(new TypeError("Failed to fetch"), "reject").text).toBe("Chưa gửi được. Kiểm tra mạng rồi thử lại.");
   });
 });
