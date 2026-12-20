@@ -114,6 +114,7 @@ const payment = {
     { transactionId: "t-1", transactionCode: "HYPAY7K2M9", method: "MANUAL_QR_TRANSFER", amount: 115000, receivedAmount: null, status: "CUSTOMER_REPORTED", customerReportedAt: at(-12), verifiedAt: null, expiresAt: at(-3), hasEvidence: true, providerReference: null, failureReason: null },
   ],
   holds: [],
+  refunds: [] as object[],
   version: 3,
 };
 
@@ -190,10 +191,27 @@ let links = 0;
 /** What the mocked API was sent, by route key. */
 let sent: Map<string, { body: unknown; key: string | null }>;
 
-async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false) {
+/** A Staff refund as the server creates it (API 05 §3.4, Decision BK4): REQUESTED, waiting for REFUND_APPROVE. */
+const requestedRefund = (amount: number) => ({
+  refundId: "r-1",
+  refundCode: "HYRF7M2Q4K",
+  amount,
+  status: "REQUESTED",
+  method: "MANUAL_BANK_TRANSFER",
+  reasonCode: "OUT_OF_STOCK",
+  reasonText: "Hết topping trân châu",
+  providerReference: null,
+  requestedByUserId: "u-c",
+  approvedByUserId: null,
+  createdAt: at(0),
+  approvedAt: null,
+  completedAt: null,
+});
+
+async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false, start: object = payment) {
   links = 0;
   sent = new Map();
-  let current: object = payment;
+  let current: object = start;
   await page.route("https://storage.test/**", (route) => route.fulfill({ contentType: "image/svg+xml", body: screenshot }));
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
@@ -212,6 +230,12 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
     if (key === "POST /branches/q1/payments/p-1/transactions/t-1/verify") {
       current = paid;
       return route.fulfill({ json: { payment: paid, orderEligibleForConfirmation: true } });
+    }
+    if (key === "POST /branches/q1/payments/p-1/refunds") {
+      const { amount } = request.postDataJSON() as { amount: number };
+      // A refund request does not move the Payment version or refundedAmount (BE #184).
+      current = { ...start, refunds: [requestedRefund(amount)] };
+      return route.fulfill({ status: 201, json: { refundId: "r-1", payment: current } });
     }
     if (key === "POST /branches/q1/orders/o-1/confirm") {
       // The prepayment changed after the Board loaded: the server refuses with the amounts (API 04 §3.2).
@@ -321,4 +345,30 @@ test("The Board shows each Order's prepayment and explains a refused confirm (FE
   await expect(dialog).toContainText("15.000");
   await expect(dialog.getByRole("link", { name: "Mở đơn" })).toHaveAttribute("href", "/branches/q1/orders/o-1");
   await shot(page, "37b-confirm-refused", false);
+});
+
+test("Cashier asks for a partial refund on a paid Payment; it is listed as waiting for approval (FE #144)", async ({ page }) => {
+  await mockApi(page, [...cashier, "REFUND_REQUEST"], false, paid);
+  await page.goto("/branches/q1/payments/p-1");
+  const refunds = page.getByRole("region", { name: "Hoàn tiền" });
+  await expect(refunds).toContainText("Chưa có hoàn tiền nào.");
+
+  await refunds.getByRole("button", { name: "Tạo hoàn tiền…" }).click();
+  const dialog = page.getByRole("dialog", { name: "Tạo hoàn tiền cho đơn HY251218K7Q2M" });
+  await dialog.getByLabel("Số tiền hoàn").fill("30000");
+  await dialog.getByRole("radio", { name: "Hết nguyên liệu" }).check();
+  await dialog.getByLabel(/Ghi rõ/).fill("Hết topping trân châu");
+  await shot(page, "39-refund-create", false);
+
+  await dialog.getByRole("button", { name: "Tạo yêu cầu hoàn 30.000 ₫" }).click();
+  await expect(page.getByRole("status")).toContainText("Đã tạo yêu cầu hoàn 30.000 ₫ (HYRF7M2Q4K). Chờ người có quyền duyệt.");
+  await expect(dialog).toHaveCount(0);
+  const row = refunds.getByRole("row", { name: /HYRF7M2Q4K/ });
+  await expect(row).toContainText("Chờ duyệt");
+  await expect(row).toContainText("Hết nguyên liệu · “Hết topping trân châu”");
+  const sentRefund = sent.get("POST /branches/q1/payments/p-1/refunds")!;
+  expect(sentRefund.body).toEqual({ amount: 30000, method: "MANUAL_BANK_TRANSFER", reasonCode: "OUT_OF_STOCK", reasonText: "Hết topping trân châu" });
+  expect(sentRefund.key).toBeTruthy();
+  await page.mouse.move(0, 0);
+  await shot(page, "38-refund-panel");
 });

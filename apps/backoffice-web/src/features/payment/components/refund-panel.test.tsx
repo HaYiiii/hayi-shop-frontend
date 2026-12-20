@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { act, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json, problem } from "../../../test/fake-api";
@@ -192,5 +192,56 @@ describe("Create a refund (D3k screen 39)", () => {
     const keys = api.calls.filter((c) => c.route === refundRoute).map((c) => c.headers.get("Idempotency-Key"));
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
+  });
+});
+
+/** EventSource the test drives (same shape as live-updates.test.tsx). */
+class FakeSource {
+  static last: FakeSource | undefined;
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  private listeners = new Map<string, ((e: MessageEvent) => void)[]>();
+  constructor(readonly url: string) {
+    FakeSource.last = this;
+  }
+  addEventListener(type: string, fn: (e: MessageEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  close() {
+    this.readyState = 2;
+  }
+  open() {
+    this.readyState = 1;
+    this.onopen?.();
+  }
+  emit(type: string, id: string, data: unknown) {
+    for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data), lastEventId: id }));
+  }
+}
+
+describe("Refund list stays live (API 15 §4, BE #184)", () => {
+  beforeEach(() => vi.stubGlobal("EventSource", FakeSource));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reloads the refunds on payment.changed even when the Payment version did not move", async () => {
+    let current = paid();
+    open(requester, () => current);
+    expect(await screen.findByText("Chưa có hoàn tiền nào. Hoàn một phần được, kể cả khi đơn không huỷ.")).toBeInTheDocument();
+
+    act(() => FakeSource.last!.open());
+    current = paid({ refunds: [aRefund({ refundCode: "HYRF2T6N4M" })] });
+    act(() =>
+      FakeSource.last!.emit("payment.changed", "01J9", {
+        orderId: "o-1",
+        paymentId: "p-1",
+        settlementStatus: "PAID",
+        workflowState: "NONE",
+        version: current.version,
+        change: "REFUND_REQUEST",
+      }),
+    );
+    const table = await screen.findByRole("table", { name: "Các hoàn tiền" });
+    expect(within(table).getByText("HYRF2T6N4M")).toBeInTheDocument();
   });
 });
