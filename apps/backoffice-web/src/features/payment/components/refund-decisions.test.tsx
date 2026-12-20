@@ -70,6 +70,15 @@ describe("Refund actions (D3k screens 38/40, API 05 §3.4)", () => {
     expect((await refundRow("HYRF3B8K1P")).queryByRole("button")).not.toBeInTheDocument();
   });
 
+  it("offers no reject on a system refund for a cancelled Order: adjust, then approve (Decision BK5)", async () => {
+    const system = aRefund({ refundCode: "HYRF5D1W8Q", amount: 115000, reasonCode: "ORDER_CANCELLED", reasonText: null, requestedByUserId: null });
+    open(approver, () => paid([system]));
+    const row = await refundRow("HYRF5D1W8Q");
+    expect(row.getByRole("button", { name: "Duyệt…" })).toBeInTheDocument();
+    expect(row.getByRole("button", { name: "Sửa số tiền…" })).toBeInTheDocument();
+    expect(row.queryByRole("button", { name: "Từ chối…" })).not.toBeInTheDocument();
+  });
+
   it("shows no actions without REFUND_APPROVE", async () => {
     open(staff("u-c", ["REFUND_REQUEST"]), () => paid([aRefund()]));
     const table = await screen.findByRole("table", { name: "Các hoàn tiền" });

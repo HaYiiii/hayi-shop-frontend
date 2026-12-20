@@ -9,6 +9,7 @@ import {
   type DecisionFailure,
   REFUND_TEXT_MAX,
   type RefundDecisionKind,
+  canReject,
   decisionFailure,
   isSelfApproved,
   refundTime,
@@ -223,9 +224,11 @@ function RefundRow({ refund, onDecide }: RefundRowProps) {
               <Button variant="ghost" density="compact" onClick={() => onDecide("adjust")}>
                 Sửa số tiền…
               </Button>
-              <Button variant="ghost" density="compact" onClick={() => onDecide("reject")}>
-                Từ chối…
-              </Button>
+              {canReject(refund) ? (
+                <Button variant="ghost" density="compact" onClick={() => onDecide("reject")}>
+                  Từ chối…
+                </Button>
+              ) : null}
             </span>
           ) : (
             <>

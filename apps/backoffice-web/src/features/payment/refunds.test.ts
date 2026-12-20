@@ -1,7 +1,9 @@
 import { ApiError } from "@hayi/api-client";
 import { describe, expect, it } from "vitest";
+import { aRefund } from "./test/payment-review";
 import {
   type RefundDraft,
+  canReject,
   decisionFailure,
   refundFailure,
   refundReason,
@@ -138,5 +140,12 @@ describe("decisionFailure (API 05 §3.4, API 01 §7)", () => {
       "Yêu cầu trước đang được xử lý. Đợi vài giây rồi thử lại.",
     );
     expect(decisionFailure(new TypeError("Failed to fetch"), "reject").text).toBe("Chưa gửi được. Kiểm tra mạng rồi thử lại.");
+  });
+});
+
+describe("canReject (Decision BK5)", () => {
+  it("refuses a system refund for a cancelled Order and allows a Staff refund", () => {
+    expect(canReject(aRefund({ requestedByUserId: null, reasonCode: "ORDER_CANCELLED" }))).toBe(false);
+    expect(canReject(aRefund())).toBe(true);
   });
 });

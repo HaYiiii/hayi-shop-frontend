@@ -220,3 +220,8 @@ export function refundRequester(refund: BranchRefund, meId: string): string {
 export function isSelfApproved(refund: BranchRefund): boolean {
   return refund.approvedByUserId !== null && refund.approvedByUserId === refund.requestedByUserId;
 }
+
+/** A system refund for a cancelled Order cannot be rejected, only adjusted then approved (Decision BK5). */
+export function canReject(refund: BranchRefund): boolean {
+  return !(refund.requestedByUserId === null && refund.reasonCode === "ORDER_CANCELLED");
+}
