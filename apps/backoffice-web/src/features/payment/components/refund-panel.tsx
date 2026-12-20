@@ -195,14 +195,14 @@ function RefundRow({ refund, onDecide }: RefundRowProps) {
         <span translate="no" className="block font-semibold">
           {refund.refundCode}
         </span>
-        <span className="block text-caption text-ink-muted">
+        <span className="block text-caption whitespace-nowrap text-ink-muted">
           {/* The API gives only the user id; null is the system (Decision G6). */}
           {`${when(refund.createdAt)} · ${refund.requestedByUserId ? "Nhân viên" : "Hệ thống"}`}
         </span>
       </Table.Cell>
       <Table.Cell numeric>{formatVnd(refund.amount)}</Table.Cell>
       <Table.Cell>
-        <span className="block">{refundMethod(refund.method)}</span>
+        <span className="block whitespace-nowrap">{refundMethod(refund.method)}</span>
         <span className="block text-caption break-words text-ink-muted">{refund.reasonText ? `${reason} · “${refund.reasonText}”` : reason}</span>
       </Table.Cell>
       <Table.Cell>
@@ -216,7 +216,7 @@ function RefundRow({ refund, onDecide }: RefundRowProps) {
       {onDecide ? (
         <Table.Cell>
           {refund.status === "REQUESTED" ? (
-            <span className="flex flex-wrap gap-2">
+            <span className="grid justify-items-start gap-1">
               <Button variant="outline" density="compact" onClick={() => onDecide("approve")}>
                 Duyệt…
               </Button>
