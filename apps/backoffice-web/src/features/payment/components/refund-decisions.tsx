@@ -190,7 +190,7 @@ function useDecisionErrors(failure: DecisionFailure | null) {
   };
 }
 
-function ReasonField({ label, value, error, onChange }: { label: string; value: string; error?: string; onChange: (value: string) => void }) {
+export function ReasonField({ label, value, error, onChange }: { label: string; value: string; error?: string; onChange: (value: string) => void }) {
   return (
     <Field.Root>
       <Field.Label>
@@ -218,7 +218,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Actions({ busy, submit, danger = false }: { busy: boolean; submit: string; danger?: boolean }) {
+export function Actions({ busy, submit, danger = false }: { busy: boolean; submit: string; danger?: boolean }) {
   return (
     <Dialog.Actions>
       <Dialog.Close asChild>

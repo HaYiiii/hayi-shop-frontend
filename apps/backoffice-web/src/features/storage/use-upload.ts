@@ -1,5 +1,5 @@
 import { putToStorage, sha256Hex } from "@hayi/api-client";
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useApi } from "../../lib/api";
 import { type UploadFinalized, type UploadMimeType, type UploadPurpose, createUpload, finalizeUpload } from "./api/uploads";
 
@@ -51,7 +51,7 @@ export function useUpload(purpose: UploadPurpose) {
   }
 
   /** "Huỷ tải": stops the PUT; `upload` then rejects as aborted. */
-  const cancel = () => controller.current?.abort();
+  const cancel = useCallback(() => controller.current?.abort(), []);
 
   return { uploading, upload, cancel };
 }

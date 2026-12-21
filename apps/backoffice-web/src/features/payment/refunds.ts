@@ -1,9 +1,11 @@
-import { ApiError } from "@hayi/api-client";
+import { ApiError, StorageUploadError } from "@hayi/api-client";
 import { formatBranchDate, formatBranchDayMonth, formatBranchTime, formatVnd } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import { parsePrice } from "../catalog/product-form";
-import type { AdjustRefundBody, RefundRequestBody, RejectRefundBody } from "./api/refunds";
-import type { BranchRefund } from "./api/payment-review";
+import { UnusableUploadError } from "../storage/use-upload";
+import type { UploadMimeType } from "../storage/api/uploads";
+import type { AdjustRefundBody, CompleteRefundBody, FailRefundBody, RefundRequestBody, RejectRefundBody } from "./api/refunds";
+import type { BranchPayment, BranchRefund } from "./api/payment-review";
 
 export const REFUND_TEXT_MAX = 500;
 
@@ -234,4 +236,135 @@ function exceedsFailure(error: ApiError): { field: "amount"; text: string } {
   const limit = (error.problem as { refundableAmount?: unknown }).refundableAmount;
   if (typeof limit !== "number") return { field: "amount", text: "Vượt số còn hoàn được. Đã tải lại thanh toán, kiểm tra lại số tiền." };
   return { field: "amount", text: `Vượt số còn hoàn được: tối đa ${formatVnd(limit)}. Đã tải lại thanh toán.` };
+}
+
+/** The two ways to close a `PROCESSING` refund (D3k screen 40, BK7). `start` needs no dialog. */
+export type RefundProcessKind = "complete" | "fail";
+
+export const PROVIDER_REFERENCE_MAX = 128;
+
+/** A finalized `REFUND_EVIDENCE` upload, as the complete dialog shows it. */
+export interface UploadedEvidence {
+  storedObjectId: string;
+  name: string;
+  sizeBytes: number;
+}
+
+export interface CompleteDraft {
+  method: RefundMethod;
+  providerReference: string;
+  evidence: UploadedEvidence | null;
+}
+
+export type ProcessField = "providerReference" | "evidence" | "reason";
+export type ProcessErrors = Partial<Record<ProcessField, string>>;
+
+const processTexts = {
+  providerReference: "Nhập mã giao dịch ngân hàng của lần chuyển trả.",
+  referenceTooLong: `Tối đa ${PROVIDER_REFERENCE_MAX} ký tự.`,
+  evidence: "Chọn ảnh hoặc PDF chứng từ hoàn tiền.",
+  evidenceUnusable: "Chứng từ này không dùng được nữa. Chọn tệp khác.",
+  failReason: "Ghi lý do không hoàn được.",
+};
+
+/** API 05 §3.4: the bank reference is required for a transfer back, optional for cash; the evidence always. */
+export function validateComplete(draft: CompleteDraft): { ok: true; body: CompleteRefundBody } | { ok: false; errors: ProcessErrors } {
+  const reference = draft.providerReference.trim();
+  const errors: ProcessErrors = {
+    ...(draft.method === "MANUAL_BANK_TRANSFER" && !reference && { providerReference: processTexts.providerReference }),
+    ...(reference.length > PROVIDER_REFERENCE_MAX && { providerReference: processTexts.referenceTooLong }),
+    ...(!draft.evidence && { evidence: processTexts.evidence }),
+  };
+  if (Object.keys(errors).length || !draft.evidence) return { ok: false, errors };
+  return { ok: true, body: { providerReference: reference || null, evidenceObjectId: draft.evidence.storedObjectId } };
+}
+
+export function validateFail(draft: { reason: string }): { ok: true; body: FailRefundBody } | { ok: false; errors: ProcessErrors } {
+  const reason = draft.reason.trim();
+  if (!reason) return { ok: false, errors: { reason: processTexts.failReason } };
+  if (reason.length > REFUND_TEXT_MAX) return { ok: false, errors: { reason: texts.tooLong } };
+  return { ok: true, body: { reason } };
+}
+
+export interface ProcessFailure {
+  /** The refund is no longer where this action applies (or gone): the dialog closes and the panel explains it. */
+  conflict?: true;
+  field?: ProcessField;
+  text: string;
+}
+
+/** Why start / complete / fail did not go through (API 05 §3.4, BK7), branching on the Problem `code`. */
+export function processFailure(error: unknown): ProcessFailure {
+  if (!(error instanceof ApiError)) return { text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." };
+  switch (error.code) {
+    case "REFUND_INVALID_TRANSITION":
+    case "REFUND_NOT_FOUND":
+      return { conflict: true, text: "" };
+    case "VALIDATION_FAILED": {
+      const errors = (error.problem as { errors?: { field?: string; code?: string }[] }).errors ?? [];
+      for (const { field, code } of errors) {
+        if (field === "evidenceObjectId") return { field: "evidence", text: processTexts.evidenceUnusable };
+        if (field === "providerReference")
+          return { field: "providerReference", text: code === "TOO_LONG" ? processTexts.referenceTooLong : processTexts.providerReference };
+        if (field === "reason") return { field: "reason", text: code === "TOO_LONG" ? texts.tooLong : processTexts.failReason };
+      }
+      return { text: "Thông tin chưa hợp lệ. Kiểm tra lại rồi gửi lại." };
+    }
+    case "PERMISSION_DENIED":
+    case "BRANCH_SCOPE_DENIED":
+      return { text: "Bạn không có quyền xử lý hoàn tiền ở chi nhánh này." };
+    case "IDEMPOTENCY_IN_PROGRESS":
+      return { text: "Yêu cầu trước đang được xử lý. Đợi vài giây rồi thử lại." };
+    default:
+      return { text: "Chưa gửi được, có lỗi chưa rõ. Thử lại sau ít phút." };
+  }
+}
+
+/** `REFUND_EVIDENCE` policy (API 06 §1): checked before anything is sent. */
+export const EVIDENCE_MAX_BYTES = 5 * 1024 * 1024;
+export const EVIDENCE_TYPES: readonly UploadMimeType[] = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+export const EVIDENCE_ACCEPT = EVIDENCE_TYPES.join(",");
+
+const evidenceRefused = (fileName: string) => `“${fileName}” không dùng được: chỉ nhận ảnh JPG, PNG, WebP hoặc PDF, tối đa 5 MB.`;
+
+export function checkEvidenceFile(file: File): { ok: true; contentType: UploadMimeType } | { ok: false; message: string } {
+  const contentType = EVIDENCE_TYPES.find((t) => t === file.type);
+  if (!contentType || file.size === 0 || file.size > EVIDENCE_MAX_BYTES) return { ok: false, message: evidenceRefused(file.name) };
+  return { ok: true, contentType };
+}
+
+/** Why the evidence upload failed (API 06 §1, Decision AF2); `null` when it was cancelled. */
+export function evidenceUploadText(error: unknown, fileName: string): string | null {
+  if (error instanceof StorageUploadError) return error.kind === "aborted" ? null : `Chưa tải được “${fileName}”. Kiểm tra mạng rồi chọn lại tệp.`;
+  if (error instanceof UnusableUploadError) return `Không đọc được “${fileName}”. Chọn tệp khác.`;
+  if (!(error instanceof ApiError)) return `Chưa tải được “${fileName}”. Bạn thử lại sau ít phút nhé.`;
+  switch (error.code) {
+    case "UPLOAD_EXPIRED":
+      // The intent passed its 10 minutes: picking the file again starts a new one (same text as FE #150).
+      return "Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.";
+    case "UPLOAD_TOO_LARGE":
+    case "UPLOAD_MIME_MISMATCH":
+    case "VALIDATION_FAILED":
+      return evidenceRefused(fileName);
+    case "UPLOAD_CHECKSUM_MISMATCH":
+    case "UPLOAD_NOT_FOUND_IN_STORAGE":
+      return `“${fileName}” bị lỗi khi tải lên. Chọn lại tệp nhé.`;
+    case "PERMISSION_DENIED":
+      return "Bạn không có quyền tải chứng từ hoàn tiền.";
+    default:
+      return `Chưa tải được “${fileName}”. Bạn thử lại sau ít phút nhé.`;
+  }
+}
+
+/** "1,2 MB", "820 KB" (D3k screen 40 file row). */
+export function fileSize(bytes: number): string {
+  const format = (n: number) => new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 }).format(n);
+  return bytes >= 1024 * 1024 ? `${format(bytes / (1024 * 1024))} MB` : `${format(Math.max(bytes / 1024, 1))} KB`;
+}
+
+/** The settlement after refunds (BK6) as a header badge (D3k screen 40); other settlements have their own. */
+export function settlementBadge(status: BranchPayment["settlementStatus"]): { label: string; tone: StatusBadgeTone } | null {
+  if (status === "REFUNDED") return { label: "Đã hoàn tiền", tone: "neutral" };
+  if (status === "PARTIALLY_REFUNDED") return { label: "Đã hoàn một phần", tone: "info" };
+  return null;
 }
