@@ -1,7 +1,8 @@
 import { ApiError, StorageUploadError } from "@hayi/api-client";
 import { describe, expect, it } from "vitest";
 import type { ProductImage } from "./api/images";
-import { IMAGE_MAX_BYTES, QuarantinedImageError, checkImageFile, movedImageIds, uploadErrorText } from "./image-upload";
+import { UnusableUploadError } from "../storage/use-upload";
+import { IMAGE_MAX_BYTES, checkImageFile, movedImageIds, uploadErrorText } from "./image-upload";
 
 const file = (name: string, type: string, size: number) => new File([new Uint8Array(size)], name, { type });
 
@@ -28,7 +29,7 @@ describe("uploadErrorText", () => {
     expect(uploadErrorText(problem("UPLOAD_MIME_MISMATCH"), "a.jpg")).toMatch(/chỉ nhận ảnh JPEG, PNG hoặc WebP/);
     expect(uploadErrorText(problem("UPLOAD_CHECKSUM_MISMATCH"), "a.jpg")).toBe("“a.jpg” bị lỗi khi tải lên. Bạn tải lại nhé.");
     expect(uploadErrorText(problem("CATALOG_IMAGE_LIMIT_REACHED", 409), "a.jpg")).toBe("Món đã có đủ 10 ảnh. Xoá bớt ảnh rồi tải thêm.");
-    expect(uploadErrorText(new QuarantinedImageError(), "a.jpg")).toBe("Không đọc được “a.jpg” như một ảnh. Chọn ảnh khác.");
+    expect(uploadErrorText(new UnusableUploadError(), "a.jpg")).toBe("Không đọc được “a.jpg” như một ảnh. Chọn ảnh khác.");
   });
 
   it("asks to pick the image again when the upload session expired (409 UPLOAD_EXPIRED, Decision AF2)", () => {

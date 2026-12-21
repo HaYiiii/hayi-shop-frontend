@@ -1,4 +1,5 @@
 import { ApiError, StorageUploadError } from "@hayi/api-client";
+import { UnusableUploadError } from "../storage/use-upload";
 import type { ImageMimeType, ProductImage } from "./api/images";
 
 /** Policy of `PRODUCT_IMAGE` / `CATEGORY_IMAGE` (API 06 §1): checked before anything is sent. */
@@ -16,14 +17,6 @@ export function checkImageFile(file: File): { ok: true; contentType: ImageMimeTy
   return { ok: true, contentType };
 }
 
-/** Thrown when finalize answers `QUARANTINED`: the file is stored but cannot be used as an image. */
-export class QuarantinedImageError extends Error {
-  constructor() {
-    super("Uploaded image quarantined");
-    this.name = "QuarantinedImageError";
-  }
-}
-
 const UPLOAD_EXPIRED_TEXT = "Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.";
 
 /** Why an upload or attach failed, by Problem `code` (API 06 §1, API 08 §1.8); `null` when it was cancelled. */
@@ -32,7 +25,7 @@ export function uploadErrorText(error: unknown, fileName: string): string | null
     if (error.kind === "aborted") return null;
     return `Chưa tải được “${fileName}” lên kho ảnh. Kiểm tra mạng rồi thử lại.`;
   }
-  if (error instanceof QuarantinedImageError) return `Không đọc được “${fileName}” như một ảnh. Chọn ảnh khác.`;
+  if (error instanceof UnusableUploadError) return `Không đọc được “${fileName}” như một ảnh. Chọn ảnh khác.`;
   if (!(error instanceof ApiError)) return `Chưa tải được “${fileName}”. Bạn thử lại sau ít phút nhé.`;
   switch (error.code) {
     case "UPLOAD_TOO_LARGE":

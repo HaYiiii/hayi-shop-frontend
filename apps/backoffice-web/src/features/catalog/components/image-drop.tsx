@@ -1,6 +1,6 @@
 import { Button, cn } from "@hayi/ui";
 import { type DragEvent, useId, useState } from "react";
-import type { UploadProgress } from "../hooks/use-image-upload";
+import type { UploadProgress } from "../../storage/use-upload";
 
 interface ImageDropProps {
   /** Files picked or dropped, in order. */
