@@ -7,6 +7,9 @@ import type { BranchPayment, BranchRefund } from "../api/payment-review";
 import { type RefundDecision, type RefundRequestBody, useRefundDecision, useRequestRefund } from "../api/refunds";
 import {
   type DecisionFailure,
+  type ProcessFailure,
+  type RefundProcessKind,
+  processFailure,
   REFUND_TEXT_MAX,
   type RefundDecisionKind,
   canReject,
@@ -25,6 +28,7 @@ import {
   validateRefund,
 } from "../refunds";
 import { DecisionDialog } from "./refund-decisions";
+import { ProcessDialog } from "./refund-processing";
 
 const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),520px)] overflow-y-auto overscroll-contain p-6";
 const optionBox = "flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 text-label font-medium";
@@ -42,54 +46,91 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
   const { permissions, me } = useWorkspace();
   const canRequest = permissions.has("REFUND_REQUEST") && payment.refundableAmount > 0;
   const canDecide = permissions.has("REFUND_APPROVE");
+  const canProcess = permissions.has("REFUND_PROCESS");
   const request = useRequestRefund(branchId, payment.paymentId);
   const decide = useRefundDecision(branchId, payment.paymentId);
   const [open, setOpen] = useState(false);
   const [failure, setFailure] = useState<RefundFailure | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   /**
-   * The refund being decided, by id: the dialog always reads it from the live Payment (the Branch stream reloads it),
+   * The refund in a dialog, by id: the dialog always reads it from the live Payment (the Branch stream reloads it),
    * so it never approves an amount it did not show. `openedAmount` is what the user saw when they opened it.
    */
-  const [deciding, setDeciding] = useState<{ kind: RefundDecisionKind; refundId: string; refundCode: string; openedAmount: number } | null>(null);
+  const [deciding, setDeciding] = useState<{ kind: DialogKind; refundId: string; refundCode: string; openedAmount: number } | null>(null);
   const [decisionError, setDecisionError] = useState<DecisionFailure | null>(null);
+  const [processError, setProcessError] = useState<ProcessFailure | null>(null);
   /** The code of a refund someone else handled first (409 / 404, or seen on reload). */
   const [conflict, setConflict] = useState<string | null>(null);
 
   const live = deciding ? payment.refunds.find((r) => r.refundId === deciding.refundId) : undefined;
   // Our own answer moves the refund on before `onSuccess` closes the dialog: that is not a conflict.
   const ownAnswer = decide.isPending || (decide.isSuccess && decide.variables?.refundId === deciding?.refundId);
-  if (deciding && !ownAnswer && live?.status !== "REQUESTED") {
+  if (deciding && !ownAnswer && live?.status !== dialogStatus(deciding.kind)) {
     // Adjusting state while rendering (react.dev "storing information from previous renders").
     setDeciding(null);
     setDecisionError(null);
+    setProcessError(null);
     setConflict(deciding.refundCode);
   }
 
-  function startDecision(kind: RefundDecisionKind, refund: BranchRefund) {
+  function clearMessages() {
     setNotice(null);
     setConflict(null);
     setDecisionError(null);
+    setProcessError(null);
+  }
+
+  function startDecision(kind: DialogKind, refund: BranchRefund) {
+    clearMessages();
     decide.reset();
     setDeciding({ kind, refundId: refund.refundId, refundCode: refund.refundCode, openedAmount: refund.amount });
+  }
+
+  /** "Bắt đầu hoàn" needs no dialog: it only tells colleagues someone is paying back (BK7). */
+  function startProcessing(refund: BranchRefund) {
+    if (decide.isPending) return;
+    clearMessages();
+    decide.mutate(
+      { kind: "start", refundId: refund.refundId },
+      {
+        onSuccess: ({ payment: next }) => {
+          const updated = next.refunds.find((r) => r.refundId === refund.refundId);
+          if (updated) setNotice({ tone: "success", text: processNotice("start", updated) });
+        },
+        onError: (error) => {
+          const result = processFailure(error);
+          if (result.conflict) setConflict(refund.refundCode);
+          else setNotice({ tone: "danger", text: result.text });
+        },
+      },
+    );
   }
 
   function sendDecision(decision: RefundDecision) {
     if (decide.isPending || !deciding) return;
     const { refundCode } = deciding;
     setDecisionError(null);
+    setProcessError(null);
     decide.mutate(decision, {
       onSuccess: ({ payment: next }) => {
         const updated = next.refunds.find((r) => r.refundId === decision.refundId);
         setDeciding(null);
-        if (updated) setNotice(decisionNotice(decision.kind, updated));
+        if (!updated) return;
+        if (decision.kind === "fail") setNotice({ tone: "warning", text: processNotice("fail", updated, decision.body.reason), offerNew: true });
+        else if (decision.kind === "complete") setNotice({ tone: "success", text: processNotice("complete", updated) });
+        else if (decision.kind !== "start") setNotice({ tone: "success", text: decisionNotice(decision.kind, updated) });
       },
       onError: (error) => {
-        const result = decisionFailure(error, decision.kind);
-        if (result.conflict) {
-          setDeciding(null);
-          setConflict(refundCode);
-        } else setDecisionError(result);
+        if (decision.kind === "start") return;
+        if (decision.kind === "complete" || decision.kind === "fail") {
+          const result = processFailure(error);
+          if (!result.conflict) return setProcessError(result);
+        } else {
+          const result = decisionFailure(error, decision.kind);
+          if (!result.conflict) return setDecisionError(result);
+        }
+        setDeciding(null);
+        setConflict(refundCode);
       },
     });
   }
@@ -102,7 +143,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
       onSuccess: ({ refundId, payment: next }) => {
         const code = next.refunds.find((r) => r.refundId === refundId)?.refundCode;
         setOpen(false);
-        setNotice(`Đã tạo yêu cầu hoàn ${formatVnd(body.amount)}${code ? ` (${code})` : ""}. Chờ người có quyền duyệt.`);
+        setNotice({ tone: "success", text: `Đã tạo yêu cầu hoàn ${formatVnd(body.amount)}${code ? ` (${code})` : ""}. Chờ người có quyền duyệt.` });
       },
       onError: (error) => setFailure(refundFailure(error)),
     });
@@ -136,9 +177,19 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
         onOpenChange={(next) => {
           if (!next) setDeciding(null);
           setDecisionError(null);
+          setProcessError(null);
         }}
       >
-        {deciding && live ? (
+        {deciding && live && (deciding.kind === "complete" || deciding.kind === "fail") ? (
+          <ProcessDialog
+            key={`${deciding.kind}-${deciding.refundId}`}
+            kind={deciding.kind}
+            refund={live}
+            busy={decide.isPending}
+            failure={processError}
+            onDecide={sendDecision}
+          />
+        ) : deciding && live && deciding.kind !== "complete" && deciding.kind !== "fail" ? (
           <DecisionDialog
             key={`${deciding.kind}-${deciding.refundId}`}
             kind={deciding.kind}
@@ -152,7 +203,23 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
           />
         ) : null}
       </Dialog.Root>
-      {notice ? <FormAlert tone="success">{notice}</FormAlert> : null}
+      {notice ? (
+        <div className="grid justify-items-start gap-2">
+          <FormAlert tone={notice.tone}>{notice.text}</FormAlert>
+          {notice.offerNew && canRequest ? (
+            <Button
+              variant="outline"
+              density="compact"
+              onClick={() => {
+                setNotice(null);
+                setOpen(true);
+              }}
+            >
+              Tạo hoàn tiền mới…
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {conflict ? (
         <div className="grid justify-items-start gap-2">
           <FormAlert tone="warning">
@@ -171,16 +238,34 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
               <Table.HeaderCell numeric>Số tiền</Table.HeaderCell>
               <Table.HeaderCell>Cách hoàn · lý do</Table.HeaderCell>
               <Table.HeaderCell>Trạng thái</Table.HeaderCell>
-              {canDecide ? <Table.HeaderCell>Thao tác</Table.HeaderCell> : null}
+              {canDecide || canProcess ? <Table.HeaderCell>Thao tác</Table.HeaderCell> : null}
             </Table.Row>
           </Table.Head>
           <Table.Body>
             {payment.refunds.map((refund) => (
-              <RefundRow key={refund.refundId} refund={refund} onDecide={canDecide ? (kind) => startDecision(kind, refund) : undefined} />
+              <RefundRow
+                key={refund.refundId}
+                refund={refund}
+                actions={canDecide || canProcess}
+                onDecide={canDecide ? (kind) => startDecision(kind, refund) : undefined}
+                onProcess={
+                  canProcess
+                    ? {
+                        start: () => startProcessing(refund),
+                        open: (kind) => startDecision(kind, refund),
+                        starting: decide.isPending && decide.variables?.kind === "start" && decide.variables.refundId === refund.refundId,
+                      }
+                    : undefined
+                }
+              />
             ))}
           </Table.Body>
         </Table.Root>
-      ) : (
+      ) : null}
+      {canProcess && payment.refunds.some((r) => r.status === "APPROVED") ? (
+        <p className="text-caption text-ink-muted">“Bắt đầu hoàn” báo cho đồng nghiệp biết bạn đang chuyển tiền, để không ai chuyển trùng.</p>
+      ) : null}
+      {payment.refunds.length ? null : (
         <p className="text-body text-ink-muted">Chưa có hoàn tiền nào. Hoàn một phần được, kể cả khi đơn không huỷ.</p>
       )}
     </Card>
@@ -194,21 +279,85 @@ function decisionNotice(kind: RefundDecisionKind, refund: BranchRefund): string 
   return `Đã từ chối hoàn ${amount} (${refund.refundCode}).`;
 }
 
+/** D3k screen 40 notices. The fail reason is not in `BranchRefund`, so only this notice shows it. */
+function processNotice(kind: "start" | "complete" | "fail", refund: BranchRefund, reason?: string): string {
+  const amount = formatVnd(refund.amount);
+  if (kind === "start") return `Đang hoàn ${amount} (${refund.refundCode}). Chuyển tiền cho khách rồi bấm “Đã hoàn…”.`;
+  if (kind === "complete") {
+    const reference = refund.providerReference ? ` · mã ngân hàng ${refund.providerReference}` : "";
+    return `Đã hoàn ${amount} (${refund.refundCode})${reference}. Khách thấy “Đã hoàn tiền”.`;
+  }
+  return `Không hoàn được ${refund.refundCode}: “${reason ?? ""}”. Số tiền này lại có thể hoàn bằng yêu cầu mới.`;
+}
+
+type DialogKind = RefundDecisionKind | RefundProcessKind;
+
+interface Notice {
+  tone: "success" | "warning" | "danger";
+  text: string;
+  /** After a failed refund: offer "Tạo hoàn tiền mới…". */
+  offerNew?: true;
+}
+
+/** The status a dialog acts on; once the refund leaves it, someone else got there first. */
+function dialogStatus(kind: DialogKind): BranchRefund["status"] {
+  return kind === "complete" || kind === "fail" ? "PROCESSING" : "REQUESTED";
+}
 
 interface RefundRowProps {
   refund: BranchRefund;
+  /** The "Thao tác" column is shown (the user may approve or process). */
+  actions: boolean;
   /** Set when the user may approve: the row offers its actions while the refund is `REQUESTED`. */
   onDecide?: (kind: RefundDecisionKind) => void;
+  /** Set when the user may process (`REFUND_PROCESS`, BK7): start an `APPROVED` refund, close a `PROCESSING` one. */
+  onProcess?: { start: () => void; open: (kind: RefundProcessKind) => void; starting: boolean };
 }
 
-function RefundRow({ refund, onDecide }: RefundRowProps) {
+function RefundRow({ refund, actions, onDecide, onProcess }: RefundRowProps) {
   const status = refundStatus(refund.status);
   const reason = refundReason(refund.reasonCode);
-  const note = [refund.completedAt ? refundTime(refund.completedAt) : null, isSelfApproved(refund) ? "tự duyệt" : null].filter(Boolean).join(" · ");
+  const when = refund.completedAt ?? (refund.status === "APPROVED" || refund.status === "PROCESSING" ? refund.approvedAt : null);
+  const note = [
+    when ? `${refundTime(when)}${refund.completedAt ? "" : " duyệt"}` : null,
+    isSelfApproved(refund) ? "tự duyệt" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  const describedBy = `rf-code-${refund.refundId}`;
+  const buttons =
+    refund.status === "REQUESTED" && onDecide ? (
+      <>
+        <Button variant="outline" density="compact" aria-describedby={describedBy} onClick={() => onDecide("approve")}>
+          Duyệt…
+        </Button>
+        <Button variant="ghost" density="compact" aria-describedby={describedBy} onClick={() => onDecide("adjust")}>
+          Sửa số tiền…
+        </Button>
+        {canReject(refund) ? (
+          <Button variant="ghost" density="compact" aria-describedby={describedBy} onClick={() => onDecide("reject")}>
+            Từ chối…
+          </Button>
+        ) : null}
+      </>
+    ) : refund.status === "APPROVED" && onProcess ? (
+      <Button density="compact" aria-describedby={describedBy} busy={onProcess.starting} onClick={onProcess.start}>
+        Bắt đầu hoàn
+      </Button>
+    ) : refund.status === "PROCESSING" && onProcess ? (
+      <>
+        <Button density="compact" aria-describedby={describedBy} onClick={() => onProcess.open("complete")}>
+          Đã hoàn…
+        </Button>
+        <Button variant="outline" density="compact" aria-describedby={describedBy} onClick={() => onProcess.open("fail")}>
+          Không hoàn được…
+        </Button>
+      </>
+    ) : null;
   return (
     <Table.Row>
       <Table.Cell>
-        <span id={`rf-code-${refund.refundId}`} translate="no" className="block font-semibold">
+        <span id={describedBy} translate="no" className="block font-semibold">
           {refund.refundCode}
         </span>
         <span className="block text-caption whitespace-nowrap text-ink-muted">
@@ -229,22 +378,10 @@ function RefundRow({ refund, onDecide }: RefundRowProps) {
           {note ? <span className="text-caption text-ink-muted">{note}</span> : null}
         </span>
       </Table.Cell>
-      {onDecide ? (
+      {actions ? (
         <Table.Cell>
-          {refund.status === "REQUESTED" ? (
-            <span className="grid justify-items-start gap-1">
-              <Button variant="outline" density="compact" aria-describedby={`rf-code-${refund.refundId}`} onClick={() => onDecide("approve")}>
-                Duyệt…
-              </Button>
-              <Button variant="ghost" density="compact" aria-describedby={`rf-code-${refund.refundId}`} onClick={() => onDecide("adjust")}>
-                Sửa số tiền…
-              </Button>
-              {canReject(refund) ? (
-                <Button variant="ghost" density="compact" aria-describedby={`rf-code-${refund.refundId}`} onClick={() => onDecide("reject")}>
-                  Từ chối…
-                </Button>
-              ) : null}
-            </span>
+          {buttons ? (
+            <span className="grid justify-items-start gap-1">{buttons}</span>
           ) : (
             <>
               <span className="text-ink-muted" aria-hidden="true">

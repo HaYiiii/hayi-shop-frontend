@@ -5,7 +5,7 @@ import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { type ProductImage, addProductImage, deleteProductImage, reorderProductImages, updateProductImage } from "../api/images";
 import { type Product, productKeys } from "../api/products";
-import { useImageUpload } from "../hooks/use-image-upload";
+import { useUpload } from "../../storage/use-upload";
 import { IMAGES_MAX, checkImageFile, inImageOrder, movedImageIds, uploadErrorText } from "../image-upload";
 import { ImageDrop, UploadTile } from "./image-drop";
 import { useProductPage } from "./product-page";
@@ -19,7 +19,7 @@ export function ProductImagesTab() {
   const queryClient = useQueryClient();
   const { product, canManage, setNotice } = useProductPage();
   const readOnly = !canManage || product.status === "ARCHIVED";
-  const { uploading, upload, cancel } = useImageUpload("PRODUCT_IMAGE");
+  const { uploading, upload, cancel } = useUpload("PRODUCT_IMAGE");
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<ProductImage | null>(null);
   const [busy, setBusy] = useState(false);
