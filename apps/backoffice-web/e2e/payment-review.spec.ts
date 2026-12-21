@@ -252,6 +252,33 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
       current = { ...current, refunds: [{ ...requested, status: "APPROVED", approvedByUserId: "u-c", approvedAt: at(0) }] };
       return route.fulfill({ json: { refundId: "r-1", payment: current } });
     }
+    // Processing (API 05 §3.4, BK7): each answer is the whole Payment.
+    const refundNow = () => (current as typeof paid).refunds[0] as ReturnType<typeof requestedRefund>;
+    if (key === "POST /branches/q1/payments/p-1/refunds/r-1/start-processing") {
+      current = { ...current, refunds: [{ ...refundNow(), status: "PROCESSING" }] };
+      return route.fulfill({ json: { refundId: "r-1", payment: current } });
+    }
+    if (key === "POST /branches/q1/payments/p-1/refunds/r-1/complete") {
+      const { providerReference } = request.postDataJSON() as { providerReference: string | null };
+      const done = { ...refundNow(), status: "COMPLETED", providerReference, completedAt: at(0) };
+      // BK6: part of the verified amount went back.
+      current = { ...current, refunds: [done], refundedAmount: done.amount, settlementStatus: "PARTIALLY_REFUNDED", refundableAmount: 115000 - done.amount };
+      return route.fulfill({ json: { refundId: "r-1", payment: current } });
+    }
+    if (key === "POST /uploads") {
+      return route.fulfill({
+        status: 201,
+        json: {
+          storedObjectId: "o-ev",
+          upload: { method: "PUT", url: "https://storage.test/put?sig=1", headers: { "Content-Type": "image/png" }, expiresAt: at(10) },
+          constraints: { maxSizeBytes: 5242880, allowedMimeTypes: ["image/jpeg", "image/png", "image/webp", "application/pdf"] },
+        },
+      });
+    }
+    if (key === "POST /uploads/o-ev/finalize") {
+      // Refund evidence is private: no public URL (API 06 §1).
+      return route.fulfill({ json: { storedObjectId: "o-ev", status: "ACTIVE", detectedMimeType: "image/png", sizeBytes: 182_400, width: 900, height: 1600, publicUrl: null } });
+    }
     if (key === "POST /branches/q1/orders/o-1/confirm") {
       // The prepayment changed after the Board loaded: the server refuses with the amounts (API 04 §3.2).
       if (refuseConfirm)
@@ -425,4 +452,42 @@ test("Manager approves a refund after step-up; adjust and reject ask for a reaso
   expect(sent.get("POST /branches/q1/payments/p-1/refunds/r-1/approve")!.key).toBeTruthy();
   await page.mouse.move(0, 0);
   await shot(page, "40d-refund-approved");
+});
+
+test("Cashier starts an approved refund, then completes it with the bank reference and evidence (FE #146)", async ({ page }) => {
+  const approved = { ...requestedRefund(30000), requestedByUserId: "u-a", status: "APPROVED", approvedByUserId: "u-m", approvedAt: at(-10) };
+  await mockApi(page, [...cashier, "REFUND_REQUEST", "REFUND_PROCESS"], false, { ...paid, refunds: [approved], refundableAmount: 85000 });
+  await page.goto("/branches/q1/payments/p-1");
+  const refunds = page.getByRole("region", { name: "Hoàn tiền", exact: true });
+  const row = refunds.getByRole("row", { name: /HYRF7M2Q4K/ });
+  await expect(refunds).toContainText("“Bắt đầu hoàn” báo cho đồng nghiệp biết bạn đang chuyển tiền");
+  await shot(page, "41-refund-approved");
+
+  await row.getByRole("button", { name: "Bắt đầu hoàn" }).click();
+  await expect(row).toContainText("Đang hoàn");
+  expect(sent.get("POST /branches/q1/payments/p-1/refunds/r-1/start-processing")!.key).toBeTruthy();
+
+  await row.getByRole("button", { name: "Không hoàn được…" }).click();
+  const fail = page.getByRole("dialog", { name: /^Không hoàn được 30\.000\s₫\?$/ });
+  await fail.getByLabel(/Lý do/).fill("Số tài khoản khách cung cấp không đúng");
+  await shot(page, "41c-refund-fail", false);
+  await fail.getByRole("button", { name: "Quay lại" }).click();
+
+  await row.getByRole("button", { name: "Đã hoàn…" }).click();
+  const complete = page.getByRole("dialog", { name: /^Xác nhận đã hoàn 30\.000\s₫$/ });
+  await complete.getByLabel("Mã giao dịch ngân hàng").fill("FT25291987654");
+  await complete.getByLabel(/Chọn tệp/).setInputFiles({ name: "sao-ke-hoan-tien.png", mimeType: "image/png", buffer: Buffer.from("png") });
+  await expect(complete).toContainText("sao-ke-hoan-tien.png");
+  await shot(page, "41b-refund-complete", false);
+  await complete.getByRole("button", { name: "Xác nhận đã hoàn" }).click();
+
+  await expect(refunds.getByRole("status")).toContainText("mã ngân hàng FT25291987654");
+  await expect(row).toContainText("Đã hoàn");
+  await expect(page.getByText("Đã hoàn một phần")).toBeVisible();
+  expect(sent.get("POST /uploads")!.body).toMatchObject({ purpose: "REFUND_EVIDENCE", contentType: "image/png" });
+  const sentComplete = sent.get("POST /branches/q1/payments/p-1/refunds/r-1/complete")!;
+  expect(sentComplete.body).toEqual({ providerReference: "FT25291987654", evidenceObjectId: "o-ev" });
+  expect(sentComplete.key).toBeTruthy();
+  await page.mouse.move(0, 0);
+  await shot(page, "41d-refund-completed");
 });
