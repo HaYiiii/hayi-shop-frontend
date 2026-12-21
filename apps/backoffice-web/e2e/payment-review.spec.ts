@@ -454,13 +454,20 @@ test("Manager approves a refund after step-up; adjust and reject ask for a reaso
   await shot(page, "40d-refund-approved");
 });
 
-test("Cashier starts an approved refund, then completes it with the bank reference and evidence (FE #146)", async ({ page }) => {
-  const approved = { ...requestedRefund(30000), requestedByUserId: "u-a", status: "APPROVED", approvedByUserId: "u-m", approvedAt: at(-10) };
-  await mockApi(page, [...cashier, "REFUND_REQUEST", "REFUND_PROCESS"], false, { ...paid, refunds: [approved], refundableAmount: 85000 });
+test("Manager approves a refund, then processes it: start, and complete with the bank reference and evidence (FE #146)", async ({ page }) => {
+  const waiting = { ...requestedRefund(30000), requestedByUserId: "u-a" };
+  await mockApi(page, [...cashier, "REFUND_REQUEST", "REFUND_APPROVE", "REFUND_PROCESS"], false, { ...paid, refunds: [waiting], refundableAmount: 85000 });
   await page.goto("/branches/q1/payments/p-1");
   const refunds = page.getByRole("region", { name: "Hoàn tiền", exact: true });
   const row = refunds.getByRole("row", { name: /HYRF7M2Q4K/ });
+
+  await row.getByRole("button", { name: "Duyệt…" }).click();
+  await page.getByRole("dialog", { name: /^Duyệt hoàn 30\.000\s₫\?$/ }).getByRole("button", { name: "Duyệt hoàn tiền" }).click();
+  await page.getByLabel("Mã từ ứng dụng xác thực").fill("482913");
+  await page.getByRole("button", { name: "Xác thực và tiếp tục" }).click();
+  await expect(row).toContainText("Đã duyệt · chờ hoàn");
   await expect(refunds).toContainText("“Bắt đầu hoàn” báo cho đồng nghiệp biết bạn đang chuyển tiền");
+  await page.mouse.move(0, 0);
   await shot(page, "41-refund-approved");
 
   await row.getByRole("button", { name: "Bắt đầu hoàn" }).click();
