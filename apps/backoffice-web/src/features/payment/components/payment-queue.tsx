@@ -9,7 +9,7 @@ import { Pager } from "../../catalog/components/product-list";
 import { LiveBadge } from "../../order/components/live-badge";
 import { pollInterval, useBranchEvents } from "../../order/hooks/use-branch-events";
 import { REVIEW_PAGE_SIZE, type PaymentReviewItem, type ReviewFilters, reviewQueueQuery } from "../api/payment-review";
-import { dueText, isRefundLabel, labelChips, reportedText, reviewLabel } from "../payment-review";
+import { dueText, isRefundLabel, labelChips, openRefundText, reportedText, reviewLabel } from "../payment-review";
 import { useNow } from "../use-now";
 
 /**
@@ -98,6 +98,7 @@ function QueueScreen({ branchId, filters, onFiltersChange }: PaymentQueueProps) 
               <Table.Row>
                 <Table.HeaderCell>Mã đơn</Table.HeaderCell>
                 <Table.HeaderCell>Nhãn</Table.HeaderCell>
+                <Table.HeaderCell>Hoàn tiền</Table.HeaderCell>
                 <Table.HeaderCell>Khách báo chuyển</Table.HeaderCell>
                 <Table.HeaderCell numeric>Cần trả trước</Table.HeaderCell>
                 <Table.HeaderCell numeric>Đã xác minh</Table.HeaderCell>
@@ -134,6 +135,7 @@ function QueueScreen({ branchId, filters, onFiltersChange }: PaymentQueueProps) 
 
 function QueueRow({ item, branchId, now }: { item: PaymentReviewItem; branchId: string; now: Date }) {
   const reported = reportedText(item);
+  const refund = item.openRefund ? openRefundText(item.openRefund) : null;
   const due = dueText(item.paymentDueAt, now, item.labels.includes("STAFF_HOLD"));
   const otherDay = item.requestedDate !== todayInBranch(now);
   return (
@@ -161,6 +163,28 @@ function QueueRow({ item, branchId, now }: { item: PaymentReviewItem; branchId: 
             );
           })}
         </span>
+      </Table.Cell>
+      <Table.Cell>
+        {refund ? (
+          <span className="grid">
+            <span>
+              {formatVnd(refund.amount)} · {refund.who}
+              {refund.more > 0 ? (
+                <>
+                  {" "}
+                  <span className="text-caption font-medium text-ink-muted">+{refund.more}</span>
+                  <span className="sr-only">hoàn tiền khác đang mở</span>
+                </>
+              ) : null}
+            </span>
+            <span className="text-caption text-ink-muted">{refund.meta}</span>
+          </span>
+        ) : (
+          <span className="text-ink-muted">
+            <span aria-hidden="true">—</span>
+            <span className="sr-only">Không có hoàn tiền</span>
+          </span>
+        )}
       </Table.Cell>
       <Table.Cell>
         {reported ? (

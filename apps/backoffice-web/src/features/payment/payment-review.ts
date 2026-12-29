@@ -1,6 +1,7 @@
 import { formatBranchTime } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
-import type { BranchPaymentTransaction, PaymentReviewItem, PaymentReviewLabel } from "./api/payment-review";
+import type { BranchPaymentTransaction, PaymentReviewItem, PaymentReviewLabel, PaymentReviewOpenRefund } from "./api/payment-review";
+import { refundMethod } from "./refunds";
 
 export interface Label {
   label: string;
@@ -72,6 +73,22 @@ export function reportedText(item: PaymentReviewItem) {
     meta: meta.join(" · "),
     warning: reports.some((r) => r.evidenceUsedElsewhere) ? "Ảnh này cũng gắn với đơn khác" : null,
   };
+}
+
+/**
+ * The queue's "Hoàn tiền" cell: the Payment's oldest open refund (D3k screen 43, BE #231). A system refund comes
+ * from a paid cancel (G6) and its amount needs checking; once approved, the method matters more than who asked.
+ */
+export function openRefundText(refund: PaymentReviewOpenRefund) {
+  const approved = refund.status !== "REQUESTED";
+  const system = refund.createdBy.type === "SYSTEM";
+  const who = approved ? refundMethod(refund.method).toLowerCase() : system ? "hệ thống" : (refund.createdBy.displayName ?? "nhân viên");
+  const meta = approved
+    ? [`Đã duyệt ${formatBranchTime(refund.approvedAt ?? refund.createdAt)}`, ...(refund.approvedBy?.displayName ? [refund.approvedBy.displayName] : [])]
+    : system
+      ? [`Huỷ đơn ${formatBranchTime(refund.createdAt)}`, "kiểm tra số tiền"]
+      : [`Tạo ${formatBranchTime(refund.createdAt)}`];
+  return { amount: refund.amount, who, meta: meta.join(" · "), more: Math.max(refund.openRefundCount - 1, 0) };
 }
 
 /** What is still missing of the prepayment ("Còn thiếu"), never negative. */

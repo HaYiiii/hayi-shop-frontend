@@ -1,4 +1,4 @@
-import type { BranchPayment, BranchPaymentTransaction, BranchRefund, PaymentReviewItem } from "../api/payment-review";
+import type { BranchPayment, BranchPaymentTransaction, BranchRefund, PaymentReviewItem, PaymentReviewOpenRefund } from "../api/payment-review";
 
 export function aRefund(overrides: Partial<BranchRefund> = {}): BranchRefund {
   return {
@@ -38,6 +38,22 @@ export function aReviewItem(overrides: Partial<PaymentReviewItem> = {}): Payment
     orderStatus: "PENDING",
     slotStart: "15:00",
     requestedDate: "2026-12-15",
+    openRefund: null,
+    ...overrides,
+  };
+}
+
+export function anOpenRefund(overrides: Partial<PaymentReviewOpenRefund> = {}): PaymentReviewOpenRefund {
+  return {
+    refundId: "r-1",
+    amount: 30000,
+    status: "REQUESTED",
+    method: "MANUAL_BANK_TRANSFER",
+    createdBy: { type: "STAFF", displayName: "Lê An" },
+    createdAt: "2026-12-15T05:40:00Z",
+    approvedBy: null,
+    approvedAt: null,
+    openRefundCount: 1,
     ...overrides,
   };
 }

@@ -5,7 +5,7 @@ import { json, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment, PaymentReviewItem } from "../api/payment-review";
-import { aBranchPayment, aReviewItem, aTransaction } from "../test/payment-review";
+import { aBranchPayment, anOpenRefund, aReviewItem, aTransaction } from "../test/payment-review";
 
 const cashier = (permissions: string[]): Me => ({
   userId: "u-c",
@@ -133,6 +133,28 @@ describe("Payment Review queue (D3j screen 33, API 05 §3.1)", () => {
     expect(await chips.findByRole("button", { name: "Chờ duyệt hoàn 1" })).toHaveAttribute("aria-pressed", "true");
     await waitFor(() => expect(screen.queryByRole("row", { name: /HY261215C4N8Q/ })).not.toBeInTheDocument());
     expect(screen.getByRole("row", { name: /HY261215T4W7E/ })).toBeInTheDocument();
+  });
+
+  it("shows the oldest open refund in a 'Hoàn tiền' column (D3k screen 43, BE #231)", async () => {
+    const cancelled = aReviewItem({
+      paymentId: "p-9",
+      orderCode: "HY261215C4N8Q",
+      labels: ["REFUND_REQUESTED"],
+      reportedTransactions: [],
+      paymentDueAt: null,
+      orderStatus: "CANCELLED",
+      openRefund: anOpenRefund({ amount: 115000, createdBy: { type: "SYSTEM", displayName: null }, createdAt: "2026-12-15T05:30:00Z", openRefundCount: 2 }),
+    });
+    renderAdmin("/branches/b-q1/payments", server({ queue: [...rows, cancelled] }).handlers, viewer);
+
+    expect(await screen.findByRole("columnheader", { name: "Hoàn tiền" })).toBeInTheDocument();
+    const row = within(await screen.findByRole("row", { name: /HY261215C4N8Q/ }));
+    expect(row.getByText(/115\.000\s₫ · hệ thống/)).toBeInTheDocument();
+    expect(row.getByText("Huỷ đơn 12:30 · kiểm tra số tiền")).toBeInTheDocument();
+    expect(row.getByText("+1")).toBeInTheDocument();
+    expect(row.getByText("hoàn tiền khác đang mở")).toBeInTheDocument();
+    const none = within(screen.getByRole("row", { name: /HY261215K7Q2M/ }));
+    expect(none.getByText("Không có hoàn tiền")).toBeInTheDocument();
   });
 
   it("an empty refund filter talks about refunds", async () => {
