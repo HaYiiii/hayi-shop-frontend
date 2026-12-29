@@ -287,3 +287,57 @@ describe("An open dialog follows the live Payment (API 15 §4)", () => {
     expect(approve).toHaveAccessibleDescription("HYRF2T6N4M");
   });
 });
+
+describe("Payment version on refund commands (BE #205, API README §8)", () => {
+  it("sends If-Match with the Payment version the dialog showed", async () => {
+    let current = paid([aRefund()]);
+    const { api, user } = open(staff("u-m", ["REFUND_APPROVE"]), () => current, {
+      [approveRoute]: () => {
+        current = paid([aRefund({ status: "APPROVED", approvedByUserId: "u-m", approvedAt: "2026-12-15T06:00:00Z" })], { version: 4 });
+        return json({ refundId: "r-1", payment: current });
+      },
+    });
+    await user.click((await refundRow()).getByRole("button", { name: "Duyệt…" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Duyệt hoàn tiền" }));
+    await screen.findByRole("status");
+    expect(api.calls.find((c) => c.route === approveRoute)?.headers.get("If-Match")).toBe('"v3"');
+  });
+
+  it("keeps the dialog, reloads and asks to check again when the Payment changed meanwhile (412 VERSION_CONFLICT)", async () => {
+    let current = paid([aRefund()]);
+    const { api, user } = open(staff("u-m", ["REFUND_APPROVE"]), () => current, {
+      [approveRoute]: () => {
+        current = paid([aRefund({ amount: 80000 })], { version: 4 });
+        return problem(412, "VERSION_CONFLICT");
+      },
+    });
+    await user.click((await refundRow()).getByRole("button", { name: "Duyệt…" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Duyệt hoàn tiền" }));
+
+    const dialog = within(await screen.findByRole("dialog", { name: /^Duyệt hoàn 80\.000\s₫\?$/ }));
+    expect(dialog.getByText("Thanh toán vừa thay đổi nên chưa duyệt. Đã tải lại, kiểm tra lại rồi bấm lần nữa.")).toBeInTheDocument();
+    expect(dialog.getByText(/Số tiền vừa được sửa từ 30\.000\s₫ thành 80\.000\s₫/)).toBeInTheDocument();
+    expect(api.calls.filter((c) => c.route === paymentRoute).length).toBeGreaterThan(1);
+  });
+});
+
+describe("Changing how the money goes back (Decision BK9)", () => {
+  it("sends the method only when it changed, with the amount and the reason", async () => {
+    let current = paid([aRefund()]);
+    const { api, user } = open(approver, () => current, {
+      [adjustRoute]: () => {
+        current = paid([aRefund({ method: "CASH" })]);
+        return json({ refundId: "r-1", payment: current });
+      },
+    });
+    await user.click((await refundRow()).getByRole("button", { name: "Sửa số tiền…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Sửa số tiền hoàn HYRF7M2Q4K" }));
+    expect(dialog.getByRole("radio", { name: "Chuyển khoản lại" })).toBeChecked();
+    await user.click(dialog.getByRole("radio", { name: "Tiền mặt tại quầy" }));
+    await user.type(dialog.getByLabelText(/Lý do sửa/), "Khách nhận tiền mặt tại quầy");
+    await user.click(dialog.getByRole("button", { name: /^Lưu số tiền 30\.000\s₫$/ }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã sửa hoàn tiền HYRF7M2Q4K: 30.000 ₫ · Tiền mặt tại quầy.");
+    expect(api.bodyOf(adjustRoute)).toEqual({ amount: 30000, method: "CASH", adjustReason: "Khách nhận tiền mặt tại quầy" });
+  });
+});

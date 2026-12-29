@@ -113,6 +113,12 @@ describe("validateAdjust / validateReject (API 05 §3.4)", () => {
       errors: { amount: "Nhập số tiền hoàn mới, lớn hơn 0.", reason: "Ghi lý do sửa số tiền." },
     });
     expect(validateAdjust({ amount: "1", reason: "x".repeat(501) })).toEqual({ ok: false, errors: { reason: "Tối đa 500 ký tự." } });
+    // Decision BK9: the method goes only when it differs from the refund's.
+    expect(validateAdjust({ amount: "30.000", reason: "Khách nhận tiền mặt", method: "CASH" }, "MANUAL_BANK_TRANSFER")).toEqual({
+      ok: true,
+      body: { amount: 30000, method: "CASH", adjustReason: "Khách nhận tiền mặt" },
+    });
+    expect(validateAdjust({ amount: "30.000", reason: "x", method: "CASH" }, "CASH")).toEqual({ ok: true, body: { amount: 30000, adjustReason: "x" } });
   });
 
   it("needs a reason to reject", () => {

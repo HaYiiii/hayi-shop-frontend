@@ -119,6 +119,8 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
         if (!updated) return;
         if (decision.kind === "fail") setNotice({ tone: "warning", text: processNotice("fail", updated, decision.body.reason), offerNew: true });
         else if (decision.kind === "complete") setNotice({ tone: "success", text: processNotice("complete", updated) });
+        else if (decision.kind === "adjust" && decision.body.method)
+          setNotice({ tone: "success", text: `Đã sửa hoàn tiền ${updated.refundCode}: ${formatVnd(updated.amount)} · ${refundMethod(updated.method)}.` });
         else if (decision.kind !== "start") setNotice({ tone: "success", text: decisionNotice(decision.kind, updated) });
       },
       onError: (error) => {

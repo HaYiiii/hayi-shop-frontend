@@ -139,9 +139,15 @@ const decisionTexts = {
 export interface AdjustDraft {
   amount: string;
   reason: string;
+  /** Decision BK9: how the money goes back may change too while `REQUESTED`. */
+  method?: RefundMethod;
 }
 
-export function validateAdjust(draft: AdjustDraft): { ok: true; body: AdjustRefundBody } | { ok: false; errors: DecisionErrors } {
+/** `currentMethod` is the refund's: the draft's method goes only when it differs (BK9). */
+export function validateAdjust(
+  draft: AdjustDraft,
+  currentMethod?: RefundMethod,
+): { ok: true; body: AdjustRefundBody } | { ok: false; errors: DecisionErrors } {
   const amount = parsePrice(draft.amount);
   const reason = draft.reason.trim();
   const errors: DecisionErrors = {
@@ -150,7 +156,8 @@ export function validateAdjust(draft: AdjustDraft): { ok: true; body: AdjustRefu
     ...(reason.length > REFUND_TEXT_MAX && { reason: texts.tooLong }),
   };
   if (Object.keys(errors).length || !amount) return { ok: false, errors };
-  return { ok: true, body: { amount, adjustReason: reason } };
+  const method = draft.method && draft.method !== currentMethod ? { method: draft.method } : {};
+  return { ok: true, body: { amount, ...method, adjustReason: reason } };
 }
 
 export function validateReject(draft: { reason: string }): { ok: true; body: RejectRefundBody } | { ok: false; errors: DecisionErrors } {
