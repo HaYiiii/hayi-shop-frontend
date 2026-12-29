@@ -8,7 +8,8 @@ import { useEffect, useState } from "react";
 export const FALLBACK_POLL_MS = 20_000;
 
 /**
- * The signed-in Customer's stream (API 15 §4, BE #140): `order.changed` of their own orders reloads the order and the
+ * The signed-in Customer's stream (API 15 §4, BE #140): `order.changed` and `payment.changed` (a refund moving, FE #148) of
+ * their own orders reload the order (its Payment lives under its key) and the
  * history over REST. Opens only when `enabled` (signed in). `"down"` means poll.
  */
 export function useOrderEvents(enabled: boolean): StreamStatus {
@@ -20,7 +21,7 @@ export function useOrderEvents(enabled: boolean): StreamStatus {
       void queryClient.invalidateQueries({ queryKey: ["order"] });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
     };
-    return openEventStream({ url: "/api/customer/v1/events", events: ["order.changed"], onEvent: reload, onResync: reload, onStatus: setStatus });
+    return openEventStream({ url: "/api/customer/v1/events", events: ["order.changed", "payment.changed"], onEvent: reload, onResync: reload, onStatus: setStatus });
   }, [enabled, queryClient]);
   return status;
 }

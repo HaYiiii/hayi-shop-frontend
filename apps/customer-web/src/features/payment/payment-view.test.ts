@@ -48,6 +48,10 @@ describe("payment state (D3j screens 6c, 6d, 7d)", () => {
   it("waits for the shop once a transfer is reported, and is paid or deposit-paid once verified", () => {
     expect(payState(aPayment({ transactions: [tx("CUSTOMER_REPORTED")], workflowState: "PENDING_VERIFICATION" }), before)).toBe("verifying");
     expect(payState(aPayment({ settlementStatus: "PAID", verifiedNetPaidAmount: 110000, outstandingAmount: 0 }), before)).toBe("paid");
+    // Part refunded on an order that goes on (FE #148): the net drops below the prepayment, still nothing to pay.
+    expect(
+      payState(aPayment({ settlementStatus: "PARTIALLY_REFUNDED", paidAmount: 110000, refundedAmount: 20000, verifiedNetPaidAmount: 90000 }), at("2026-12-02T05:30:00Z")),
+    ).toBe("paid");
     const deposit = aPayment({ requiredPrepaymentAmount: 55000, verifiedNetPaidAmount: 55000, outstandingAmount: 55000, settlementStatus: "PARTIALLY_PAID" });
     // Verified before the deadline: the deadline passing later changes nothing.
     expect(payState(deposit, at("2026-12-02T06:00:00Z"))).toBe("deposit");

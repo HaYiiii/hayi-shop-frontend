@@ -2,6 +2,7 @@ import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerProviders } from "../../../lib/customer-api";
+import { PublicApiProvider } from "../../../lib/public-query";
 import { me, signedOutAnswer } from "../../../test/customer-session";
 import { FakeEventSource } from "../../../test/fake-event-source";
 import type { CustomerPayment } from "../../payment/payment-view";
@@ -27,7 +28,9 @@ function serve(order: () => Response, signedIn = true) {
 const renderOrder = (placed = false) =>
   render(
     <CustomerProviders>
-      <OrderScreen orderId="o-1" placed={placed} />
+      <PublicApiProvider>
+        <OrderScreen orderId="o-1" placed={placed} />
+      </PublicApiProvider>
     </CustomerProviders>,
   );
 
@@ -128,7 +131,7 @@ describe("Self-cancel (D3h screen 7c, FE #95, API 04 §2)", () => {
 
     expect(await screen.findByRole("heading", { name: "Đã huỷ đơn HY261202K7Q2M" })).toBeInTheDocument();
     expect(bodies).toEqual([{ reasonCode: "OTHER", reasonText: "Đặt nhầm chi nhánh" }]);
-    expect(within(screen.getByRole("region", { name: "Lấy lúc" })).getByText("Đã huỷ")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Giờ lấy (đã huỷ)" })).getByText("Đã huỷ")).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: /HY261202K7Q2M/ })).toHaveTextContent("Đã huỷ");
     expect(screen.getByRole("link", { name: "Về menu" })).toHaveAttribute("href", "/");
   });
@@ -219,5 +222,253 @@ describe("Order screen, live (API 15 §4, FE #107)", () => {
     status = "CONFIRMED";
     act(() => FakeEventSource.last!.emit("order.changed", "01J1", { orderId: "o-1", status: "CONFIRMED", version: 2 }));
     expect(await within(screen.getByRole("region", { name: "Lấy lúc" })).findByText("Đã xác nhận")).toBeInTheDocument();
+  });
+});
+
+describe("Order screen, refunds (D3k screen 7e, FE #148, API 05 §1)", () => {
+  const paidQr = (overrides: Partial<CustomerPayment> = {}): CustomerPayment =>
+    aPayment({
+      paidAmount: 115000,
+      verifiedNetPaidAmount: 115000,
+      outstandingAmount: 0,
+      payableAmount: 115000,
+      requiredPrepaymentAmount: 115000,
+      settlementStatus: "PAID",
+      transactions: [{ transactionId: "t-1", transactionCode: "HYPAY1", method: "MANUAL_QR_TRANSFER", amount: 115000, status: "SUCCEEDED", customerReportedAt: null, verifiedAt: "2026-12-02T05:09:00Z", expiresAt: null }],
+      ...overrides,
+    });
+  const aRefund = (overrides: Partial<CustomerPayment["refunds"][number]> = {}): CustomerPayment["refunds"][number] => ({
+    refundId: "r-1",
+    refundCode: "HYRF7M2Q4K",
+    amount: 115000,
+    status: "REQUESTED",
+    method: "MANUAL_BANK_TRANSFER",
+    createdAt: "2026-12-02T05:30:00Z",
+    completedAt: null,
+    ...overrides,
+  });
+  const cancelledQrOrder = anOrder({
+    status: "CANCELLED",
+    timeline: [
+      { status: "PENDING", at: "2026-12-02T05:01:00Z" },
+      { status: "CANCELLED", at: "2026-12-02T05:30:00Z" },
+    ],
+    payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "CANCELLED", workflowState: "NONE", payableAmount: 115000, paidAmount: 115000, refundedAmount: 0, outstandingAmount: 0 },
+  });
+  function serveBoth(order: () => OrderDetail, payment: () => CustomerPayment) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const path = new URL(input.url).pathname;
+        if (path === "/api/customer/v1/auth/me") return Response.json(me);
+        if (path === "/api/customer/v1/orders/o-1") return Response.json(order());
+        if (path === "/api/customer/v1/orders/o-1/payment") return Response.json(payment());
+        if (path === "/api/public/v1/branches/b-q1") return Response.json({ branchId: "b-q1", name: "Quận 1 · Lê Lợi", phone: "02838220000" });
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+  }
+
+  it("a cancelled paid order: the pickup time is struck, what was paid, and the refund the shop is looking at", async () => {
+    serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "CANCELLED", refunds: [aRefund()] }));
+    renderOrder();
+    const pickup = within(await screen.findByRole("region", { name: "Giờ lấy (đã huỷ)" }));
+    expect(pickup.getByText("Đã huỷ")).toBeInTheDocument();
+    const pay = within(await screen.findByRole("region", { name: "Thanh toán" }));
+    expect(pay.getByText("Đã nhận đủ")).toBeInTheDocument();
+    expect(pay.getByText("Bạn đã trả (QR)").nextElementSibling).toHaveTextContent(/^115\.000\s₫$/);
+    expect(pay.getByText("Đã hoàn lại").nextElementSibling).toHaveTextContent(/^0\s₫$/);
+    expect(pay.getByText("Đơn đã huỷ. Tiệm đang hoàn lại tiền, xem mục Hoàn tiền.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /Chuyển khoản QR/ })).not.toBeInTheDocument();
+
+    const refund = within(screen.getByRole("region", { name: "Hoàn tiền" }));
+    expect(refund.getByText("Chờ tiệm xem")).toBeInTheDocument();
+    expect(refund.getByText("Số tiền hoàn").nextElementSibling).toHaveTextContent(/^115\.000\s₫$/);
+    expect(refund.getByText("Cách hoàn").nextElementSibling).toHaveTextContent("Chuyển khoản lại");
+    expect(
+      refund.getByText("Đơn đã huỷ lúc 12:30 hôm nay. Tiệm đang xem yêu cầu hoàn tiền; số tiền có thể thay đổi theo chính sách hoàn tiền của tiệm."),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ["APPROVED", "Đang hoàn tiền", "Tiệm đã duyệt và đang chuyển tiền lại cho bạn."],
+    ["PROCESSING", "Đang hoàn tiền", "Tiệm đã duyệt và đang chuyển tiền lại cho bạn."],
+  ] as const)("%s: %s", async (status, label, note) => {
+    serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "CANCELLED", refunds: [aRefund({ status })] }));
+    renderOrder();
+    const refund = within(await screen.findByRole("region", { name: "Hoàn tiền" }));
+    expect(refund.getByText(label)).toBeInTheDocument();
+    expect(refund.getByText(note)).toBeInTheDocument();
+  });
+
+  it("completed: when the money went back, and the payment shows the refunded amount", async () => {
+    serveBoth(
+      () => ({ ...cancelledQrOrder, payment: { ...cancelledQrOrder.payment, refundedAmount: 115000, settlementStatus: "REFUNDED" } }),
+      () => paidQr({ settlementStatus: "REFUNDED", refundedAmount: 115000, verifiedNetPaidAmount: 0, refunds: [aRefund({ status: "COMPLETED", completedAt: "2026-12-02T06:05:00Z" })] }),
+    );
+    renderOrder();
+    const refund = within(await screen.findByRole("region", { name: "Hoàn tiền" }));
+    expect(refund.getByText("Đã hoàn tiền")).toBeInTheDocument();
+    expect(refund.getByText("Tiệm đã hoàn tiền lúc 13:05 hôm nay. Tiền về tài khoản tuỳ ngân hàng của bạn.")).toBeInTheDocument();
+    const pay = within(screen.getByRole("region", { name: "Thanh toán" }));
+    expect(pay.getByText("Đơn đã huỷ. Tiệm đã hoàn lại toàn bộ tiền bạn đã trả.")).toBeInTheDocument();
+    expect(pay.getByText("Đã hoàn lại").nextElementSibling).toHaveTextContent(/^115\.000\s₫$/);
+  });
+
+  it("failed: the shop will call, and the customer can call the shop", async () => {
+    serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "CANCELLED", refunds: [aRefund({ status: "FAILED" })] }));
+    renderOrder();
+    const refund = within(await screen.findByRole("region", { name: "Hoàn tiền" }));
+    expect(refund.getByText("Tiệm chưa hoàn được")).toBeInTheDocument();
+    expect(refund.getByText("Tiệm chưa chuyển được tiền và sẽ liên hệ bạn. Bạn cũng có thể gọi tiệm.")).toBeInTheDocument();
+    expect(await refund.findByRole("link", { name: "Gọi tiệm Quận 1 · Lê Lợi" })).toHaveAttribute("href", "tel:02838220000");
+  });
+
+  it("a cancelled request says the shop will not refund it", async () => {
+    serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "CANCELLED", refunds: [aRefund({ status: "CANCELLED" })] }));
+    renderOrder();
+    const refund = within(await screen.findByRole("region", { name: "Hoàn tiền" }));
+    expect(refund.getByText("Không hoàn")).toBeInTheDocument();
+    expect(refund.getByText("Tiệm đã huỷ yêu cầu hoàn tiền này. Gọi tiệm nếu bạn cần hỏi thêm.")).toBeInTheDocument();
+  });
+
+  it("a part refunded in cash on an order that goes on, paid at the counter", async () => {
+    const order = anOrder({
+      status: "CONFIRMED",
+      payment: { paymentId: "p-1", method: "PAY_AT_STORE", settlementStatus: "PARTIALLY_REFUNDED", workflowState: "NONE", payableAmount: 110000, paidAmount: 110000, refundedAmount: 20000, outstandingAmount: 20000 },
+    });
+    serveBoth(
+      () => order,
+      () =>
+        aPayment({
+          method: "PAY_AT_STORE",
+          prepaymentRequirement: "NOT_REQUIRED",
+          requiredPrepaymentAmount: 0,
+          paymentDueAt: null,
+          paidAmount: 110000,
+          refundedAmount: 20000,
+          verifiedNetPaidAmount: 90000,
+          outstandingAmount: 20000,
+          settlementStatus: "PARTIALLY_REFUNDED",
+          refunds: [aRefund({ amount: 20000, method: "CASH", status: "COMPLETED", completedAt: "2026-12-02T06:05:00Z" })],
+        }),
+    );
+    renderOrder();
+    const refund = within(await screen.findByRole("region", { name: "Hoàn tiền" }));
+    expect(refund.getByText("Số tiền hoàn").nextElementSibling).toHaveTextContent(/^20\.000\s₫$/);
+    expect(refund.getByText("Cách hoàn").nextElementSibling).toHaveTextContent("Tiền mặt tại quầy");
+    expect(refund.getByText("Tiệm đã hoàn tiền mặt lúc 13:05 hôm nay.")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "Lấy lúc" })).getByText("Đã xác nhận")).toBeInTheDocument();
+    const pay = within(screen.getByRole("region", { name: "Thanh toán" }));
+    expect(pay.getByText("Bạn đã trả").nextElementSibling).toHaveTextContent(/^110\.000\s₫$/);
+    expect(pay.getByText("Đã hoàn lại").nextElementSibling).toHaveTextContent(/^20\.000\s₫$/);
+    // outstandingAmount (20.000 ₫) counts the refunded money as owed again: no amount to pay is shown.
+    expect(pay.getByText("Tiệm đã hoàn lại cho bạn một phần. Còn phải trả gì khi lấy nước, tiệm báo tại quầy.")).toBeInTheDocument();
+    expect(screen.queryByText("Cần trả khi lấy")).not.toBeInTheDocument();
+  });
+
+  it("follows the refund live on payment.changed", async () => {
+    vi.stubGlobal("EventSource", FakeEventSource);
+    let refunds = [aRefund()];
+    serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "CANCELLED", refunds }));
+    renderOrder();
+    expect(await within(await screen.findByRole("region", { name: "Hoàn tiền" })).findByText("Chờ tiệm xem")).toBeInTheDocument();
+
+    act(() => FakeEventSource.last!.open());
+    refunds = [aRefund({ status: "PROCESSING" })];
+    act(() => FakeEventSource.last!.emit("payment.changed", "01J2", { orderId: "o-1", paymentId: "p-1", settlementStatus: "CANCELLED", workflowState: "NONE", version: 5 }));
+    expect(await within(screen.getByRole("region", { name: "Hoàn tiền" })).findByText("Đang hoàn tiền")).toBeInTheDocument();
+  });
+
+  describe("review round 1 (#169): the payment card never states an amount still to pay after a refund", () => {
+    it("a QR order refunded in full that goes on is not shown as cancelled", async () => {
+      const order = anOrder({
+        status: "CONFIRMED",
+        payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "REFUNDED", workflowState: "NONE", payableAmount: 115000, paidAmount: 115000, refundedAmount: 115000, outstandingAmount: 115000 },
+      });
+      serveBoth(() => order, () => paidQr({ settlementStatus: "REFUNDED", refundedAmount: 115000, verifiedNetPaidAmount: 0, refunds: [aRefund({ status: "COMPLETED", completedAt: "2026-12-02T05:40:00Z" })] }));
+      renderOrder();
+      const pay = within(await screen.findByRole("region", { name: "Thanh toán" }));
+      expect(pay.getByText("Đã hoàn lại").nextElementSibling).toHaveTextContent(/^115\.000\s₫$/);
+      expect(pay.queryByText(/Đơn đã huỷ/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Đã huỷ")).not.toBeInTheDocument();
+      expect(within(screen.getByRole("region", { name: "Lấy lúc" })).getByText("Đã xác nhận")).toBeInTheDocument();
+    });
+
+    it("a deposit order with part of the deposit refunded does not say nothing is left to pay", async () => {
+      const order = anOrder({
+        status: "CONFIRMED",
+        payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "PARTIALLY_REFUNDED", workflowState: "NONE", payableAmount: 115000, paidAmount: 55000, refundedAmount: 20000, outstandingAmount: 80000 },
+      });
+      serveBoth(
+        () => order,
+        () =>
+          paidQr({
+            prepaymentRequirement: "PARTIAL_PREPAYMENT_REQUIRED",
+            requiredPrepaymentAmount: 55000,
+            paidAmount: 55000,
+            refundedAmount: 20000,
+            verifiedNetPaidAmount: 35000,
+            outstandingAmount: 80000,
+            settlementStatus: "PARTIALLY_REFUNDED",
+            refunds: [aRefund({ amount: 20000, status: "COMPLETED", completedAt: "2026-12-02T05:40:00Z" })],
+          }),
+      );
+      renderOrder();
+      const pay = within(await screen.findByRole("region", { name: "Thanh toán" }));
+      expect(pay.getByText("Đã nhận tiền cọc")).toBeInTheDocument();
+      expect(pay.getByText("Bạn đã trả (QR)").nextElementSibling).toHaveTextContent(/^55\.000\s₫$/);
+      expect(pay.getByText("Tiệm đã hoàn lại cho bạn một phần. Còn phải trả gì khi lấy nước, tiệm báo tại quầy.")).toBeInTheDocument();
+      expect(screen.queryByText(/Không cần trả thêm/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/80\.000/)).not.toBeInTheDocument();
+    });
+
+    it("a cancelled order whose refund the shop cancelled does not promise the money back", async () => {
+      serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "CANCELLED", refunds: [aRefund({ status: "CANCELLED" })] }));
+      renderOrder();
+      const pay = within(await screen.findByRole("region", { name: "Thanh toán" }));
+      expect(pay.getByText("Đơn đã huỷ. Gọi tiệm nếu bạn cần hỏi về số tiền chưa hoàn.")).toBeInTheDocument();
+    });
+
+    it("names the day of a refund done on another day", async () => {
+      serveBoth(
+        () => ({ ...cancelledQrOrder, payment: { ...cancelledQrOrder.payment, refundedAmount: 115000, settlementStatus: "REFUNDED" } }),
+        () => paidQr({ settlementStatus: "REFUNDED", refundedAmount: 115000, verifiedNetPaidAmount: 0, refunds: [aRefund({ status: "COMPLETED", completedAt: "2026-12-01T06:05:00Z" })] }),
+      );
+      renderOrder();
+      const refund = within(await screen.findByRole("region", { name: "Hoàn tiền" }));
+      expect(refund.getByText("Tiệm đã hoàn tiền lúc 13:05 ngày 01/12. Tiền về tài khoản tuỳ ngân hàng của bạn.")).toBeInTheDocument();
+    });
+
+    it("after a self-cancel with the stream down, the Payment reloads and its refund shows", async () => {
+      let order = anOrder({
+        allowedActions: ["CANCEL"],
+        payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "PAID", workflowState: "NONE", payableAmount: 115000, paidAmount: 115000, refundedAmount: 0, outstandingAmount: 0 },
+      });
+      let payment = paidQr();
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: Request) => {
+          const path = new URL(input.url).pathname;
+          if (path === "/api/customer/v1/auth/me") return Response.json(me);
+          if (path === "/api/customer/v1/orders/o-1/cancel") {
+            order = { ...cancelledQrOrder, allowedActions: [] };
+            payment = paidQr({ settlementStatus: "CANCELLED", refunds: [aRefund()] });
+            return Response.json(order);
+          }
+          if (path === "/api/customer/v1/orders/o-1") return Response.json(order);
+          if (path === "/api/customer/v1/orders/o-1/payment") return Response.json(payment);
+          return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+        }),
+      );
+      const user = userEvent.setup();
+      renderOrder();
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(screen.getByRole("dialog"));
+      await user.click(dialog.getByRole("radio", { name: "Lý do khác" }));
+      await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
+
+      expect(await within(await screen.findByRole("region", { name: "Hoàn tiền" })).findByText("Chờ tiệm xem")).toBeInTheDocument();
+    });
   });
 });
