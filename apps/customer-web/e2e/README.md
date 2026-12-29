@@ -36,6 +36,15 @@ HAYI_API_ORIGIN=http://localhost:8090 pnpm --filter @hayi/customer-web e2e guest
 
 Without that origin the spec is skipped.
 
+## Sold out (FE #167): mocked public API, runs in CI
+
+`sold-out.spec.ts` mocks the public API on `:8091`: badges on the menu, a sold-out size and option on the product
+page, then the cart's issue copy when an option and then the whole product run out (Decision F).
+
+```bash
+HAYI_API_ORIGIN=http://localhost:8091 pnpm --filter @hayi/customer-web e2e sold-out
+```
+
 ## Live order over SSE (FE #126): mocked Customer API, runs in CI
 
 `order-live.spec.ts` starts its own mock of the Customer API on `:8091` (session, one order, the `/events` stream)

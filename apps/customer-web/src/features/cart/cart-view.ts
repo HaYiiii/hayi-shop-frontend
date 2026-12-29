@@ -61,9 +61,15 @@ export function priceErrorText(code: string | undefined): string {
 export function issuesText(names: ItemNames, issues: ItemIssue[]): string | null {
   if (issues.length === 0) return null;
   if (issues.some((i) => i.code === "PRODUCT_NOT_FOUND")) return `${issueSentence(names, { code: "PRODUCT_NOT_FOUND" })} Bạn xoá món này nhé.`;
+  // The whole product cannot be ordered now (AH3, AJ2): no other choice fixes it, so only removing it helps.
+  const whole = issues.find((i) => wholeProductCodes.has(i.code));
+  if (whole) return `${issueSentence(names, whole)} Bạn xoá món này để tiếp tục đặt đơn.`;
   const sentences = [...new Set(issues.map((i) => issueSentence(names, i)))];
   return `${sentences.join(" ")} Bạn sửa món hoặc xoá món này.`;
 }
+
+/** Issues about the product itself, not about the size or an option the customer picked. */
+const wholeProductCodes = new Set(["PRODUCT_SOLD_OUT", "PRODUCT_PAUSED", "REQUIRED_OPTION_GROUP_UNSATISFIABLE"]);
 
 /** The guest line's names, as an issue sentence needs them. */
 export const lineNames = (line: CartLine): ItemNames => ({ variantName: line.label.variantName, options: line.label.options });
@@ -73,8 +79,11 @@ export function issueText(line: CartLine, resolved: ResolveLine): string | null 
   return issuesText(lineNames(line), resolved.issues);
 }
 
-/** Whether "Sửa món" can help: the product is still on the menu. */
-export const canEditWith = (issues: ItemIssue[] | undefined) => !issues?.some((i) => i.code === "PRODUCT_NOT_FOUND");
+/**
+ * Whether "Sửa món" can help: the product is still on the menu and can be ordered, only a size or an option of it
+ * cannot (its page is closed for a sold-out or paused product, D3a screen 3).
+ */
+export const canEditWith = (issues: ItemIssue[] | undefined) => !issues?.some((i) => i.code === "PRODUCT_NOT_FOUND" || wholeProductCodes.has(i.code));
 export const canEdit = (resolved: ResolveLine | undefined) => canEditWith(resolved?.issues);
 
 export interface CartSummary {

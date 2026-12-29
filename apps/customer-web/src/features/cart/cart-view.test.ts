@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cartSummary, issueText } from "./cart-view";
+import { canEditWith, cartSummary, issueText } from "./cart-view";
 import type { CartLine } from "./local-cart";
 import type { ResolveLine } from "./api/resolve";
 
@@ -38,6 +38,26 @@ describe("issue text on the cart (D3a screen 4, Catalog §5.8)", () => {
     expect(issueText(line("a"), resolved("a", { valid: false, issues: [{ code: "PRODUCT_NOT_FOUND" }] }))).toBe(
       "Món này không còn trong menu của chi nhánh. Bạn xoá món này nhé.",
     );
+  });
+
+  it("each sold-out code of FE #167 (AJ2, Decision F)", () => {
+    const text = (code: string, extra: object = {}) => issueText(line("a"), resolved("a", { valid: false, issues: [{ code, ...extra } as ResolveLine["issues"][number]] }));
+    // A size or an option can be changed on the product page ("Sửa món").
+    expect(text("VARIANT_SOLD_OUT")).toBe("Size M đang tạm hết. Bạn sửa món hoặc xoá món này.");
+    expect(text("OPTION_ITEM_SOLD_OUT", { optionItemId: "i-oat" })).toBe("Sữa yến mạch đang tạm hết. Bạn sửa món hoặc xoá món này.");
+    // The whole product cannot be ordered: changing it does not help, the page is closed too.
+    expect(text("PRODUCT_SOLD_OUT")).toBe("Món này đang tạm hết. Bạn xoá món này để tiếp tục đặt đơn.");
+    expect(text("PRODUCT_PAUSED")).toBe("Món này đang tạm ngưng bán. Bạn xoá món này để tiếp tục đặt đơn.");
+    expect(text("REQUIRED_OPTION_GROUP_UNSATISFIABLE", { optionGroupId: "g-milk" })).toBe("Món này đang tạm hết. Bạn xoá món này để tiếp tục đặt đơn.");
+  });
+
+  it("offers 'Sửa món' only when changing the choice can help", () => {
+    expect(canEditWith([{ code: "VARIANT_SOLD_OUT" }])).toBe(true);
+    expect(canEditWith([{ code: "OPTION_ITEM_SOLD_OUT", optionItemId: "i-oat" }])).toBe(true);
+    expect(canEditWith([{ code: "PRODUCT_SOLD_OUT" }])).toBe(false);
+    expect(canEditWith([{ code: "PRODUCT_PAUSED" }])).toBe(false);
+    expect(canEditWith([{ code: "REQUIRED_OPTION_GROUP_UNSATISFIABLE" }])).toBe(false);
+    expect(canEditWith([{ code: "PRODUCT_NOT_FOUND" }])).toBe(false);
   });
 
   it("joins several issues, without repeating the same sentence", () => {
