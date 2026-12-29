@@ -210,7 +210,7 @@ export interface components {
         ResolveRequest: {
             /**
              * Format: date-time
-             * @description Fulfilment time for the selling hours (AK4).
+             * @description Fulfilment time for the selling hours (AK4) and for a sold-out with an end time, which blocks only a time before that end (Decision BN1).
              */
             at?: string | null;
             lines: components["schemas"]["ResolveLineRequest"][];
@@ -451,7 +451,7 @@ export interface operations {
     getBranchMenu: {
         parameters: {
             query?: {
-                /** @description When the order would be fulfilled; malformed → `400`. */
+                /** @description When the order would be fulfilled (default now); availability is evaluated for it, a sold-out with an end time only blocks a time before that end (Decision BN1); malformed → `400`. */
                 at?: string;
             };
             header?: never;
@@ -541,7 +541,7 @@ export interface operations {
     getBranchProduct: {
         parameters: {
             query?: {
-                /** @description When the order would be fulfilled; malformed → `400`. */
+                /** @description When the order would be fulfilled (default now); availability is evaluated for it, a sold-out with an end time only blocks a time before that end (Decision BN1); malformed → `400`. */
                 at?: string;
             };
             header?: never;
