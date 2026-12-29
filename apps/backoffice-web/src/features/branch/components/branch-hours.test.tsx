@@ -1,5 +1,5 @@
 import { screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { json, problem } from "../../../test/fake-api";
 import type { Branch } from "../branch-form";
 import type { BranchBusinessHours } from "../hours-form";
@@ -64,7 +64,14 @@ function row(day: string) {
   return within(screen.getByRole("row", { name: new RegExp(`^${day}`) }));
 }
 
+// The special days below (24/12/2026) must stay "upcoming": pin today before them.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-15T03:00:00Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
