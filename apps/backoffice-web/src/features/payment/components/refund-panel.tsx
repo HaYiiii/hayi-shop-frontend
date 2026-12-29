@@ -91,14 +91,14 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
     if (decide.isPending) return;
     clearMessages();
     decide.mutate(
-      { kind: "start", refundId: refund.refundId },
+      { kind: "start", refundId: refund.refundId, version: payment.version },
       {
         onSuccess: ({ payment: next }) => {
           const updated = next.refunds.find((r) => r.refundId === refund.refundId);
           if (updated) setNotice({ tone: "success", text: processNotice("start", updated) });
         },
         onError: (error) => {
-          const result = processFailure(error);
+          const result = processFailure(error, "start");
           if (result.conflict) setConflict(refund.refundCode);
           else setNotice({ tone: "danger", text: result.text });
         },
@@ -111,7 +111,8 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
     const { refundCode } = deciding;
     setDecisionError(null);
     setProcessError(null);
-    decide.mutate(decision, {
+    // The version on screen goes as If-Match: a Payment changed meanwhile answers 412 and nothing happens (BE #205).
+    decide.mutate({ ...decision, version: payment.version }, {
       onSuccess: ({ payment: next }) => {
         const updated = next.refunds.find((r) => r.refundId === decision.refundId);
         setDeciding(null);
@@ -123,7 +124,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
       onError: (error) => {
         if (decision.kind === "start") return;
         if (decision.kind === "complete" || decision.kind === "fail") {
-          const result = processFailure(error);
+          const result = processFailure(error, decision.kind);
           if (!result.conflict) return setProcessError(result);
         } else {
           const result = decisionFailure(error, decision.kind);

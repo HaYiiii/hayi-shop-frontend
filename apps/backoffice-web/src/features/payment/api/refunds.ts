@@ -66,11 +66,23 @@ export function useRequestRefund(branchId: string, paymentId: string) {
   });
 }
 
-/** After these the refund on screen is stale (someone else handled it, or the limit moved): load the Payment again. */
-const decisionReloadCodes = new Set(["REFUND_INVALID_TRANSITION", "REFUND_NOT_FOUND", "REFUND_AMOUNT_EXCEEDS_REFUNDABLE"]);
+/**
+ * After these the refund on screen is stale (someone else handled it, the limit moved, or the Payment changed since
+ * it was shown): load the Payment again.
+ */
+const decisionReloadCodes = new Set([
+  "REFUND_INVALID_TRANSITION",
+  "REFUND_NOT_FOUND",
+  "REFUND_AMOUNT_EXCEEDS_REFUNDABLE",
+  "VERSION_CONFLICT",
+  "CONCURRENT_MODIFICATION",
+]);
 
-function sendDecision(api: ReturnType<typeof useApi>, branchId: string, paymentId: string, decision: RefundDecision, key: string) {
-  const params = { path: { branchId, paymentId, refundId: decision.refundId }, header: { "Idempotency-Key": key } };
+/** A command with the Payment `version` the user saw, sent as `If-Match` (BE #205, API README §8). */
+export type RefundCommand = RefundDecision & { version: number };
+
+function sendDecision(api: ReturnType<typeof useApi>, branchId: string, paymentId: string, { version, ...decision }: RefundCommand, key: string) {
+  const params = { path: { branchId, paymentId, refundId: decision.refundId }, header: { "Idempotency-Key": key, "If-Match": `"v${version}"` } };
   switch (decision.kind) {
     case "approve":
       return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/approve", { params }));
@@ -90,14 +102,16 @@ function sendDecision(api: ReturnType<typeof useApi>, branchId: string, paymentI
 /**
  * Every command on one refund (API 05 §3.4): approve / adjust / reject a `REQUESTED` one (`REFUND_APPROVE` + step-up;
  * the API client opens the step-up dialog on `403 STEP_UP_REQUIRED` and replays the call, API 01 §7), then start /
- * complete / fail its processing (`REFUND_PROCESS`, BK7; `complete` requires the key). Keys work as in
- * `useRequestRefund`.
+ * complete / fail its processing (`REFUND_PROCESS`, BK7; `complete` requires the key). Each sends `If-Match` with
+ * the Payment version on screen, so a Payment changed meanwhile answers `412 VERSION_CONFLICT` and nothing happens
+ * (BE #205). Keys work as in `useRequestRefund`; the version is part of the request, so a retry after a reload gets a
+ * new key.
  */
 export function useRefundDecision(branchId: string, paymentId: string) {
   const api = useApi();
   const queryClient = useQueryClient();
   const keys = useRef(new Map<string, string>());
-  const keyFor = (decision: RefundDecision) => {
+  const keyFor = (decision: RefundCommand) => {
     const id = JSON.stringify(decision);
     let key = keys.current.get(id);
     if (!key) {
@@ -107,7 +121,7 @@ export function useRefundDecision(branchId: string, paymentId: string) {
     return key;
   };
   return useMutation({
-    mutationFn: (decision: RefundDecision) => sendDecision(api, branchId, paymentId, decision, keyFor(decision)),
+    mutationFn: (decision: RefundCommand) => sendDecision(api, branchId, paymentId, decision, keyFor(decision)),
     onSuccess: ({ payment }, decision) => {
       keys.current.delete(JSON.stringify(decision));
       queryClient.setQueryData(reviewKeys.payment(branchId, paymentId), payment);
