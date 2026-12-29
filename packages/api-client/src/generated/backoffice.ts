@@ -1558,7 +1558,11 @@ export interface paths {
          * Mark a Product, size or option sold out, paused or back on sale at this Branch
          * @description `SOLD_OUT_MANAGE` at that Branch (BARISTA included, Decision G4). `SOLD_OUT_NOW` → `SOLD_OUT`, `PAUSE` →
          *     `PAUSED`, `REOPEN_NOW` → `AVAILABLE`; each clears `soldOutUntil`, `REOPEN_NOW` clears the reason and never
-         *     the stock-shortage signal. A Product or size off sale (`NOT_AVAILABLE`) keeps the new state in `heldState`
+         *     the stock-shortage signal. `SOLD_OUT_UNTIL` → `SOLD_OUT` with `soldOutUntil` = `until`; `EXTEND` changes the
+         *     `until` of a target sold out until a time (else `422 SOLD_OUT_TARGET_INVALID`), keeping the reason unless one
+         *     is sent. `until` not after now → `422 SOLD_OUT_UNTIL_IN_PAST`; `until` missing on those two or sent with
+         *     another action → `400`. The reopen job (every minute) ends a due stop: on sale → `AVAILABLE`, off sale → no
+         *     longer held. A Product or size off sale (`NOT_AVAILABLE`) keeps the new state in `heldState`
          *     (Decision AD5). Target: a non-archived Product listed here; a non-archived Variant of `productId` (required for
          *     `VARIANT`), whose Product is listed here; a non-archived option item of a non-archived group. Anything else →
          *     `422 SOLD_OUT_TARGET_INVALID`. Unknown Branch → `404 BRANCH_NOT_FOUND`, `CLOSED` →
@@ -4082,13 +4086,16 @@ export interface components {
             productId?: string | null;
         };
         SoldOutActionInput: {
-            /**
-             * @description `SOLD_OUT_UNTIL` and `EXTEND` come with BE #217.
-             * @enum {string}
-             */
-            action: "SOLD_OUT_NOW" | "PAUSE" | "REOPEN_NOW";
+            /** @enum {string} */
+            action: "SOLD_OUT_NOW" | "SOLD_OUT_UNTIL" | "EXTEND" | "PAUSE" | "REOPEN_NOW";
             target: components["schemas"]["SoldOutTarget"];
+            /** @description `EXTEND` without one keeps the current reason. */
             reason?: string | null;
+            /**
+             * Format: date-time
+             * @description Required with `SOLD_OUT_UNTIL` and `EXTEND`, after now and not after 9999-12-31T23:59:59.999999Z; not allowed with the others.
+             */
+            until?: string | null;
         };
         SoldOutAffectedProduct: {
             /** Format: uuid */
@@ -4172,6 +4179,11 @@ export interface components {
             state: components["schemas"]["AvailabilityState"];
             /** @description `SOLD_OUT` or `PAUSED` held while off sale (Decision AD5); `null` otherwise. */
             heldState: string | null;
+            /**
+             * Format: date-time
+             * @description When the reopen job ends the stop.
+             */
+            soldOutUntil: string | null;
             reason: string | null;
             /** @description An Inventory stock-shortage signal is set (never cleared here). */
             stockShortage: boolean;
@@ -5156,7 +5168,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description `SOLD_OUT_TARGET_INVALID` (API 08 §3) */
+        /** @description `SOLD_OUT_TARGET_INVALID` or `SOLD_OUT_UNTIL_IN_PAST` (API 08 §3) */
         SoldOutTargetInvalid: {
             headers: {
                 [name: string]: unknown;
