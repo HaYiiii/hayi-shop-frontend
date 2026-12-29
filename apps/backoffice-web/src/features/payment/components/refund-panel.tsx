@@ -28,7 +28,7 @@ import {
   validateRefund,
 } from "../refunds";
 import { DecisionDialog } from "./refund-decisions";
-import { ProcessDialog } from "./refund-processing";
+import { ProcessDialog, RefundEvidenceLink } from "./refund-processing";
 
 const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),520px)] overflow-y-auto overscroll-contain p-6";
 const optionBox = "flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 text-label font-medium";
@@ -250,6 +250,8 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
               <RefundRow
                 key={refund.refundId}
                 refund={refund}
+                branchId={branchId}
+                paymentId={payment.paymentId}
                 actions={canDecide || canProcess}
                 onDecide={canDecide ? (kind) => startDecision(kind, refund) : undefined}
                 onProcess={
@@ -310,6 +312,9 @@ function dialogStatus(kind: DialogKind): BranchRefund["status"] {
 
 interface RefundRowProps {
   refund: BranchRefund;
+  /** Where the refund's evidence link is asked for (BE #203). */
+  branchId: string;
+  paymentId: string;
   /** The "Thao tác" column is shown (the user may approve or process). */
   actions: boolean;
   /** Set when the user may approve: the row offers its actions while the refund is `REQUESTED`. */
@@ -318,16 +323,18 @@ interface RefundRowProps {
   onProcess?: { start: () => void; open: (kind: RefundProcessKind) => void; starting: boolean };
 }
 
-function RefundRow({ refund, actions, onDecide, onProcess }: RefundRowProps) {
+function RefundRow({ refund, branchId, paymentId, actions, onDecide, onProcess }: RefundRowProps) {
   const status = refundStatus(refund.status);
   const reason = refundReason(refund.reasonCode);
-  const when = refund.completedAt ?? (refund.status === "APPROVED" || refund.status === "PROCESSING" ? refund.approvedAt : null);
-  const note = [
-    when ? `${refundTime(when)}${refund.completedAt ? "" : " duyệt"}` : null,
-    isSelfApproved(refund) ? "tự duyệt" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // The row's time: done, started (BE #203 processingStartedAt) or approved; the API gives user ids only, no names.
+  const when = refund.completedAt
+    ? refundTime(refund.completedAt)
+    : refund.status === "PROCESSING" && refund.processingStartedAt
+      ? `${refundTime(refund.processingStartedAt)} bắt đầu`
+      : (refund.status === "APPROVED" || refund.status === "PROCESSING") && refund.approvedAt
+        ? `${refundTime(refund.approvedAt)} duyệt`
+        : null;
+  const note = [when, isSelfApproved(refund) ? "tự duyệt" : null].filter(Boolean).join(" · ");
   const describedBy = `rf-code-${refund.refundId}`;
   const buttons =
     refund.status === "REQUESTED" && onDecide ? (
@@ -380,6 +387,12 @@ function RefundRow({ refund, actions, onDecide, onProcess }: RefundRowProps) {
             {status.label}
           </StatusBadge>
           {note ? <span className="text-caption text-ink-muted">{note}</span> : null}
+          {refund.status === "FAILED" && refund.failReason ? (
+            <span className="text-caption break-words text-ink-muted">{`“${refund.failReason}”`}</span>
+          ) : null}
+          {refund.status === "COMPLETED" && refund.hasEvidence ? (
+            <RefundEvidenceLink branchId={branchId} paymentId={paymentId} refundId={refund.refundId} />
+          ) : null}
         </span>
       </Table.Cell>
       {actions ? (

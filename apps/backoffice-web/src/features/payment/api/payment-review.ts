@@ -26,6 +26,8 @@ export const reviewKeys = {
   payment: (branchId: string, paymentId: string) => [...reviewKeys.all(branchId), "detail", paymentId] as const,
   evidence: (branchId: string, paymentId: string, transactionId: string) =>
     [...reviewKeys.all(branchId), "evidence", paymentId, transactionId] as const,
+  refundEvidence: (branchId: string, paymentId: string, refundId: string) =>
+    [...reviewKeys.all(branchId), "refund-evidence", paymentId, refundId] as const,
 };
 
 /** `GET /payment-review-queue` (API 05 §3.1): by `paymentDueAt`, the server's order. */
@@ -71,6 +73,27 @@ export function evidenceLinkQuery(api: BackofficeClient, branchId: string, payme
     staleTime: (query) => linkLife(query.state.data),
     refetchInterval: (query) => (query.state.data ? Math.max(linkLife(query.state.data), 1_000) : false),
     // A new list event must not swap the picture under the Staff while they look at it.
+    refetchOnWindowFocus: false,
+  });
+}
+
+/**
+ * A signed link to a completed refund's evidence (BE #203, `PAYMENT_VIEW`): 5 minutes, `no-store`. Asked for only
+ * when the Staff opens it (`enabled`), then again before it expires while shown.
+ */
+export function refundEvidenceLinkQuery(api: BackofficeClient, branchId: string, paymentId: string, refundId: string, enabled: boolean) {
+  return queryOptions({
+    queryKey: reviewKeys.refundEvidence(branchId, paymentId, refundId),
+    queryFn: () =>
+      unwrap(
+        api.GET("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/evidence", {
+          params: { path: { branchId, paymentId, refundId } },
+        }),
+      ),
+    enabled,
+    retry: false,
+    staleTime: (query) => linkLife(query.state.data),
+    refetchInterval: (query) => (query.state.data ? Math.max(linkLife(query.state.data), 1_000) : false),
     refetchOnWindowFocus: false,
   });
 }

@@ -1,9 +1,11 @@
 import { formatVnd } from "@hayi/domain-utils";
 import { Button, Dialog, Field, cn } from "@hayi/ui";
 import { type DragEvent, type FormEvent, useEffect, useId, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { useUpload } from "../../storage/use-upload";
-import type { BranchRefund } from "../api/payment-review";
+import { type BranchRefund, refundEvidenceLinkQuery } from "../api/payment-review";
 import type { RefundDecision } from "../api/refunds";
 import {
   EVIDENCE_ACCEPT,
@@ -278,5 +280,50 @@ function FailForm({ refund, busy, failure, onDecide }: ProcessDialogProps) {
       {errors.server && !errors.server.field ? <FormAlert tone="danger">{errors.server.text}</FormAlert> : null}
       <Actions busy={busy} submit="Đánh dấu không hoàn được" danger />
     </form>
+  );
+}
+
+interface RefundEvidenceLinkProps {
+  branchId: string;
+  paymentId: string;
+  refundId: string;
+}
+
+/**
+ * "Xem chứng từ" on a completed refund with evidence (BE #203): the signed link is asked for only on click (each ask
+ * is a view), then kept fresh while shown. Private evidence never gets a preview here, only the link.
+ */
+export function RefundEvidenceLink({ branchId, paymentId, refundId }: RefundEvidenceLinkProps) {
+  const api = useApi();
+  const [wanted, setWanted] = useState(false);
+  const link = useQuery(refundEvidenceLinkQuery(api, branchId, paymentId, refundId, wanted));
+  if (!wanted)
+    return (
+      <Button variant="ghost" density="compact" className="justify-self-start" onClick={() => setWanted(true)}>
+        Xem chứng từ
+      </Button>
+    );
+  if (link.error)
+    return (
+      <span role="alert" className="text-caption text-danger">
+        {errorCode(link.error) === "PAYMENT_EVIDENCE_NOT_FOUND" ? "Không còn chứng từ cho hoàn tiền này." : "Chưa mở được chứng từ. Thử lại sau ít phút."}
+      </span>
+    );
+  if (!link.data)
+    return (
+      <span role="status" className="text-caption text-ink-muted">
+        Đang lấy liên kết…
+      </span>
+    );
+  return (
+    <a
+      href={link.data.url}
+      target="_blank"
+      rel="noreferrer"
+      className="text-caption font-semibold text-matcha-700 underline-offset-2 hover:underline"
+    >
+      Mở chứng từ<span className="sr-only"> (mở cửa sổ mới)</span>
+      <span className="font-normal text-ink-muted"> · liên kết tạm 5 phút</span>
+    </a>
   );
 }
