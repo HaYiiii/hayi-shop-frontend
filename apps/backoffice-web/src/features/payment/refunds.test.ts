@@ -113,6 +113,12 @@ describe("validateAdjust / validateReject (API 05 §3.4)", () => {
       errors: { amount: "Nhập số tiền hoàn mới, lớn hơn 0.", reason: "Ghi lý do sửa số tiền." },
     });
     expect(validateAdjust({ amount: "1", reason: "x".repeat(501) })).toEqual({ ok: false, errors: { reason: "Tối đa 500 ký tự." } });
+    // Decision BK9: the method goes only when it differs from the refund's.
+    expect(validateAdjust({ amount: "30.000", reason: "Khách nhận tiền mặt", method: "CASH" }, "MANUAL_BANK_TRANSFER")).toEqual({
+      ok: true,
+      body: { amount: 30000, method: "CASH", adjustReason: "Khách nhận tiền mặt" },
+    });
+    expect(validateAdjust({ amount: "30.000", reason: "x", method: "CASH" }, "CASH")).toEqual({ ok: true, body: { amount: 30000, adjustReason: "x" } });
   });
 
   it("needs a reason to reject", () => {
@@ -194,21 +200,33 @@ describe("validateComplete / validateFail (API 05 §3.4, BK7)", () => {
 
 describe("processFailure (API 05 §3.4, BK7)", () => {
   it("closes on a refund someone else moved on, and puts field errors under their field", () => {
-    expect(processFailure(problem(409, { code: "REFUND_INVALID_TRANSITION" }))).toEqual({ conflict: true, text: "" });
-    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "evidenceObjectId", code: "NOT_USABLE" }] }))).toEqual({
+    expect(processFailure(problem(409, { code: "REFUND_INVALID_TRANSITION" }), "complete")).toEqual({ conflict: true, text: "" });
+    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "evidenceObjectId", code: "NOT_USABLE" }] }), "complete")).toEqual({
       field: "evidence",
       text: "Chứng từ này không dùng được nữa. Chọn tệp khác.",
     });
-    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "providerReference", code: "REQUIRED" }] }))).toEqual({
+    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "providerReference", code: "REQUIRED" }] }), "complete")).toEqual({
       field: "providerReference",
       text: "Nhập mã giao dịch ngân hàng của lần chuyển trả.",
     });
-    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "reason", code: "REQUIRED" }] }))).toEqual({
+    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "reason", code: "REQUIRED" }] }), "complete")).toEqual({
       field: "reason",
       text: "Ghi lý do không hoàn được.",
     });
-    expect(processFailure(problem(403, { code: "PERMISSION_DENIED" }))).toEqual({ text: "Bạn không có quyền xử lý hoàn tiền ở chi nhánh này." });
-    expect(processFailure(new TypeError("offline"))).toEqual({ text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." });
+    expect(processFailure(problem(403, { code: "PERMISSION_DENIED" }), "complete")).toEqual({ text: "Bạn không có quyền xử lý hoàn tiền ở chi nhánh này." });
+    expect(processFailure(new TypeError("offline"), "complete")).toEqual({ text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." });
+  });
+
+  it("names what did not happen when the Payment changed meanwhile (412 VERSION_CONFLICT / 409 CONCURRENT_MODIFICATION)", () => {
+    expect(processFailure(problem(412, { code: "VERSION_CONFLICT" }), "fail")).toEqual({
+      text: "Thanh toán vừa thay đổi nên chưa đánh dấu không hoàn được. Đã tải lại, kiểm tra lại rồi bấm lần nữa.",
+    });
+    expect(processFailure(problem(409, { code: "CONCURRENT_MODIFICATION" }), "complete")).toEqual({
+      text: "Thanh toán vừa thay đổi nên chưa xác nhận đã hoàn. Đã tải lại, kiểm tra lại rồi bấm lần nữa.",
+    });
+    expect(decisionFailure(problem(412, { code: "VERSION_CONFLICT" }), "reject")).toEqual({
+      text: "Thanh toán vừa thay đổi nên chưa từ chối. Đã tải lại, kiểm tra lại rồi bấm lần nữa.",
+    });
   });
 });
 

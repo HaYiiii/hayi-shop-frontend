@@ -139,9 +139,15 @@ const decisionTexts = {
 export interface AdjustDraft {
   amount: string;
   reason: string;
+  /** Decision BK9: how the money goes back may change too while `REQUESTED`. */
+  method?: RefundMethod;
 }
 
-export function validateAdjust(draft: AdjustDraft): { ok: true; body: AdjustRefundBody } | { ok: false; errors: DecisionErrors } {
+/** `currentMethod` is the refund's: the draft's method goes only when it differs (BK9). */
+export function validateAdjust(
+  draft: AdjustDraft,
+  currentMethod?: RefundMethod,
+): { ok: true; body: AdjustRefundBody } | { ok: false; errors: DecisionErrors } {
   const amount = parsePrice(draft.amount);
   const reason = draft.reason.trim();
   const errors: DecisionErrors = {
@@ -150,7 +156,8 @@ export function validateAdjust(draft: AdjustDraft): { ok: true; body: AdjustRefu
     ...(reason.length > REFUND_TEXT_MAX && { reason: texts.tooLong }),
   };
   if (Object.keys(errors).length || !amount) return { ok: false, errors };
-  return { ok: true, body: { amount, adjustReason: reason } };
+  const method = draft.method && draft.method !== currentMethod ? { method: draft.method } : {};
+  return { ok: true, body: { amount, ...method, adjustReason: reason } };
 }
 
 export function validateReject(draft: { reason: string }): { ok: true; body: RejectRefundBody } | { ok: false; errors: DecisionErrors } {
@@ -165,6 +172,24 @@ export interface DecisionFailure {
   conflict?: true;
   field?: DecisionField;
   text: string;
+}
+
+/** What did not happen, for "Thanh toán vừa thay đổi nên chưa …" (412 VERSION_CONFLICT, BE #205). */
+const changedVerbs: Record<RefundDecisionKind | "start" | RefundProcessKind, string> = {
+  approve: "duyệt",
+  adjust: "lưu",
+  reject: "từ chối",
+  start: "bắt đầu hoàn",
+  complete: "xác nhận đã hoàn",
+  fail: "đánh dấu không hoàn được",
+};
+
+/**
+ * The Payment moved on since it was shown (`412 VERSION_CONFLICT`; `409 CONCURRENT_MODIFICATION` when two commands
+ * raced): nothing changed, the hook reloads the Payment and the user checks again.
+ */
+export function paymentChangedText(kind: keyof typeof changedVerbs): string {
+  return `Thanh toán vừa thay đổi nên chưa ${changedVerbs[kind]}. Đã tải lại, kiểm tra lại rồi bấm lần nữa.`;
 }
 
 const stepUpTexts: Record<RefundDecisionKind, string> = {
@@ -182,6 +207,9 @@ export function decisionFailure(error: unknown, kind: RefundDecisionKind): Decis
       return { conflict: true, text: "" };
     case "STEP_UP_REQUIRED":
       return { text: stepUpTexts[kind] };
+    case "VERSION_CONFLICT":
+    case "CONCURRENT_MODIFICATION":
+      return { text: paymentChangedText(kind) };
     case "REFUND_AMOUNT_EXCEEDS_REFUNDABLE":
       return exceedsFailure(error);
     case "VALIDATION_FAILED": {
@@ -294,12 +322,15 @@ export interface ProcessFailure {
 }
 
 /** Why start / complete / fail did not go through (API 05 §3.4, BK7), branching on the Problem `code`. */
-export function processFailure(error: unknown): ProcessFailure {
+export function processFailure(error: unknown, kind: "start" | RefundProcessKind): ProcessFailure {
   if (!(error instanceof ApiError)) return { text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." };
   switch (error.code) {
     case "REFUND_INVALID_TRANSITION":
     case "REFUND_NOT_FOUND":
       return { conflict: true, text: "" };
+    case "VERSION_CONFLICT":
+    case "CONCURRENT_MODIFICATION":
+      return { text: paymentChangedText(kind) };
     case "VALIDATION_FAILED": {
       const errors = (error.problem as { errors?: { field?: string; code?: string }[] }).errors ?? [];
       for (const { field, code } of errors) {

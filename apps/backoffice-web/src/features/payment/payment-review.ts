@@ -16,6 +16,10 @@ const labels: Record<PaymentReviewLabel, Label> = {
   UNDERPAYMENT: { label: "Chuyển thiếu", tone: "neutral" },
   OVERPAYMENT: { label: "Chuyển dư", tone: "neutral" },
   STAFF_HOLD: { label: "Đang giữ", tone: "info" },
+  // BE #188 (BK3, D3k screen 43); the queue filter for them comes with FE #147.
+  REFUND_REQUESTED: { label: "Hoàn do huỷ đơn", tone: "warning" },
+  REFUND_APPROVAL_REQUIRED: { label: "Chờ duyệt hoàn", tone: "warning" },
+  REFUND_PROCESSING: { label: "Đang hoàn tiền", tone: "info" },
 };
 
 export function reviewLabel(label: PaymentReviewLabel): Label {

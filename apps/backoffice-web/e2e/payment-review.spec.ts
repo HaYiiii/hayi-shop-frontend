@@ -191,7 +191,7 @@ const orderDetail = {
 
 let links = 0;
 /** What the mocked API was sent, by route key. */
-let sent: Map<string, { body: unknown; key: string | null }>;
+let sent: Map<string, { body: unknown; key: string | null; ifMatch: string | null }>;
 
 /** A Staff refund as the server creates it (API 05 §3.4, Decision BK4): REQUESTED, waiting for REFUND_APPROVE. */
 const requestedRefund = (amount: number) => ({
@@ -220,7 +220,7 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
     const request = route.request();
     const url = new URL(request.url());
     const key = `${request.method()} ${url.pathname.replace(/.*\/api\/backoffice\/v1/, "")}`;
-    if (request.method() === "POST") sent.set(key, { body: request.postDataJSON(), key: request.headers()["idempotency-key"] ?? null });
+    if (request.method() === "POST") sent.set(key, { body: request.postDataJSON(), key: request.headers()["idempotency-key"] ?? null, ifMatch: request.headers()["if-match"] ?? null });
     if (key === "GET /auth/me") return route.fulfill({ json: meWith(permissions) });
     if (key === "GET /branches") return route.fulfill({ json: { items: [branch] } });
     if (key === "GET /branches/q1/events") return route.fulfill({ status: 204 });
@@ -260,7 +260,7 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
     }
     if (key === "POST /branches/q1/payments/p-1/refunds/r-1/complete") {
       const { providerReference } = request.postDataJSON() as { providerReference: string | null };
-      const done = { ...refundNow(), status: "COMPLETED", providerReference, completedAt: at(0) };
+      const done = { ...refundNow(), status: "COMPLETED", providerReference, completedAt: at(0), hasEvidence: true };
       // BK6: part of the verified amount went back.
       current = {
         ...current,
@@ -273,6 +273,8 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
       };
       return route.fulfill({ json: { refundId: "r-1", payment: current } });
     }
+    if (key === "GET /branches/q1/payments/p-1/refunds/r-1/evidence")
+      return route.fulfill({ json: { url: "https://storage.test/refund/r-1.png?sig=1", expiresAt: at(5) }, headers: { "Cache-Control": "no-store" } });
     if (key === "POST /uploads") {
       return route.fulfill({
         status: 201,
@@ -503,6 +505,10 @@ test("Manager approves a refund, then processes it: start, and complete with the
   const sentComplete = sent.get("POST /branches/q1/payments/p-1/refunds/r-1/complete")!;
   expect(sentComplete.body).toEqual({ providerReference: "FT25291987654", evidenceObjectId: "o-ev" });
   expect(sentComplete.key).toBeTruthy();
+  // Every refund command carries the Payment version it was shown (BE #205).
+  expect(sentComplete.ifMatch).toMatch(/^"v\d+"$/);
+  await row.getByRole("button", { name: "Xem chứng từ" }).click();
+  await expect(row.getByRole("link", { name: /Mở chứng từ/ })).toHaveAttribute("href", /refund\/r-1/);
   await page.mouse.move(0, 0);
   await shot(page, "41d-refund-completed");
 });

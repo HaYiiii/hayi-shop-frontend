@@ -5,11 +5,14 @@ import { FormAlert } from "../../../lib/form-alert";
 import type { BranchPayment, BranchRefund } from "../api/payment-review";
 import type { RefundDecision } from "../api/refunds";
 import {
+  type AdjustDraft,
   type DecisionErrors,
   type DecisionFailure,
   REFUND_TEXT_MAX,
   type RefundDecisionKind,
+  type RefundMethod,
   refundMethod,
+  refundMethods,
   refundReason,
   refundRequester,
   refundTime,
@@ -27,6 +30,8 @@ interface DecisionDialogProps {
   refund: BranchRefund;
   /** Its amount when the dialog opened: a difference means someone adjusted it meanwhile. */
   openedAmount: number;
+  /** Its method when the dialog opened (BK9): a difference means someone changed it meanwhile. */
+  openedMethod: RefundMethod;
   payment: BranchPayment;
   meId: string;
   busy: boolean;
@@ -37,14 +42,17 @@ interface DecisionDialogProps {
 
 /** D3k screen 40: the content of the approve / adjust / reject dialog. Render it inside an open `Dialog.Root`. */
 export function DecisionDialog(props: DecisionDialogProps) {
-  const { kind, refund, openedAmount } = props;
+  const { kind, refund, openedAmount, openedMethod } = props;
+  // What a colleague changed while this dialog was open (the Payment reloaded from the stream or after a 412).
+  const changes = [
+    refund.amount !== openedAmount ? `số tiền từ ${formatVnd(openedAmount)} thành ${formatVnd(refund.amount)}` : null,
+    refund.method !== openedMethod ? `cách hoàn từ “${refundMethod(openedMethod)}” thành “${refundMethod(refund.method)}”` : null,
+  ].filter(Boolean);
   return (
     <Dialog.Content className={dialogBox}>
-      {refund.amount !== openedAmount ? (
+      {changes.length ? (
         <div className="mb-4">
-          <FormAlert tone="warning">
-            {`Số tiền vừa được sửa từ ${formatVnd(openedAmount)} thành ${formatVnd(refund.amount)}. Kiểm tra lại trước khi ${verbs[kind]}.`}
-          </FormAlert>
+          <FormAlert tone="warning">{`Vừa có người sửa ${changes.join(" và ")}. Kiểm tra lại trước khi ${verbs[kind]}.`}</FormAlert>
         </div>
       ) : null}
       {kind === "approve" ? <ApproveForm {...props} /> : props.kind === "adjust" ? <AdjustForm {...props} /> : <RejectForm {...props} />}
@@ -87,7 +95,7 @@ function ApproveForm({ refund, payment, meId, busy, failure, onDecide }: Decisio
 }
 
 function AdjustForm({ refund, busy, failure, onDecide }: DecisionDialogProps) {
-  const [draft, setDraft] = useState(() => ({ amount: formatVnd(refund.amount).replace(/\s*₫$/, ""), reason: "" }));
+  const [draft, setDraft] = useState<AdjustDraft>(() => ({ amount: formatVnd(refund.amount).replace(/\s*₫$/, ""), reason: "" }));
   const errors = useDecisionErrors(failure);
   const parsed = validateAdjust({ ...draft, reason: "x" });
   const system = refund.requestedByUserId === null && refund.reasonCode === "ORDER_CANCELLED";
@@ -95,7 +103,7 @@ function AdjustForm({ refund, busy, failure, onDecide }: DecisionDialogProps) {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const result = validateAdjust(draft);
+    const result = validateAdjust(draft, refund.method);
     if (!result.ok) return errors.reject(event.currentTarget, result.errors);
     errors.clear();
     onDecide({ kind: "adjust", refundId: refund.refundId, body: result.body });
@@ -130,6 +138,25 @@ function AdjustForm({ refund, busy, failure, onDecide }: DecisionDialogProps) {
         />
         {amountError ? <Field.Error>{amountError}</Field.Error> : null}
       </Field.Root>
+      {/* Decision BK9: the method may change while the refund waits for approval. */}
+      <fieldset className="grid gap-2">
+        <legend className="pb-2 text-label font-semibold">Cách hoàn</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {refundMethods.map((m) => (
+            <label key={m.value} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 text-label font-medium">
+              <input
+                type="radio"
+                name="method"
+                value={m.value}
+                checked={(draft.method ?? refund.method) === m.value}
+                onChange={() => setDraft((d) => ({ ...d, method: m.value }))}
+                className="size-5 accent-matcha-700"
+              />
+              {m.label}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <ReasonField label="Lý do sửa" value={draft.reason} error={reasonError} onChange={(reason) => change({ reason }, "reason")} />
       {failure && !failure.field ? <FormAlert tone="danger">{failure.text}</FormAlert> : null}
       <Actions busy={busy} submit={parsed.ok && parsed.body.amount ? `Lưu số tiền ${formatVnd(parsed.body.amount)}` : "Lưu số tiền"} />

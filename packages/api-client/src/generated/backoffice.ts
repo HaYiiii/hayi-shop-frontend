@@ -2364,9 +2364,12 @@ export interface paths {
          *     Payment, not a Payment state: `PENDING_VERIFICATION` (a `CUSTOMER_REPORTED` transaction), `PARTIALLY_PAID`
          *     (settlement status), `REVIEW_REQUIRED` (workflow state), `PAYMENT_EXPIRING` (due within
          *     `hayi.payment.review.expiring-window`, default 5 minutes, with the deposit still missing), `OVERPAYMENT` (verified net paid above payable), `UNDERPAYMENT` (a verified transfer
-         *     and the deposit still short), `STAFF_HOLD` (an active hold, Decision BJ); refund labels come with S8; cancelled or
-         *     refunded Payments are not listed. Only Payments with a label (or `label`), by `paymentDueAt` (none last), then
-         *     creation. Offset paged (README §5).
+         *     and the deposit still short), `STAFF_HOLD` (an active hold, Decision BJ), `REFUND_REQUESTED` (a `REQUESTED`
+         *     Refund the system made, G6), `REFUND_APPROVAL_REQUIRED` (a `REQUESTED` Refund Staff made, waiting for
+         *     `REFUND_APPROVE`), `REFUND_PROCESSING` (an `APPROVED` or `PROCESSING` Refund) (Decision BK3). A cancelled or
+         *     refunded Payment is listed only while it has an open Refund, and then with its refund labels only (BK10).
+         *     Only Payments with a label (or `label`), by `paymentDueAt` (none last), then creation. Offset paged
+         *     (README §5).
          *     `reportedTransactions[].evidenceUsedElsewhere`: the same evidence is linked to another Payment's transaction.
          */
         get: operations["listPaymentReviewQueue"];
@@ -2950,10 +2953,10 @@ export interface components {
         /** @enum {string} */
         SettlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
         /**
-         * @description Staff Ops §16.6; refund labels come with S8.
+         * @description Staff Ops §16.6, Decision BH, BK3.
          * @enum {string}
          */
-        PaymentReviewLabel: "PENDING_VERIFICATION" | "PARTIALLY_PAID" | "REVIEW_REQUIRED" | "PAYMENT_EXPIRING" | "OVERPAYMENT" | "UNDERPAYMENT" | "STAFF_HOLD";
+        PaymentReviewLabel: "PENDING_VERIFICATION" | "PARTIALLY_PAID" | "REVIEW_REQUIRED" | "PAYMENT_EXPIRING" | "OVERPAYMENT" | "UNDERPAYMENT" | "STAFF_HOLD" | "REFUND_REQUESTED" | "REFUND_APPROVAL_REQUIRED" | "REFUND_PROCESSING";
         PaymentReviewItem: {
             /** Format: uuid */
             paymentId: string;

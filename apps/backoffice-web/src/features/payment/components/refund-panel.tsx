@@ -12,6 +12,7 @@ import {
   processFailure,
   REFUND_TEXT_MAX,
   type RefundDecisionKind,
+  type RefundMethod,
   canReject,
   decisionFailure,
   isSelfApproved,
@@ -28,7 +29,7 @@ import {
   validateRefund,
 } from "../refunds";
 import { DecisionDialog } from "./refund-decisions";
-import { ProcessDialog } from "./refund-processing";
+import { ProcessDialog, RefundEvidenceLink } from "./refund-processing";
 
 const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),520px)] overflow-y-auto overscroll-contain p-6";
 const optionBox = "flex min-h-11 cursor-pointer items-center gap-3 rounded-md border border-line px-3 text-label font-medium";
@@ -56,7 +57,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
    * The refund in a dialog, by id: the dialog always reads it from the live Payment (the Branch stream reloads it),
    * so it never approves an amount it did not show. `openedAmount` is what the user saw when they opened it.
    */
-  const [deciding, setDeciding] = useState<{ kind: DialogKind; refundId: string; refundCode: string; openedAmount: number } | null>(null);
+  const [deciding, setDeciding] = useState<{ kind: DialogKind; refundId: string; refundCode: string; openedAmount: number; openedMethod: RefundMethod } | null>(null);
   const [decisionError, setDecisionError] = useState<DecisionFailure | null>(null);
   const [processError, setProcessError] = useState<ProcessFailure | null>(null);
   /** The code of a refund someone else handled first (409 / 404, or seen on reload). */
@@ -83,7 +84,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
   function startDecision(kind: DialogKind, refund: BranchRefund) {
     clearMessages();
     decide.reset();
-    setDeciding({ kind, refundId: refund.refundId, refundCode: refund.refundCode, openedAmount: refund.amount });
+    setDeciding({ kind, refundId: refund.refundId, refundCode: refund.refundCode, openedAmount: refund.amount, openedMethod: refund.method });
   }
 
   /** "Bắt đầu hoàn" needs no dialog: it only tells colleagues someone is paying back (BK7). */
@@ -91,14 +92,14 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
     if (decide.isPending) return;
     clearMessages();
     decide.mutate(
-      { kind: "start", refundId: refund.refundId },
+      { kind: "start", refundId: refund.refundId, version: payment.version },
       {
         onSuccess: ({ payment: next }) => {
           const updated = next.refunds.find((r) => r.refundId === refund.refundId);
           if (updated) setNotice({ tone: "success", text: processNotice("start", updated) });
         },
         onError: (error) => {
-          const result = processFailure(error);
+          const result = processFailure(error, "start");
           if (result.conflict) setConflict(refund.refundCode);
           else setNotice({ tone: "danger", text: result.text });
         },
@@ -111,19 +112,22 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
     const { refundCode } = deciding;
     setDecisionError(null);
     setProcessError(null);
-    decide.mutate(decision, {
+    // The version on screen goes as If-Match: a Payment changed meanwhile answers 412 and nothing happens (BE #205).
+    decide.mutate({ ...decision, version: payment.version }, {
       onSuccess: ({ payment: next }) => {
         const updated = next.refunds.find((r) => r.refundId === decision.refundId);
         setDeciding(null);
         if (!updated) return;
         if (decision.kind === "fail") setNotice({ tone: "warning", text: processNotice("fail", updated, decision.body.reason), offerNew: true });
         else if (decision.kind === "complete") setNotice({ tone: "success", text: processNotice("complete", updated) });
+        else if (decision.kind === "adjust" && decision.body.method)
+          setNotice({ tone: "success", text: `Đã sửa hoàn tiền ${updated.refundCode}: ${formatVnd(updated.amount)} · ${refundMethod(updated.method)}.` });
         else if (decision.kind !== "start") setNotice({ tone: "success", text: decisionNotice(decision.kind, updated) });
       },
       onError: (error) => {
         if (decision.kind === "start") return;
         if (decision.kind === "complete" || decision.kind === "fail") {
-          const result = processFailure(error);
+          const result = processFailure(error, decision.kind);
           if (!result.conflict) return setProcessError(result);
         } else {
           const result = decisionFailure(error, decision.kind);
@@ -195,6 +199,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
             kind={deciding.kind}
             refund={live}
             openedAmount={deciding.openedAmount}
+            openedMethod={deciding.openedMethod}
             payment={payment}
             meId={me.userId}
             busy={decide.isPending}
@@ -247,6 +252,8 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
               <RefundRow
                 key={refund.refundId}
                 refund={refund}
+                branchId={branchId}
+                paymentId={payment.paymentId}
                 actions={canDecide || canProcess}
                 onDecide={canDecide ? (kind) => startDecision(kind, refund) : undefined}
                 onProcess={
@@ -307,6 +314,9 @@ function dialogStatus(kind: DialogKind): BranchRefund["status"] {
 
 interface RefundRowProps {
   refund: BranchRefund;
+  /** Where the refund's evidence link is asked for (BE #203). */
+  branchId: string;
+  paymentId: string;
   /** The "Thao tác" column is shown (the user may approve or process). */
   actions: boolean;
   /** Set when the user may approve: the row offers its actions while the refund is `REQUESTED`. */
@@ -315,16 +325,18 @@ interface RefundRowProps {
   onProcess?: { start: () => void; open: (kind: RefundProcessKind) => void; starting: boolean };
 }
 
-function RefundRow({ refund, actions, onDecide, onProcess }: RefundRowProps) {
+function RefundRow({ refund, branchId, paymentId, actions, onDecide, onProcess }: RefundRowProps) {
   const status = refundStatus(refund.status);
   const reason = refundReason(refund.reasonCode);
-  const when = refund.completedAt ?? (refund.status === "APPROVED" || refund.status === "PROCESSING" ? refund.approvedAt : null);
-  const note = [
-    when ? `${refundTime(when)}${refund.completedAt ? "" : " duyệt"}` : null,
-    isSelfApproved(refund) ? "tự duyệt" : null,
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  // The row's time: done, started (BE #203 processingStartedAt) or approved; the API gives user ids only, no names.
+  const when = refund.completedAt
+    ? refundTime(refund.completedAt)
+    : refund.status === "PROCESSING" && refund.processingStartedAt
+      ? `${refundTime(refund.processingStartedAt)} bắt đầu`
+      : (refund.status === "APPROVED" || refund.status === "PROCESSING") && refund.approvedAt
+        ? `${refundTime(refund.approvedAt)} duyệt`
+        : null;
+  const note = [when, isSelfApproved(refund) ? "tự duyệt" : null].filter(Boolean).join(" · ");
   const describedBy = `rf-code-${refund.refundId}`;
   const buttons =
     refund.status === "REQUESTED" && onDecide ? (
@@ -377,6 +389,12 @@ function RefundRow({ refund, actions, onDecide, onProcess }: RefundRowProps) {
             {status.label}
           </StatusBadge>
           {note ? <span className="text-caption text-ink-muted">{note}</span> : null}
+          {refund.status === "FAILED" && refund.failReason ? (
+            <span className="text-caption break-words text-ink-muted">{`“${refund.failReason}”`}</span>
+          ) : null}
+          {refund.status === "COMPLETED" && refund.hasEvidence ? (
+            <RefundEvidenceLink branchId={branchId} paymentId={paymentId} refundId={refund.refundId} />
+          ) : null}
         </span>
       </Table.Cell>
       {actions ? (
