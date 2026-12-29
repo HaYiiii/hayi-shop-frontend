@@ -12,6 +12,7 @@ import { FALLBACK_POLL_MS, useBranchEvents } from "../../order/hooks/use-branch-
 import { slotLabel } from "../../order/order-board";
 import { type BranchPayment, type BranchPaymentTransaction, branchPaymentQuery, evidenceLinkQuery } from "../api/payment-review";
 import { dueText, outstandingDeposit, prepaymentLabel, reviewLabel, transactionStatus } from "../payment-review";
+import { settlementBadge } from "../refunds";
 import { useNow } from "../use-now";
 import { HoldBanner, PaymentActions } from "./payment-actions";
 import { RefundPanel } from "./refund-panel";
@@ -79,6 +80,7 @@ function Detail({ payment, branchId }: { payment: BranchPayment; branchId: strin
   const canSeeOrder = permissions.has("ORDER_VIEW");
   const [picked, setPicked] = useState(() => firstPick(payment));
   const selected = payment.transactions.find((t) => t.transactionId === picked);
+  const refunded = settlementBadge(payment.settlementStatus);
 
   return (
     <>
@@ -98,6 +100,11 @@ function Detail({ payment, branchId }: { payment: BranchPayment; branchId: strin
         {payment.labels.length === 0 && payment.settlementStatus === "PAID" ? (
           <StatusBadge tone="success" dot>
             Đã đủ trả trước
+          </StatusBadge>
+        ) : null}
+        {refunded ? (
+          <StatusBadge tone={refunded.tone} dot>
+            {refunded.label}
           </StatusBadge>
         ) : null}
         {canSeeOrder ? (
@@ -272,7 +279,7 @@ function Facts({ payment, branchId, canSeeOrder, children }: FactsProps) {
         <Fact label="Đã xác minh">{formatVnd(payment.verifiedNetPaidAmount)}</Fact>
         <Fact label="Còn thiếu">{formatVnd(outstandingDeposit(payment))}</Fact>
         {payment.refunds.length ? <Fact label="Đã hoàn">{formatVnd(payment.refundedAmount)}</Fact> : null}
-        {/* The server's figure (BE #200): verified − refunded − open refunds; never computed here. */}
+        {/* The server's figure (BE #200): verifiedNetPaidAmount − open refunds, never < 0; never computed here. */}
         {payment.verifiedNetPaidAmount > 0 ? <Fact label="Còn hoàn được">{formatVnd(payment.refundableAmount)}</Fact> : null}
         {due ? <Fact label="Hạn thanh toán">{`${due.time} · ${due.note}`}</Fact> : null}
         {canSeeOrder ? <PickupFact branchId={branchId} orderId={payment.orderId} /> : null}

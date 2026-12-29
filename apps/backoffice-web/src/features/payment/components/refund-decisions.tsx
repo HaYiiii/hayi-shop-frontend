@@ -132,7 +132,7 @@ function AdjustForm({ refund, busy, failure, onDecide }: DecisionDialogProps) {
       </Field.Root>
       <ReasonField label="Lý do sửa" value={draft.reason} error={reasonError} onChange={(reason) => change({ reason }, "reason")} />
       {failure && !failure.field ? <FormAlert tone="danger">{failure.text}</FormAlert> : null}
-      <Actions busy={busy} submit={parsed.ok ? `Lưu số tiền ${formatVnd(parsed.body.amount)}` : "Lưu số tiền"} />
+      <Actions busy={busy} submit={parsed.ok && parsed.body.amount ? `Lưu số tiền ${formatVnd(parsed.body.amount)}` : "Lưu số tiền"} />
     </form>
   );
 }
@@ -190,7 +190,7 @@ function useDecisionErrors(failure: DecisionFailure | null) {
   };
 }
 
-function ReasonField({ label, value, error, onChange }: { label: string; value: string; error?: string; onChange: (value: string) => void }) {
+export function ReasonField({ label, value, error, onChange }: { label: string; value: string; error?: string; onChange: (value: string) => void }) {
   return (
     <Field.Root>
       <Field.Label>
@@ -218,7 +218,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Actions({ busy, submit, danger = false }: { busy: boolean; submit: string; danger?: boolean }) {
+export function Actions({ busy, submit, danger = false }: { busy: boolean; submit: string; danger?: boolean }) {
   return (
     <Dialog.Actions>
       <Dialog.Close asChild>

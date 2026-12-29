@@ -9,11 +9,17 @@ type Schemas = BackofficeComponents["schemas"];
 export type RefundRequestBody = Schemas["RequestRefundRequest"];
 export type AdjustRefundBody = Schemas["AdjustRefundRequest"];
 export type RejectRefundBody = Schemas["RejectRefundRequest"];
+export type CompleteRefundBody = Schemas["CompleteRefundRequest"];
+export type FailRefundBody = Schemas["FailRefundRequest"];
 
+/** Every command on one refund (API 05 §3.4): the approval ones (`REFUND_APPROVE` + step-up), then BK7 processing. */
 export type RefundDecision =
   | { kind: "approve"; refundId: string }
   | { kind: "adjust"; refundId: string; body: AdjustRefundBody }
-  | { kind: "reject"; refundId: string; body: RejectRefundBody };
+  | { kind: "reject"; refundId: string; body: RejectRefundBody }
+  | { kind: "start"; refundId: string }
+  | { kind: "complete"; refundId: string; body: CompleteRefundBody }
+  | { kind: "fail"; refundId: string; body: FailRefundBody };
 
 /** After these the Payment on screen is stale (the refundable amount moved): load it again. */
 const reloadCodes = new Set(["REFUND_AMOUNT_EXCEEDS_REFUNDABLE"]);
@@ -72,12 +78,20 @@ function sendDecision(api: ReturnType<typeof useApi>, branchId: string, paymentI
       return unwrap(api.PATCH("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}", { params, body: decision.body }));
     case "reject":
       return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/reject", { params, body: decision.body }));
+    case "start":
+      return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/start-processing", { params }));
+    case "complete":
+      return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/complete", { params, body: decision.body }));
+    case "fail":
+      return unwrap(api.POST("/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/fail", { params, body: decision.body }));
   }
 }
 
 /**
- * Approve / adjust / reject a `REQUESTED` refund (API 05 §3.4; `REFUND_APPROVE` + step-up). The API client opens the
- * step-up dialog on `403 STEP_UP_REQUIRED` and replays the call (API 01 §7). Keys work as in `useRequestRefund`.
+ * Every command on one refund (API 05 §3.4): approve / adjust / reject a `REQUESTED` one (`REFUND_APPROVE` + step-up;
+ * the API client opens the step-up dialog on `403 STEP_UP_REQUIRED` and replays the call, API 01 §7), then start /
+ * complete / fail its processing (`REFUND_PROCESS`, BK7; `complete` requires the key). Keys work as in
+ * `useRequestRefund`.
  */
 export function useRefundDecision(branchId: string, paymentId: string) {
   const api = useApi();

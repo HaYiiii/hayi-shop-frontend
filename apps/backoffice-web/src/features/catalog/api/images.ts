@@ -3,21 +3,9 @@ import { type BackofficeClient, unwrap } from "../../../lib/api";
 import type { Product } from "./products";
 
 type Schemas = BackofficeComponents["schemas"];
-export type UploadPurpose = Schemas["UploadPurpose"];
-export type ImageMimeType = Schemas["ImageMimeType"];
-export type UploadIntent = Schemas["UploadIntent"];
-export type UploadFinalized = Schemas["UploadFinalized"];
+/** The image types of `PRODUCT_IMAGE` / `CATEGORY_IMAGE` (API 06 §1); PDF is for refund evidence only. */
+export type ImageMimeType = Exclude<Schemas["UploadMimeType"], "application/pdf">;
 export type ProductImage = Schemas["ProductImage"];
-
-/** Step 1 of the pre-signed upload (API 06 §1, Decision AF): an intent with the URL to PUT to. */
-export function createUpload(api: BackofficeClient, body: Schemas["UploadIntentRequest"]) {
-  return unwrap(api.POST("/uploads", { body }));
-}
-
-/** Step 3: the server checks the stored bytes (size, real MIME, SHA-256, dimensions). */
-export function finalizeUpload(api: BackofficeClient, storedObjectId: string) {
-  return unwrap(api.POST("/uploads/{storedObjectId}/finalize", { params: { path: { storedObjectId } } }));
-}
 
 const ifMatch = (product: Product) => ({ "If-Match": `"v${product.version}"` });
 const mergePatch = { "Content-Type": "application/merge-patch+json" };

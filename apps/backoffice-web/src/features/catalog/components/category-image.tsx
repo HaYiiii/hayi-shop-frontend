@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { type Category, categoryKeys, updateCategory } from "../api/categories";
-import { useImageUpload } from "../hooks/use-image-upload";
+import { useUpload } from "../../storage/use-upload";
 import { checkImageFile, uploadErrorText } from "../image-upload";
 import { ImageDrop, UploadTile } from "./image-drop";
 
@@ -17,7 +17,7 @@ export function CategoryImage({ category }: { category: Category }) {
   const api = useApi();
   const queryClient = useQueryClient();
   const titleId = useId();
-  const { uploading, upload, cancel } = useImageUpload("CATEGORY_IMAGE");
+  const { uploading, upload, cancel } = useUpload("CATEGORY_IMAGE");
   const [message, setMessage] = useState<{ tone: "danger" | "success" | "warning"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 

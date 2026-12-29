@@ -1,10 +1,17 @@
-import { ApiError } from "@hayi/api-client";
+import { ApiError, StorageUploadError } from "@hayi/api-client";
 import { formatVnd } from "@hayi/domain-utils";
 import { describe, expect, it } from "vitest";
 import { aRefund } from "./test/payment-review";
 import {
   type RefundDraft,
   canReject,
+  checkEvidenceFile,
+  evidenceUploadText,
+  fileSize,
+  processFailure,
+  settlementBadge,
+  validateComplete,
+  validateFail,
   decisionFailure,
   refundFailure,
   refundReason,
@@ -153,5 +160,89 @@ describe("canReject (Decision BK5)", () => {
   it("refuses a system refund for a cancelled Order and allows a Staff refund", () => {
     expect(canReject(aRefund({ requestedByUserId: null, reasonCode: "ORDER_CANCELLED" }))).toBe(false);
     expect(canReject(aRefund())).toBe(true);
+  });
+});
+
+describe("validateComplete / validateFail (API 05 §3.4, BK7)", () => {
+  const evidence = { storedObjectId: "o-ev", name: "sao-ke.png", sizeBytes: 1200 };
+
+  it("needs the bank reference for a transfer back, not for cash, and always the evidence", () => {
+    expect(validateComplete({ method: "MANUAL_BANK_TRANSFER", providerReference: "  FT25291987654 ", evidence })).toEqual({
+      ok: true,
+      body: { providerReference: "FT25291987654", evidenceObjectId: "o-ev" },
+    });
+    expect(validateComplete({ method: "MANUAL_BANK_TRANSFER", providerReference: " ", evidence: null })).toEqual({
+      ok: false,
+      errors: { providerReference: "Nhập mã giao dịch ngân hàng của lần chuyển trả.", evidence: "Chọn ảnh hoặc PDF chứng từ hoàn tiền." },
+    });
+    expect(validateComplete({ method: "CASH", providerReference: "", evidence })).toEqual({
+      ok: true,
+      body: { providerReference: null, evidenceObjectId: "o-ev" },
+    });
+    expect(validateComplete({ method: "CASH", providerReference: "x".repeat(129), evidence })).toEqual({
+      ok: false,
+      errors: { providerReference: "Tối đa 128 ký tự." },
+    });
+  });
+
+  it("needs a reason to mark a refund failed", () => {
+    expect(validateFail({ reason: "  Sai số tài khoản " })).toEqual({ ok: true, body: { reason: "Sai số tài khoản" } });
+    expect(validateFail({ reason: " " })).toEqual({ ok: false, errors: { reason: "Ghi lý do không hoàn được." } });
+    expect(validateFail({ reason: "x".repeat(501) })).toEqual({ ok: false, errors: { reason: "Tối đa 500 ký tự." } });
+  });
+});
+
+describe("processFailure (API 05 §3.4, BK7)", () => {
+  it("closes on a refund someone else moved on, and puts field errors under their field", () => {
+    expect(processFailure(problem(409, { code: "REFUND_INVALID_TRANSITION" }))).toEqual({ conflict: true, text: "" });
+    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "evidenceObjectId", code: "NOT_USABLE" }] }))).toEqual({
+      field: "evidence",
+      text: "Chứng từ này không dùng được nữa. Chọn tệp khác.",
+    });
+    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "providerReference", code: "REQUIRED" }] }))).toEqual({
+      field: "providerReference",
+      text: "Nhập mã giao dịch ngân hàng của lần chuyển trả.",
+    });
+    expect(processFailure(problem(400, { code: "VALIDATION_FAILED", errors: [{ field: "reason", code: "REQUIRED" }] }))).toEqual({
+      field: "reason",
+      text: "Ghi lý do không hoàn được.",
+    });
+    expect(processFailure(problem(403, { code: "PERMISSION_DENIED" }))).toEqual({ text: "Bạn không có quyền xử lý hoàn tiền ở chi nhánh này." });
+    expect(processFailure(new TypeError("offline"))).toEqual({ text: "Chưa gửi được. Kiểm tra mạng rồi thử lại." });
+  });
+});
+
+describe("refund evidence (API 06 §1: REFUND_EVIDENCE, private, 5 MB, jpeg/png/webp/pdf)", () => {
+  const file = (name: string, type: string, size = 1200) => new File([new Uint8Array(size)], name, { type });
+
+  it("takes images and PDF up to 5 MB, checked before anything is sent", () => {
+    expect(checkEvidenceFile(file("sao-ke.pdf", "application/pdf"))).toEqual({ ok: true, contentType: "application/pdf" });
+    expect(checkEvidenceFile(file("a.png", "image/png"))).toEqual({ ok: true, contentType: "image/png" });
+    const refused = "“a.heic” không dùng được: chỉ nhận ảnh JPG, PNG, WebP hoặc PDF, tối đa 5 MB.";
+    expect(checkEvidenceFile(file("a.heic", "image/heic"))).toEqual({ ok: false, message: refused });
+    expect(checkEvidenceFile(file("a.png", "image/png", 0))).toEqual({ ok: false, message: "“a.png” không dùng được: chỉ nhận ảnh JPG, PNG, WebP hoặc PDF, tối đa 5 MB." });
+  });
+
+  it("explains a failed upload by code, including an expired upload session (409 UPLOAD_EXPIRED, Decision AF2)", () => {
+    expect(evidenceUploadText(problem(409, { code: "UPLOAD_EXPIRED" }), "a.png")).toBe("Phiên tải lên đã hết hạn, vui lòng chọn lại ảnh.");
+    expect(evidenceUploadText(problem(422, { code: "UPLOAD_MIME_MISMATCH" }), "a.png")).toBe(
+      "“a.png” không dùng được: chỉ nhận ảnh JPG, PNG, WebP hoặc PDF, tối đa 5 MB.",
+    );
+    expect(evidenceUploadText(problem(422, { code: "UPLOAD_CHECKSUM_MISMATCH" }), "a.png")).toBe("“a.png” bị lỗi khi tải lên. Chọn lại tệp nhé.");
+    expect(evidenceUploadText(new StorageUploadError("aborted"), "a.png")).toBeNull();
+    expect(evidenceUploadText(new StorageUploadError("network"), "a.png")).toBe("Chưa tải được “a.png”. Kiểm tra mạng rồi chọn lại tệp.");
+  });
+
+  it("writes file sizes the Vietnamese way", () => {
+    expect(fileSize(1_258_291)).toBe("1,2 MB");
+    expect(fileSize(839_680)).toBe("820 KB");
+  });
+});
+
+describe("settlementBadge (BK6)", () => {
+  it("names the refunded settlements and nothing else", () => {
+    expect(settlementBadge("REFUNDED")).toEqual({ label: "Đã hoàn tiền", tone: "neutral" });
+    expect(settlementBadge("PARTIALLY_REFUNDED")).toEqual({ label: "Đã hoàn một phần", tone: "info" });
+    expect(settlementBadge("PAID")).toBeNull();
   });
 });
