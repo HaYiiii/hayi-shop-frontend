@@ -134,7 +134,8 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef, e
   return (
     <>
       <ProductOptions product={product} selection={selection} onChange={setSelection} locked={locked} />
-      <div className="sticky bottom-0 -mx-4 mt-2 grid gap-2 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+      {/* min-w-0: as a grid item the bar's min-content (stepper + a nowrap button) would widen the page on a phone. */}
+      <div className="sticky bottom-0 -mx-4 mt-2 grid min-w-0 gap-2 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
         {priceError ? (
           // The item can still be added; the cart prices it again.
           <div role="alert" className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
@@ -149,8 +150,9 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef, e
             {addError}
           </p>
         ) : null}
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 rounded-full border border-line-strong p-0.5">
+        {/* A narrow phone puts the button on its own row rather than cutting "Thêm vào giỏ" down to "T…". */}
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <div className="flex shrink-0 items-center gap-1 rounded-full border border-line-strong p-0.5">
             <button type="button" className={step} aria-label="Giảm số lượng" disabled={locked || quantity <= 1} onClick={() => setQuantity((q) => Math.max(1, q - 1))}>
               −
             </button>
@@ -168,10 +170,10 @@ export function ProductOrder({ product, branchId, branchCode, locked, editRef, e
               +
             </button>
           </div>
-          <Button density="touch" className="min-w-0 flex-1 justify-between" onClick={() => void add()} disabled={!complete} busy={addToCart.adding}>
-            <span>{action}</span>{" "}
+          <Button density="touch" className="min-w-52 flex-1 justify-between px-4" onClick={() => void add()} disabled={!complete} busy={addToCart.adding}>
+            <span className="min-w-0 truncate">{action}</span>{" "}
             {complete && !priceError ? (
-              <span className="tabular-nums" aria-busy={priced.isFetching || undefined}>
+              <span className="shrink-0 tabular-nums" aria-busy={priced.isFetching || undefined}>
                 {lineTotal != null ? formatVnd(lineTotal) : "…"}
               </span>
             ) : null}
