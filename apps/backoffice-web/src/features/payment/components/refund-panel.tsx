@@ -12,6 +12,7 @@ import {
   processFailure,
   REFUND_TEXT_MAX,
   type RefundDecisionKind,
+  type RefundMethod,
   canReject,
   decisionFailure,
   isSelfApproved,
@@ -56,7 +57,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
    * The refund in a dialog, by id: the dialog always reads it from the live Payment (the Branch stream reloads it),
    * so it never approves an amount it did not show. `openedAmount` is what the user saw when they opened it.
    */
-  const [deciding, setDeciding] = useState<{ kind: DialogKind; refundId: string; refundCode: string; openedAmount: number } | null>(null);
+  const [deciding, setDeciding] = useState<{ kind: DialogKind; refundId: string; refundCode: string; openedAmount: number; openedMethod: RefundMethod } | null>(null);
   const [decisionError, setDecisionError] = useState<DecisionFailure | null>(null);
   const [processError, setProcessError] = useState<ProcessFailure | null>(null);
   /** The code of a refund someone else handled first (409 / 404, or seen on reload). */
@@ -83,7 +84,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
   function startDecision(kind: DialogKind, refund: BranchRefund) {
     clearMessages();
     decide.reset();
-    setDeciding({ kind, refundId: refund.refundId, refundCode: refund.refundCode, openedAmount: refund.amount });
+    setDeciding({ kind, refundId: refund.refundId, refundCode: refund.refundCode, openedAmount: refund.amount, openedMethod: refund.method });
   }
 
   /** "Bắt đầu hoàn" needs no dialog: it only tells colleagues someone is paying back (BK7). */
@@ -198,6 +199,7 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
             kind={deciding.kind}
             refund={live}
             openedAmount={deciding.openedAmount}
+            openedMethod={deciding.openedMethod}
             payment={payment}
             meId={me.userId}
             busy={decide.isPending}

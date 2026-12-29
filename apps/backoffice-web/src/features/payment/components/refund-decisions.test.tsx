@@ -260,7 +260,7 @@ describe("An open dialog follows the live Payment (API 15 §4)", () => {
     act(() => FakeSource.last!.emit("payment.changed", "01JA", paymentChanged(current.version)));
 
     const dialog = within(await screen.findByRole("dialog", { name: /^Duyệt hoàn 80\.000\s₫\?$/ }));
-    expect(dialog.getByText(/Số tiền vừa được sửa từ 30\.000\s₫ thành 80\.000\s₫\. Kiểm tra lại trước khi duyệt\./)).toBeInTheDocument();
+    expect(dialog.getByText(/Vừa có người sửa số tiền từ 30\.000\s₫ thành 80\.000\s₫\. Kiểm tra lại trước khi duyệt\./)).toBeInTheDocument();
   });
 
   it("closes and explains when the refund is no longer waiting for approval", async () => {
@@ -316,7 +316,7 @@ describe("Payment version on refund commands (BE #205, API README §8)", () => {
 
     const dialog = within(await screen.findByRole("dialog", { name: /^Duyệt hoàn 80\.000\s₫\?$/ }));
     expect(dialog.getByText("Thanh toán vừa thay đổi nên chưa duyệt. Đã tải lại, kiểm tra lại rồi bấm lần nữa.")).toBeInTheDocument();
-    expect(dialog.getByText(/Số tiền vừa được sửa từ 30\.000\s₫ thành 80\.000\s₫/)).toBeInTheDocument();
+    expect(dialog.getByText(/Vừa có người sửa số tiền từ 30\.000\s₫ thành 80\.000\s₫/)).toBeInTheDocument();
     expect(api.calls.filter((c) => c.route === paymentRoute).length).toBeGreaterThan(1);
   });
 });
@@ -339,5 +339,48 @@ describe("Changing how the money goes back (Decision BK9)", () => {
 
     expect(await screen.findByRole("status")).toHaveTextContent("Đã sửa hoàn tiền HYRF7M2Q4K: 30.000 ₫ · Tiền mặt tại quầy.");
     expect(api.bodyOf(adjustRoute)).toEqual({ amount: 30000, method: "CASH", adjustReason: "Khách nhận tiền mặt tại quầy" });
+  });
+
+  describe("when a colleague changes the method while the dialog is open", () => {
+    beforeEach(() => vi.stubGlobal("EventSource", FakeSource));
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("keeps their method when only the amount is saved, and says it changed", async () => {
+      let current = paid([aRefund()]);
+      const { api, user } = open(approver, () => current, {
+        [adjustRoute]: () => json({ refundId: "r-1", payment: current }),
+      });
+      await user.click((await refundRow()).getByRole("button", { name: "Sửa số tiền…" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "Sửa số tiền hoàn HYRF7M2Q4K" }));
+
+      act(() => FakeSource.last!.open());
+      current = paid([aRefund({ method: "CASH" })], { version: 4 });
+      act(() => FakeSource.last!.emit("payment.changed", "01JB", paymentChanged(current.version)));
+
+      expect(
+        await dialog.findByText("Vừa có người sửa cách hoàn từ “Chuyển khoản lại” thành “Tiền mặt tại quầy”. Kiểm tra lại trước khi sửa."),
+      ).toBeInTheDocument();
+      expect(dialog.getByRole("radio", { name: "Tiền mặt tại quầy" })).toBeChecked();
+      const amount = dialog.getByLabelText(/Số tiền hoàn mới/);
+      await user.clear(amount);
+      await user.type(amount, "25.000");
+      await user.type(dialog.getByLabelText(/Lý do sửa/), "Giữ lại 1 ly");
+      await user.click(dialog.getByRole("button", { name: /^Lưu số tiền 25\.000\s₫$/ }));
+
+      await waitFor(() => expect(api.bodyOf(adjustRoute)).toEqual({ amount: 25000, adjustReason: "Giữ lại 1 ly" }));
+    });
+
+    it("warns before approving or rejecting too", async () => {
+      let current = paid([aRefund()]);
+      const { user } = open(approver, () => current);
+      await user.click((await refundRow()).getByRole("button", { name: "Từ chối…" }));
+      const dialog = within(await screen.findByRole("dialog"));
+
+      act(() => FakeSource.last!.open());
+      current = paid([aRefund({ method: "CASH" })], { version: 4 });
+      act(() => FakeSource.last!.emit("payment.changed", "01JC", paymentChanged(current.version)));
+
+      expect(await dialog.findByText(/Vừa có người sửa cách hoàn .* Kiểm tra lại trước khi từ chối\./)).toBeInTheDocument();
+    });
   });
 });
