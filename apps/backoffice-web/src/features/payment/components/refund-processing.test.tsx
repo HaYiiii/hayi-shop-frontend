@@ -199,7 +199,7 @@ describe("Refund processing (D3k screen 40, API 05 §3.4, BK7)", () => {
   });
 
   it("drops evidence the server will not use (400 NOT_USABLE) and asks for another file", async () => {
-    const { user } = open(cashier, () => paid([processing()]), {
+    const { api, user } = open(cashier, () => paid([processing()]), {
       "POST /uploads": () => json(intent("o-ev"), 201),
       "POST /uploads/o-ev/finalize": () => finalized("o-ev"),
       [completeRoute]: () =>
@@ -216,6 +216,14 @@ describe("Refund processing (D3k screen 40, API 05 §3.4, BK7)", () => {
     await user.click(within(dialog).getByRole("button", { name: "Xác nhận đã hoàn" }));
     expect(await within(dialog).findByText("Chứng từ này không dùng được nữa. Chọn tệp khác.")).toBeInTheDocument();
     expect(within(dialog).queryByText(/sao-ke\.png/)).not.toBeInTheDocument();
+
+    // A next file refused before upload must not bring the refused one back.
+    await user.upload(within(dialog).getByLabelText(/Chọn tệp/), new File([new Uint8Array(5 * 1024 * 1024 + 1)], "scan.png", { type: "image/png" }));
+    expect(await within(dialog).findByText(/“scan\.png” không dùng được/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/sao-ke\.png/)).not.toBeInTheDocument();
+    const completes = api.calls.filter((c) => c.route === completeRoute).length;
+    await user.click(within(dialog).getByRole("button", { name: "Xác nhận đã hoàn" }));
+    expect(api.calls.filter((c) => c.route === completeRoute)).toHaveLength(completes);
   });
 
   it("marks a refund failed with a reason, and offers a new refund for the amount", async () => {

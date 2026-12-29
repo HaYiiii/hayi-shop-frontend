@@ -72,11 +72,12 @@ function CompleteForm({ refund, busy, failure, onDecide }: ProcessDialogProps) {
   const cash = refund.method === "CASH";
 
   async function pick(file: File) {
+    // Picking replaces the kept file at once: a refused pick must not bring back one the server refused (NOT_USABLE).
+    setPicked(null);
     setUploadError(null);
     errors.touch("evidence");
     const checked = checkEvidenceFile(file);
     if (!checked.ok) return setUploadError(checked.message);
-    setPicked(null);
     try {
       const stored = await upload(file, checked.contentType);
       setPicked({ storedObjectId: stored.storedObjectId, name: file.name, sizeBytes: stored.sizeBytes });
