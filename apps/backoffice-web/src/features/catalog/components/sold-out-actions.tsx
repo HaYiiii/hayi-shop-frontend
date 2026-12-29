@@ -1,5 +1,5 @@
 import { branchInstant } from "@hayi/domain-utils";
-import { Button, Chip, ChipGroup, Dialog, Field, cn } from "@hayi/ui";
+import { Button, Chip, ChipGroup, Dialog, Field, cn, focusRing } from "@hayi/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useDeferredValue, useId, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
@@ -77,11 +77,14 @@ const panel =
 const radio =
   "flex min-h-11 flex-wrap items-center gap-2.5 rounded-md border border-line px-3 py-1.5 text-body font-medium has-[input[type=radio]:checked]:border-matcha-700 has-[input[type=radio]:checked]:bg-matcha-50";
 
+/** Day and time inside a choice card: smaller than a Field control, same border and focus ring. */
+const inline = cn("h-9 rounded-md border border-line-strong bg-paper px-2 text-body", focusRing);
+
 /** A choice card; `extra` controls (sizes, day and time) sit beside the label, so they do not join the radio's name. */
 function Radio({ name, checked, onChange, children, extra }: { name: string; checked: boolean; onChange: () => void; children: ReactNode; extra?: ReactNode }) {
   return (
     <div className={radio}>
-      <label className="flex min-h-9 flex-1 cursor-pointer items-center gap-2.5">
+      <label className="flex min-h-9 flex-1 cursor-pointer items-center gap-2.5 whitespace-nowrap">
         <input type="radio" name={name} checked={checked} onChange={onChange} className="size-4.5 accent-matcha-700" />
         {children}
       </label>
@@ -200,7 +203,7 @@ export function MarkSheet({ branchId, row, now, onDone }: MarkSheetProps) {
                       setDay(e.target.value);
                       setKind("SOLD_OUT_UNTIL");
                     }}
-                    className="h-9 rounded-md border border-line-strong bg-paper px-2 text-body"
+                    className={cn(inline, "pr-1")}
                   >
                     {days.map((d) => (
                       <option key={d.value} value={d.value}>
@@ -218,7 +221,7 @@ export function MarkSheet({ branchId, row, now, onDone }: MarkSheetProps) {
                       setTime(e.target.value);
                       setKind("SOLD_OUT_UNTIL");
                     }}
-                    className="h-9 w-24 rounded-md border border-line-strong bg-paper px-2 text-body tabular-nums aria-invalid:border-danger"
+                    className={cn(inline, "w-32 tabular-nums aria-invalid:border-danger")}
                   />
                 </>
               }
@@ -304,7 +307,7 @@ function TargetSearch({ branchId, picked, onPick }: { branchId: string; picked: 
         />
       </Field.Root>
       {deferred ? (
-        <div id={listbox} role="listbox" aria-label="Kết quả" className={cn("overflow-hidden rounded-md border border-line", none && "border-0")}>
+        <div id={listbox} role="listbox" aria-label="Kết quả" className={cn("rounded-md border border-line [&>:first-child]:border-t-0", none && "border-0")}>
           {productList.length > 0 ? <p className="px-3 pt-2 pb-1 text-caption font-semibold tracking-wide text-ink-muted uppercase">Món</p> : null}
           {productList.map((p) =>
             result(
