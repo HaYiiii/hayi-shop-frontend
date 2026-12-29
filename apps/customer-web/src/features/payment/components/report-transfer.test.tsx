@@ -212,6 +212,8 @@ describe("Report the transfer (D3j screens 6b → 6c, FE #123, API 05 §2, API 0
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
     // The alert clears when the new pick starts, before its upload intent is sent: wait for that request too.
     await waitFor(() => expect(calls.intents).toHaveLength(2));
+    // The button is disabled while that upload runs (it was enabled before it started, so wait after the intent).
+    await waitFor(() => expect(screen.getByRole("button", { name: "Tôi đã chuyển khoản" })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: "Tôi đã chuyển khoản" }));
     await waitFor(() => expect(calls.reports[0]?.body).toEqual({ evidenceObjectId: "o-ev" }));
   });
