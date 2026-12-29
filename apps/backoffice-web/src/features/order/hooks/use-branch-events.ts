@@ -21,7 +21,7 @@ export function useBranchEvents(branchId: string): StreamStatus {
       // The payment queue and payment details; not the evidence links, which run on their own clock.
       void queryClient.invalidateQueries({
         queryKey: reviewKeys.all(branchId),
-        predicate: (query) => query.queryKey[3] !== "evidence",
+        predicate: (query) => query.queryKey[3] !== "evidence" && query.queryKey[3] !== "refund-evidence",
       });
     };
     return openEventStream({

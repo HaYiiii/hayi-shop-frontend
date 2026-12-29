@@ -1,5 +1,5 @@
 import type * as ApiClient from "@hayi/api-client";
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json, problem } from "../../../test/fake-api";
@@ -7,6 +7,7 @@ import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment, BranchRefund } from "../api/payment-review";
 import { aBranchPayment, aRefund, aTransaction } from "../test/payment-review";
+import { FakeSource, paymentChanged } from "../test/fake-source";
 
 const storage = vi.hoisted(() => ({
   put: vi.fn<(target: unknown, body: Blob, options: { onProgress?: (f: number) => void; signal?: AbortSignal }) => Promise<void>>(),
@@ -343,5 +344,27 @@ describe("What the row tells after processing (BE #203)", () => {
     const second = await refundRow("HYRF9K2M4P");
     await user.click(second.getByRole("button", { name: "Xem chứng từ" }));
     expect(await second.findByText("Không còn chứng từ cho hoàn tiền này.")).toBeInTheDocument();
+  });
+});
+
+describe("A shown refund evidence link and the Branch stream", () => {
+  beforeEach(() => vi.stubGlobal("EventSource", FakeSource));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is not asked for again on every Branch event: it renews on its own clock", async () => {
+    let current = paid([processing({ status: "COMPLETED", completedAt: "2026-12-15T05:58:00Z", hasEvidence: true })]);
+    const { api, user } = open(cashier, () => current, {
+      [evidenceRoute]: () => json({ url: "https://storage.test/refund/r-1.png?sig=1", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() }),
+    });
+    const row = await refundRow();
+    await user.click(row.getByRole("button", { name: "Xem chứng từ" }));
+    await row.findByRole("link", { name: /Mở chứng từ/ });
+
+    act(() => FakeSource.last!.open());
+    current = paid([processing({ status: "COMPLETED", completedAt: "2026-12-15T05:58:00Z", hasEvidence: true })], { version: 4 });
+    act(() => FakeSource.last!.emit("payment.changed", "01JD", paymentChanged(current.version)));
+
+    await waitFor(() => expect(api.calls.filter((c) => c.route === paymentRoute).length).toBeGreaterThan(1));
+    expect(api.calls.filter((c) => c.route === evidenceRoute)).toHaveLength(1);
   });
 });
