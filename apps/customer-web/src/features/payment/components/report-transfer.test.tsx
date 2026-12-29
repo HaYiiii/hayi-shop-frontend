@@ -210,7 +210,8 @@ describe("Report the transfer (D3j screens 6b → 6c, FE #123, API 05 §2, API 0
 
     await user.upload(screen.getByLabelText(/Chọn ảnh chụp màn hình/), screenshot(2000));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(calls.intents).toHaveLength(2);
+    // The alert clears when the new pick starts, before its upload intent is sent: wait for that request too.
+    await waitFor(() => expect(calls.intents).toHaveLength(2));
     await user.click(screen.getByRole("button", { name: "Tôi đã chuyển khoản" }));
     await waitFor(() => expect(calls.reports[0]?.body).toEqual({ evidenceObjectId: "o-ev" }));
   });

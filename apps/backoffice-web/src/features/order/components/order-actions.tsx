@@ -46,7 +46,8 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
     enabled: holds && open === "cancel" && permissions.has("PAYMENT_VIEW"),
     retry: false,
   });
-  const refund = holds ? cancelRefund(paymentForCancel.data) : null;
+  // A failed read gives no amount, even if an older one is cached.
+  const refund = holds ? cancelRefund(paymentForCancel.isError ? undefined : paymentForCancel.data) : null;
 
   function run(action: StaffOrderAction, body?: Parameters<typeof command.mutate>[0]["body"]) {
     if (command.isPending) return;

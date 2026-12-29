@@ -195,11 +195,29 @@ describe("Prepayment on the Order detail", () => {
       await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
       const dialog = within(await screen.findByRole("dialog"));
       expect(dialog.getByRole("note")).toHaveTextContent(
-        /^Đơn đã có tiền được xác minh\. Huỷ đơn sẽ tạo yêu cầu hoàn phần tiền chưa hoàn, chờ người có quyền duyệt\. Tiền chưa chuyển lại cho khách ngay\.$/,
+        /^Đơn đã có tiền được xác minh\. Huỷ đơn sẽ tạo yêu cầu hoàn cho phần chưa có yêu cầu hoàn \(nếu còn\), chờ người có quyền duyệt\. Tiền chưa chuyển lại cho khách ngay\.$/,
       );
       expect(dialog.queryByText(/₫/)).not.toBeInTheDocument();
       await user.click(dialog.getByRole("button", { name: "Huỷ đơn và tạo hoàn tiền" }));
-      expect(await screen.findByText("Đã huỷ đơn HY261204K7Q2M. Hệ thống tạo yêu cầu hoàn cho phần tiền chưa hoàn.")).toBeInTheDocument();
+      expect(await screen.findByText("Đã huỷ đơn HY261204K7Q2M. Hệ thống tạo yêu cầu hoàn cho phần chưa có yêu cầu hoàn (nếu còn).")).toBeInTheDocument();
+    });
+
+    it("a read that fails after an earlier one does not show the older amount (#176 review)", async () => {
+      let fail = false;
+      const { user } = cancelling(paidOrder(), () =>
+        fail
+          ? new Response(JSON.stringify({ status: 503, code: "SERVICE_UNAVAILABLE" }), { status: 503, headers: { "Content-Type": "application/problem+json" } })
+          : json(payment(115000, 115000)),
+      );
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("note")).toHaveTextContent(/115\.000/));
+      await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Giữ đơn" }));
+
+      fail = true;
+      await user.click(screen.getByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await waitFor(() => expect(dialog.getByRole("note")).toHaveTextContent(/^Đơn đã có tiền được xác minh\./));
+      expect(dialog.queryByText(/₫/)).not.toBeInTheDocument();
     });
 
     it("a Payment that fails to load gives no amount either", async () => {

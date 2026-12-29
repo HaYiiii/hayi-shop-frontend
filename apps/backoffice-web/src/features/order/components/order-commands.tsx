@@ -160,7 +160,7 @@ function CancelRefundNote({ refund }: { refund: CancelRefund }) {
   const after = " Tiền chưa chuyển lại cho khách ngay.";
   switch (refund.kind) {
     case "unknown":
-      return <>Đơn đã có tiền được xác minh. Huỷ đơn sẽ tạo yêu cầu hoàn phần tiền chưa hoàn, chờ người có quyền duyệt.{after}</>;
+      return <>Đơn đã có tiền được xác minh. Huỷ đơn sẽ tạo yêu cầu hoàn cho phần chưa có yêu cầu hoàn (nếu còn), chờ người có quyền duyệt.{after}</>;
     case "covered":
       return <>Tiệm đã nhận {money(refund.held)} và đã có yêu cầu hoàn cho toàn bộ số tiền này. Huỷ đơn không tạo thêm yêu cầu hoàn.</>;
     case "amount":

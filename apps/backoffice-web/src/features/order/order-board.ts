@@ -199,5 +199,5 @@ export type CancelRefund =
 /** The sentence added to "Đã huỷ đơn …" once the cancel went through. */
 export function cancelRefundDone(refund: CancelRefund | null, format: (amount: number) => string): string {
   if (!refund || refund.kind === "covered") return "";
-  return refund.kind === "amount" ? ` Hệ thống đã tạo yêu cầu hoàn ${format(refund.amount)}.` : " Hệ thống tạo yêu cầu hoàn cho phần tiền chưa hoàn.";
+  return refund.kind === "amount" ? ` Hệ thống đã tạo yêu cầu hoàn ${format(refund.amount)}.` : " Hệ thống tạo yêu cầu hoàn cho phần chưa có yêu cầu hoàn (nếu còn).";
 }
