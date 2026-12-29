@@ -3042,6 +3042,39 @@ export interface components {
             slotStart: string;
             /** Format: date */
             requestedDate: string;
+            /** @description The oldest open Refund (`REQUESTED` / `APPROVED` / `PROCESSING`), or null when none (D3k screen 43, BE */
+            openRefund: components["schemas"]["PaymentReviewOpenRefund"] | null;
+        };
+        PaymentReviewOpenRefund: {
+            /** Format: uuid */
+            refundId: string;
+            /** Format: int64 */
+            amount: number;
+            /** @enum {string} */
+            status: "REQUESTED" | "APPROVED" | "PROCESSING";
+            method: components["schemas"]["RefundMethod"];
+            createdBy: components["schemas"]["PaymentReviewRefundCreator"];
+            /** Format: date-time */
+            createdAt: string;
+            /** @description Null until a Staff member approves it. */
+            approvedBy: components["schemas"]["PaymentReviewRefundApprover"] | null;
+            /** Format: date-time */
+            approvedAt: string | null;
+            /**
+             * Format: int32
+             * @description Open refunds of this Payment, this one included: more than 1 → the FE shows "+n".
+             */
+            openRefundCount: number;
+        };
+        PaymentReviewRefundCreator: {
+            /** @enum {string} */
+            type: "SYSTEM" | "STAFF";
+            /** @description The Staff member's name; null for a SYSTEM refund (G6). */
+            displayName: string | null;
+        };
+        PaymentReviewRefundApprover: {
+            /** @description The Staff member's name; null if the profile is gone. */
+            displayName: string | null;
         };
         ReportedTransaction: {
             /** Format: uuid */
