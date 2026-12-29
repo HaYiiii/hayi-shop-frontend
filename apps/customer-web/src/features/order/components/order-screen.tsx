@@ -265,22 +265,32 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
 
 /**
  * D3k screen 7e "Thanh toán": an order the shop took money for and gave (or will give) some back. It shows what was
- * paid and what came back, never an amount still to pay: after a refund `outstandingAmount` counts the refunded money
- * as owed again (API 05 §1), so what is left to pay at pickup, if anything, the shop says at the counter.
+ * paid, what came back and, while the order goes on, what is still due at pickup: the server's `outstandingAmount`,
+ * which a refund never raises (Decision BL1, API 05 §1).
  */
 function PaidCard({ order, payment }: { order: OrderDetail; payment: CustomerPayment | null }) {
   // The Payment when loaded (it moves first on payment.changed), else the order's summary of it.
-  const { method, paidAmount, refundedAmount, payableAmount } = payment ?? order.payment;
-  const refunds = payment?.refunds ?? [];
+  const { method, paidAmount, refundedAmount, payableAmount, outstandingAmount } = payment ?? order.payment;
   const cancelled = order.status === "CANCELLED";
+  // Picking up is still ahead: only then is there anything to say about paying at the counter.
+  const pickupAhead = !cancelled && order.status !== "COMPLETED";
   const row = "flex justify-between gap-3 text-body";
+  const all = refundedAmount >= paidAmount;
   const note = cancelled
-    ? refunds.some(isOpenRefund)
-      ? "Đơn đã huỷ. Tiệm đang hoàn lại tiền, xem mục Hoàn tiền."
-      : refundedAmount >= paidAmount
-        ? "Đơn đã huỷ. Tiệm đã hoàn lại toàn bộ tiền bạn đã trả."
-        : "Đơn đã huỷ. Gọi tiệm nếu bạn cần hỏi về số tiền chưa hoàn."
-    : "Tiệm đã hoàn lại cho bạn một phần. Còn phải trả gì khi lấy nước, tiệm báo tại quầy.";
+    ? // Until the refunds are known, say nothing rather than something wrong (the card is announced).
+      !payment
+      ? null
+      : payment.refunds.some(isOpenRefund)
+        ? "Đơn đã huỷ. Tiệm đang hoàn lại tiền, xem mục Hoàn tiền."
+        : all
+          ? "Đơn đã huỷ. Tiệm đã hoàn lại toàn bộ tiền bạn đã trả."
+          : "Đơn đã huỷ. Gọi tiệm nếu bạn cần hỏi về số tiền chưa hoàn."
+    : [
+        all ? "Tiệm đã hoàn lại toàn bộ tiền bạn đã trả." : "Tiệm đã hoàn lại cho bạn một phần.",
+        pickupAhead && outstandingAmount === 0 ? "Không cần trả thêm khi lấy nước." : null,
+      ]
+        .filter(Boolean)
+        .join(" ");
   return (
     <Card aria-labelledby="paid-label" role="region" aria-live="polite" className="gap-1.5">
       <div className="flex items-center gap-2">
@@ -299,7 +309,13 @@ function PaidCard({ order, payment }: { order: OrderDetail; payment: CustomerPay
         <span className="text-ink-muted">Đã hoàn lại</span>
         <b className="font-semibold tabular-nums">{formatVnd(refundedAmount)}</b>
       </p>
-      <p className="text-body text-ink-muted">{note}</p>
+      {pickupAhead && outstandingAmount > 0 ? (
+        <p className="flex justify-between gap-3 text-body-lg font-semibold">
+          <span>Còn phải trả khi lấy</span>
+          <span className="tabular-nums">{formatVnd(outstandingAmount)}</span>
+        </p>
+      ) : null}
+      {note ? <p className="text-body text-ink-muted">{note}</p> : null}
     </Card>
   );
 }
