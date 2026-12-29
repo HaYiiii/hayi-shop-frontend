@@ -133,6 +133,8 @@ describe("Cart screen for a guest (D3a screen 4)", () => {
     expect(item.queryByRole("link", { name: "Sửa món" })).not.toBeInTheDocument();
     expect(item.getByRole("button", { name: "Xoá Oat matcha latte" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Tiếp tục đặt đơn" })).toBeDisabled();
+    // Only removing helps, so the bar does not ask to change it either (#178 review).
+    expect(screen.getByText("Xoá 1 món chưa đặt được để tiếp tục.")).toBeInTheDocument();
   });
 
   it("prices the cart at the chosen pickup time, else at the Branch's earliest pickup (FE #85)", async () => {

@@ -106,6 +106,7 @@ test("Guest: sold-out products, sizes and options are shown, never swapped, and 
   await expect(item.getByText("Món này đang tạm hết. Bạn xoá món này để tiếp tục đặt đơn.")).toBeVisible();
   await expect(item.getByRole("link", { name: "Sửa món" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Tiếp tục đặt đơn" })).toBeDisabled();
+  await expect(page.getByText("Xoá 1 món chưa đặt được để tiếp tục.")).toBeVisible();
   await snap(page, "4-cart-product-sold-out");
 
   await item.getByRole("button", { name: "Xoá Matcha latte nóng" }).click();

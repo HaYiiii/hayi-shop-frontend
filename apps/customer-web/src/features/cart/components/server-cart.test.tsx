@@ -104,6 +104,17 @@ describe("Cart screen, signed in (API 03 §1)", () => {
     expect(calls.some((c) => c.path.includes("resolve"))).toBe(false);
   });
 
+  it("a product sold out as a whole offers only Xoá, and the bar asks to remove it (FE #167)", async () => {
+    serveSignedIn(() => cartOf([item("ci-1", { productName: "Oat latte", issues: [{ code: "PRODUCT_SOLD_OUT", severity: "BLOCKING" }] })]));
+    renderCart();
+
+    const oat = within(await screen.findByRole("article", { name: "Oat latte" }));
+    expect(await oat.findByText("Món này đang tạm hết. Bạn xoá món này để tiếp tục đặt đơn.")).toBeInTheDocument();
+    expect(oat.queryByRole("link", { name: "Sửa món" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tiếp tục đặt đơn" })).toBeDisabled();
+    expect(screen.getByText("Xoá 1 món chưa đặt được để tiếp tục.")).toBeInTheDocument();
+  });
+
   it("changes the quantity and removes items on the server", async () => {
     let cart = cartOf([item("ci-1"), item("ci-2", { productName: "Oat latte", quantity: 1, lineTotal: 60000 })]);
     const calls = serveSignedIn(

@@ -136,7 +136,8 @@ function ContinueBar({ cart, cartHref }: { cart: CartView; cartHref: string }) {
   const priced = cart.subtotal !== null && !cart.loadError;
   const reason =
     cart.blocked > 0
-      ? `Sửa hoặc xoá ${cart.blocked} món chưa đặt được để tiếp tục.`
+      ? // "Sửa" only when changing a blocked item can help (FE #167: a product sold out as a whole can only go).
+        `${cart.items.some((i) => i.problem !== null && i.editable) ? "Sửa hoặc xoá" : "Xoá"} ${cart.blocked} món chưa đặt được để tiếp tục.`
       : cart.loadError
         ? "Chưa lấy được giá."
         : !priced
