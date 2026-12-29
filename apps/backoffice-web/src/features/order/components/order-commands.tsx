@@ -1,3 +1,4 @@
+import { formatVnd } from "@hayi/domain-utils";
 import { Button, Dialog, Field } from "@hayi/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
@@ -15,7 +16,7 @@ import {
   runBulkCommand,
   runOrderCommand,
 } from "../api/orders";
-import { cancelReasonLabel, isPrivilegedCancel } from "../order-board";
+import { type CancelRefund, cancelReasonLabel, isPrivilegedCancel } from "../order-board";
 
 export interface CommandInput {
   orderId: string;
@@ -67,10 +68,15 @@ interface CancelDialogProps {
   busy: boolean;
   error: string | null;
   onCancel: (body: OrderCommandBody) => void;
+  /** The verified money the cancel gives back as a Refund (G6), or `null`. */
+  refund?: CancelRefund | null;
 }
 
-/** D3i screen 30, cancel: a reason from the fixed list; from PREPARING/READY a written reason too. Render in `<Dialog.Root>`. */
-export function CancelDialog({ orderCode, status, busy, error, onCancel }: CancelDialogProps) {
+/**
+ * D3i screen 30, cancel: a reason from the fixed list; from PREPARING/READY a written reason too. An Order the shop
+ * holds money for says the cancel creates a refund of it (G6, D3k OrderCancelPaid). Render in `<Dialog.Root>`.
+ */
+export function CancelDialog({ orderCode, status, busy, error, onCancel, refund = null }: CancelDialogProps) {
   const privileged = isPrivilegedCancel(status);
   const [reasonCode, setReasonCode] = useState<CancelReason>("CUSTOMER_REQUEST");
   const [reason, setReason] = useState("");
@@ -100,6 +106,11 @@ export function CancelDialog({ orderCode, status, busy, error, onCancel }: Cance
         ) : (
           <Dialog.Description>Khách sẽ được báo đơn đã bị huỷ. Thao tác này không hoàn tác được.</Dialog.Description>
         )}
+        {refund ? (
+          <p role="note" className="rounded-md bg-info-soft p-3 text-label font-medium text-info">
+            <CancelRefundNote refund={refund} />
+          </p>
+        ) : null}
         <fieldset className="grid gap-2">
           <legend className="pb-2 text-label font-semibold">Lý do huỷ</legend>
           {cancelReasons.map((code) => (
@@ -135,12 +146,32 @@ export function CancelDialog({ orderCode, status, busy, error, onCancel }: Cance
             <Button variant="outline">Giữ đơn</Button>
           </Dialog.Close>
           <Button type="submit" variant="danger" busy={busy}>
-            Huỷ đơn
+            {refund && refund.kind !== "covered" ? "Huỷ đơn và tạo hoàn tiền" : "Huỷ đơn"}
           </Button>
         </Dialog.Actions>
       </form>
     </Dialog.Content>
   );
+}
+
+/** D3k OrderCancelPaid: what cancelling does with the money the shop holds (G6, API 05 §3.4). */
+function CancelRefundNote({ refund }: { refund: CancelRefund }) {
+  const money = (amount: number) => <strong className="tabular-nums">{formatVnd(amount)}</strong>;
+  const after = " Tiền chưa chuyển lại cho khách ngay.";
+  switch (refund.kind) {
+    case "unknown":
+      return <>Đơn đã có tiền được xác minh. Huỷ đơn sẽ tạo yêu cầu hoàn phần tiền chưa hoàn, chờ người có quyền duyệt.{after}</>;
+    case "covered":
+      return <>Tiệm đã nhận {money(refund.held)} và đã có yêu cầu hoàn cho toàn bộ số tiền này. Huỷ đơn không tạo thêm yêu cầu hoàn.</>;
+    case "amount":
+      return (
+        <>
+          Tiệm đã nhận {money(refund.held)}
+          {refund.deposit ? " (tiền cọc)" : ""}. Huỷ đơn sẽ tạo yêu cầu hoàn {money(refund.amount)}
+          {refund.amount < refund.held ? " (phần chưa có yêu cầu hoàn)" : ""}, chờ người có quyền duyệt.{after}
+        </>
+      );
+  }
 }
 
 interface OverrideDialogProps {

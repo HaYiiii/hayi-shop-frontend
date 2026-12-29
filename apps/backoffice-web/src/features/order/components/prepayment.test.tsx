@@ -1,9 +1,10 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import type { OrderBoardItem } from "../api/orders";
+import { aBranchPayment } from "../../payment/test/payment-review";
 import { aBoardItem, anOrderDetail } from "../test/orders";
 
 const cashier = (extra: string[] = []): Me => ({
@@ -121,15 +122,101 @@ describe("Prepayment on the Order detail", () => {
     expect(actions.queryByRole("link", { name: "Mở thanh toán" })).not.toBeInTheDocument();
   });
 
-  it("cancelling an Order with verified money (409 ORDER_CANCEL_REFUND_REQUIRED) says why", async () => {
-    const refund = () =>
-      new Response(JSON.stringify({ status: 409, code: "ORDER_CANCEL_REFUND_REQUIRED" }), { status: 409, headers: { "Content-Type": "application/problem+json" } });
-    const { user } = renderAdmin("/branches/b-q1/orders/o-1", server({ "POST /branches/b-q1/orders/o-1/cancel": refund }).handlers, cashier());
+  describe("cancel of an Order the shop holds money for (G6, API 05 §3.4, D3k OrderCancelPaid)", () => {
+    const paidOrder = (settlementStatus: "PAID" | "PARTIALLY_PAID" = "PAID") =>
+      anOrderDetail({
+        payment: { ...anOrderDetail().payment, method: "MANUAL_QR_TRANSFER", paymentId: "pay-1", settlementStatus, payableAmount: 115000, paidAmount: settlementStatus === "PAID" ? 115000 : 57500, refundedAmount: 0, outstandingAmount: 0 },
+      });
+    const payment = (verifiedNetPaidAmount: number, refundableAmount: number, settlementStatus: "PAID" | "PARTIALLY_PAID" = "PAID") =>
+      aBranchPayment({ paymentId: "pay-1", orderCode: "HY261204K7Q2M", settlementStatus, paidAmount: verifiedNetPaidAmount, verifiedNetPaidAmount, refundableAmount, outstandingAmount: 0, labels: [] });
+
+    function cancelling(order: ReturnType<typeof paidOrder>, paymentAnswer: (() => Response) | null, me = cashier(["PAYMENT_VIEW"])) {
+      const bodies: unknown[] = [];
+      const fake = server({
+        "GET /branches/b-q1/orders/o-1": () => json(order),
+        ...(paymentAnswer && { "GET /branches/b-q1/payments/pay-1": paymentAnswer }),
+        "POST /branches/b-q1/orders/o-1/cancel": (body) => {
+          bodies.push(body);
+          return json({ ...order, status: "CANCELLED", allowedActions: [] });
+        },
+      });
+      return { bodies, ...renderAdmin("/branches/b-q1/orders/o-1", fake.handlers, me) };
+    }
+
+    it("says the refund the server will create: the Payment's refundableAmount", async () => {
+      const { user, bodies } = cancelling(paidOrder(), () => json(payment(115000, 115000)));
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await waitFor(() =>
+        expect(dialog.getByRole("note")).toHaveTextContent(
+          /^Tiệm đã nhận 115\.000\s₫\. Huỷ đơn sẽ tạo yêu cầu hoàn 115\.000\s₫, chờ người có quyền duyệt\. Tiền chưa chuyển lại cho khách ngay\.$/,
+        ),
+      );
+      await user.click(dialog.getByRole("button", { name: "Huỷ đơn và tạo hoàn tiền" }));
+      expect(await screen.findByText(/^Đã huỷ đơn HY261204K7Q2M\. Hệ thống đã tạo yêu cầu hoàn 115\.000\s₫\.$/)).toBeInTheDocument();
+      expect(bodies).toHaveLength(1);
+    });
+
+    it("with a part already asked back, only the rest is refunded (115.000 paid, 30.000 open → 85.000)", async () => {
+      const { user } = cancelling(paidOrder(), () => json(payment(115000, 85000)));
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await waitFor(() =>
+        expect(dialog.getByRole("note")).toHaveTextContent(
+          /^Tiệm đã nhận 115\.000\s₫\. Huỷ đơn sẽ tạo yêu cầu hoàn 85\.000\s₫ \(phần chưa có yêu cầu hoàn\), chờ người có quyền duyệt\./,
+        ),
+      );
+      await user.click(dialog.getByRole("button", { name: "Huỷ đơn và tạo hoàn tiền" }));
+      expect(await screen.findByText(/^Đã huỷ đơn HY261204K7Q2M\. Hệ thống đã tạo yêu cầu hoàn 85\.000\s₫\.$/)).toBeInTheDocument();
+    });
+
+    it("when open refunds already cover it all, no new refund is promised", async () => {
+      const { user } = cancelling(paidOrder(), () => json(payment(115000, 0)));
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await waitFor(() =>
+        expect(dialog.getByRole("note")).toHaveTextContent(
+          /^Tiệm đã nhận 115\.000\s₫ và đã có yêu cầu hoàn cho toàn bộ số tiền này\. Huỷ đơn không tạo thêm yêu cầu hoàn\.$/,
+        ),
+      );
+      await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
+      expect(await screen.findByText("Đã huỷ đơn HY261204K7Q2M.")).toBeInTheDocument();
+    });
+
+    it("a deposit says it is the deposit", async () => {
+      const { user } = cancelling(paidOrder("PARTIALLY_PAID"), () => json(payment(57500, 57500, "PARTIALLY_PAID")));
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      await waitFor(() => expect(dialog.getByRole("note")).toHaveTextContent(/^Tiệm đã nhận 57\.500\s₫ \(tiền cọc\)\. Huỷ đơn sẽ tạo yêu cầu hoàn 57\.500\s₫,/));
+    });
+
+    it("without PAYMENT_VIEW (or when the Payment cannot be read) it explains the refund without an amount", async () => {
+      const { user } = cancelling(paidOrder(), null, cashier());
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByRole("note")).toHaveTextContent(
+        /^Đơn đã có tiền được xác minh\. Huỷ đơn sẽ tạo yêu cầu hoàn phần tiền chưa hoàn, chờ người có quyền duyệt\. Tiền chưa chuyển lại cho khách ngay\.$/,
+      );
+      expect(dialog.queryByText(/₫/)).not.toBeInTheDocument();
+      await user.click(dialog.getByRole("button", { name: "Huỷ đơn và tạo hoàn tiền" }));
+      expect(await screen.findByText("Đã huỷ đơn HY261204K7Q2M. Hệ thống tạo yêu cầu hoàn cho phần tiền chưa hoàn.")).toBeInTheDocument();
+    });
+
+    it("a Payment that fails to load gives no amount either", async () => {
+      const { user } = cancelling(paidOrder(), () => new Response(JSON.stringify({ status: 503, code: "SERVICE_UNAVAILABLE" }), { status: 503, headers: { "Content-Type": "application/problem+json" } }));
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(await screen.findByRole("dialog"));
+      expect(dialog.getByRole("note")).toHaveTextContent(/^Đơn đã có tiền được xác minh\./);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(dialog.queryByText(/₫/)).not.toBeInTheDocument();
+    });
+  });
+
+  it("an unpaid Order keeps the plain cancel", async () => {
+    const { user } = renderAdmin("/branches/b-q1/orders/o-1", server().handlers, cashier());
     await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
     const dialog = within(await screen.findByRole("dialog"));
-    await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
-    expect(
-      await dialog.findByText("Chưa thực hiện được: đơn đã có tiền được xác minh, cần hoàn tiền trước khi huỷ (chưa làm được trên hệ thống)."),
-    ).toBeInTheDocument();
+    expect(dialog.queryByText(/yêu cầu hoàn/)).not.toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "Huỷ đơn" })).toBeInTheDocument();
   });
 });

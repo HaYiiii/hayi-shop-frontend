@@ -1,6 +1,6 @@
 "use client";
 
-import { formatBranchTime, todayInBranch } from "@hayi/domain-utils";
+import { formatBranchTime, formatVnd, todayInBranch } from "@hayi/domain-utils";
 import { Button, Dialog, buttonVariants, cn } from "@hayi/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
@@ -16,7 +16,8 @@ type Step = "closed" | "confirm" | "notAllowed" | "done";
 /**
  * "Huỷ đơn" on the order screen (D3h screen 7c, API 04 §2): shown only when the server lists `CANCEL` in
  * `allowedActions`. Asks for a reason, cancels, and puts the CANCELLED order in the cache, so the order screen and the
- * history change without a reload. A refusal (`409 ORDER_SELF_CANCEL_NOT_ALLOWED`) says it is too late.
+ * history change without a reload. A paid order says the shop will refund it (G6, FE #147).
+ * A refusal (`409 ORDER_SELF_CANCEL_NOT_ALLOWED`) says it is too late.
  */
 export function CancelOrder({ order }: { order: OrderDetail }) {
   const api = useCustomerApi();
@@ -24,6 +25,8 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
   const [step, setStep] = useState<Step>("closed");
   const [reasonCode, setReasonCode] = useState<CancelOrderRequest["reasonCode"]>("CHANGED_MIND");
   const [reasonText, setReasonText] = useState("");
+  // Whether the cancel asked for a refund, kept for the done step (the cancelled order no longer says it was paid).
+  const [refundAsked, setRefundAsked] = useState(false);
   const noteId = useId();
 
   const cancel = useMutation({
@@ -45,6 +48,9 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
   });
 
   const canCancel = order.allowedActions.includes("CANCEL");
+  // The shop holds money for it: cancelling creates a refund (Decision G6). The amount is the shop's to decide.
+  const { settlementStatus, paidAmount, method } = order.payment;
+  const holds = settlementStatus === "PAID" || settlementStatus === "PARTIALLY_PAID" || settlementStatus === "PARTIALLY_REFUNDED";
   const deadline = order.selfCancelDeadline;
   const slot = order.fulfillment.slotStart ? `${order.fulfillment.slotStart} ${dayPhrase(order.fulfillment.requestedDate)}` : dayPhrase(order.fulfillment.requestedDate);
 
@@ -72,6 +78,7 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
                 event.preventDefault();
                 // Enter while the first cancel is on its way must not send a second one (it would answer 409).
                 if (cancel.isPending) return;
+                setRefundAsked(holds);
                 cancel.mutate();
               }}
             >
@@ -79,7 +86,13 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
                 Huỷ đơn <span className="tabular-nums">{order.orderCode}</span>?
               </Dialog.Title>
               <Dialog.Description>
-                {`Khung giờ ${slot} sẽ được nhả cho người khác.${order.payment.method === "PAY_AT_STORE" && order.payment.paidAmount === 0 ? " Đơn trả tại quầy nên bạn chưa trả gì." : ""}`}
+                {`Khung giờ ${slot} sẽ được nhả cho người khác.${
+                  holds
+                    ? ` Bạn đã trả ${formatVnd(paidAmount)}: huỷ đơn thì tiệm sẽ xem và hoàn lại tiền cho bạn, theo chính sách hoàn tiền của tiệm.`
+                    : method === "PAY_AT_STORE" && paidAmount === 0
+                      ? " Đơn trả tại quầy nên bạn chưa trả gì."
+                      : ""
+                }`}
               </Dialog.Description>
               <fieldset className="grid gap-2">
                 <legend className="pb-2 text-body font-semibold">Lý do huỷ</legend>
@@ -135,7 +148,9 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
               <Dialog.Title>
                 Đã huỷ đơn <span className="tabular-nums">{order.orderCode}</span>
               </Dialog.Title>
-              <Dialog.Description>Đơn vẫn nằm trong “Đơn của tôi”, mục Trước đây.</Dialog.Description>
+              <Dialog.Description>
+                {refundAsked ? "Tiệm sẽ xem và hoàn lại tiền cho bạn. Theo dõi ở mục Hoàn tiền của đơn." : "Đơn vẫn nằm trong “Đơn của tôi”, mục Trước đây."}
+              </Dialog.Description>
               <Link href="/" className={cn(buttonVariants({ block: true, density: "touch" }), "no-underline")}>
                 Về menu
               </Link>

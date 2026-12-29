@@ -1515,6 +1515,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/sold-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What is sold out or paused at this Branch, and what that makes unsellable
+         * @description `SOLD_OUT_MANAGE` at that Branch (API 08 §3 "Quy tắc đọc"). Unknown Branch → `404 BRANCH_NOT_FOUND`; a
+         *     `CLOSED` Branch can still be read. `products`, `variants` and `optionItems` hold only what is itself
+         *     `SOLD_OUT` or `PAUSED` here (not archived), sorted by name. `affectedProductCount` counts the Products on sale
+         *     here that offer the item. `derivedUnavailableProducts` lists the Products on sale here that sizes or options
+         *     make unsellable (AH3). `inventoryWarnings` stays empty until Inventory (S17). A fixed number of queries.
+         */
+        get: operations["getSoldOutWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/sold-out/actions": {
         parameters: {
             query?: never;
@@ -1531,7 +1558,11 @@ export interface paths {
          * Mark a Product, size or option sold out, paused or back on sale at this Branch
          * @description `SOLD_OUT_MANAGE` at that Branch (BARISTA included, Decision G4). `SOLD_OUT_NOW` → `SOLD_OUT`, `PAUSE` →
          *     `PAUSED`, `REOPEN_NOW` → `AVAILABLE`; each clears `soldOutUntil`, `REOPEN_NOW` clears the reason and never
-         *     the stock-shortage signal. A Product or size off sale (`NOT_AVAILABLE`) keeps the new state in `heldState`
+         *     the stock-shortage signal. `SOLD_OUT_UNTIL` → `SOLD_OUT` with `soldOutUntil` = `until`; `EXTEND` changes the
+         *     `until` of a target sold out until a time (else `422 SOLD_OUT_TARGET_INVALID`), keeping the reason unless one
+         *     is sent. `until` not after now → `422 SOLD_OUT_UNTIL_IN_PAST`; `until` missing on those two or sent with
+         *     another action → `400`. The reopen job (every minute) ends a due stop: on sale → `AVAILABLE`, off sale → no
+         *     longer held. A Product or size off sale (`NOT_AVAILABLE`) keeps the new state in `heldState`
          *     (Decision AD5). Target: a non-archived Product listed here; a non-archived Variant of `productId` (required for
          *     `VARIANT`), whose Product is listed here; a non-archived option item of a non-archived group. Anything else →
          *     `422 SOLD_OUT_TARGET_INVALID`. Unknown Branch → `404 BRANCH_NOT_FOUND`, `CLOSED` →
@@ -4055,13 +4086,16 @@ export interface components {
             productId?: string | null;
         };
         SoldOutActionInput: {
-            /**
-             * @description `SOLD_OUT_UNTIL` and `EXTEND` come with BE #217.
-             * @enum {string}
-             */
-            action: "SOLD_OUT_NOW" | "PAUSE" | "REOPEN_NOW";
+            /** @enum {string} */
+            action: "SOLD_OUT_NOW" | "SOLD_OUT_UNTIL" | "EXTEND" | "PAUSE" | "REOPEN_NOW";
             target: components["schemas"]["SoldOutTarget"];
+            /** @description `EXTEND` without one keeps the current reason. */
             reason?: string | null;
+            /**
+             * Format: date-time
+             * @description Required with `SOLD_OUT_UNTIL` and `EXTEND`, after now and not after 9999-12-31T23:59:59.999999Z; not allowed with the others.
+             */
+            until?: string | null;
         };
         SoldOutAffectedProduct: {
             /** Format: uuid */
@@ -4070,11 +4104,86 @@ export interface components {
             /** @enum {string} */
             cause: "ALL_VARIANTS_UNAVAILABLE" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE";
         };
+        SoldOutWorkspaceProduct: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            state: components["schemas"]["AvailabilityState"];
+            /** Format: date-time */
+            soldOutUntil: string | null;
+            reason: string | null;
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            /** @description The StaffProfile full name; null when there is none. */
+            changedBy: string | null;
+        };
+        SoldOutWorkspaceVariant: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: string;
+            state: components["schemas"]["AvailabilityState"];
+            /** Format: date-time */
+            soldOutUntil: string | null;
+            reason: string | null;
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            changedBy: string | null;
+        };
+        SoldOutWorkspaceOptionItem: {
+            /** Format: uuid */
+            optionItemId: string;
+            name: string;
+            /** Format: uuid */
+            optionGroupId: string;
+            optionGroupName: string;
+            state: components["schemas"]["AvailabilityState"];
+            /** Format: date-time */
+            soldOutUntil: string | null;
+            reason: string | null;
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            changedBy: string | null;
+            /**
+             * Format: int32
+             * @description Products on sale here that offer the item.
+             */
+            affectedProductCount: number;
+        };
+        SoldOutInventoryWarning: {
+            inventoryItemName: string;
+            availableQty: string;
+            unit: string;
+        };
+        SoldOutWorkspace: {
+            products: components["schemas"]["SoldOutWorkspaceProduct"][];
+            variants: components["schemas"]["SoldOutWorkspaceVariant"][];
+            optionItems: components["schemas"]["SoldOutWorkspaceOptionItem"][];
+            derivedUnavailableProducts: components["schemas"]["SoldOutAffectedProduct"][];
+            /** @description Read-only input from Inventory; empty until S17. */
+            inventoryWarnings: components["schemas"]["SoldOutInventoryWarning"][];
+        };
         SoldOutActionResult: {
             target: components["schemas"]["SoldOutTarget"];
             state: components["schemas"]["AvailabilityState"];
             /** @description `SOLD_OUT` or `PAUSED` held while off sale (Decision AD5); `null` otherwise. */
             heldState: string | null;
+            /**
+             * Format: date-time
+             * @description When the reopen job ends the stop.
+             */
+            soldOutUntil: string | null;
             reason: string | null;
             /** @description An Inventory stock-shortage signal is set (never cleared here). */
             stockShortage: boolean;
@@ -5059,7 +5168,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description `SOLD_OUT_TARGET_INVALID` (API 08 §3) */
+        /** @description `SOLD_OUT_TARGET_INVALID` or `SOLD_OUT_UNTIL_IN_PAST` (API 08 §3) */
         SoldOutTargetInvalid: {
             headers: {
                 [name: string]: unknown;
@@ -7724,6 +7833,32 @@ export interface operations {
             412: components["responses"]["VersionConflict"];
             422: components["responses"]["ListingRuleViolated"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    getSoldOutWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Sold-out workspace of the Branch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoldOutWorkspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     applySoldOutAction: {

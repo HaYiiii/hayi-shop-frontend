@@ -107,6 +107,40 @@ describe("Payment Review queue (D3j screen 33, API 05 §3.1)", () => {
     await waitFor(() => expect(screen.queryByRole("row", { name: /HY261215K7Q2M/ })).not.toBeInTheDocument());
   });
 
+  it("filters by the refund labels (D3k screen 43, BK3); a cancelled Order with an open refund is in the queue", async () => {
+    const cancelled = aReviewItem({
+      paymentId: "p-9",
+      orderCode: "HY261215C4N8Q",
+      labels: ["REFUND_REQUESTED"],
+      verifiedNetPaidAmount: 115000,
+      reportedTransactions: [],
+      paymentDueAt: null,
+      orderStatus: "CANCELLED",
+    });
+    const approval = aReviewItem({ paymentId: "p-8", orderCode: "HY261215T4W7E", labels: ["REFUND_APPROVAL_REQUIRED"], reportedTransactions: [], paymentDueAt: null });
+    const fake = server({ queue: [...rows, cancelled, approval] });
+    const { user, router } = renderAdmin("/branches/b-q1/payments", fake.handlers, viewer);
+
+    const row = within(await screen.findByRole("row", { name: /HY261215C4N8Q/ }));
+    expect(row.getByText("Hoàn do huỷ đơn")).toBeInTheDocument();
+    expect(row.getByText("Đơn đã huỷ")).toBeInTheDocument();
+    expect(within(screen.getByRole("row", { name: /HY261215K7Q2M/ })).queryByText("Đơn đã huỷ")).not.toBeInTheDocument();
+
+    const chips = within(screen.getByRole("group", { name: "Lọc theo nhãn" }));
+    await user.click(chips.getByRole("button", { name: "Chờ duyệt hoàn" }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ label: "REFUND_APPROVAL_REQUIRED" }));
+    expect(fake.queries.at(-1)?.get("label")).toBe("REFUND_APPROVAL_REQUIRED");
+    expect(await chips.findByRole("button", { name: "Chờ duyệt hoàn 1" })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(screen.queryByRole("row", { name: /HY261215C4N8Q/ })).not.toBeInTheDocument());
+    expect(screen.getByRole("row", { name: /HY261215T4W7E/ })).toBeInTheDocument();
+  });
+
+  it("an empty refund filter talks about refunds", async () => {
+    renderAdmin("/branches/b-q1/payments?label=REFUND_PROCESSING", server({ queue: [] }).handlers, viewer);
+    expect(await screen.findByText("Không còn khoản nào đang hoàn tiền")).toBeInTheDocument();
+    expect(screen.getByText("Hoàn tiền mới sẽ hiện ở đây ngay.")).toBeInTheDocument();
+  });
+
   it("an empty filter says so and offers all labels", async () => {
     const fake = server({ queue: [] });
     const { user, router } = renderAdmin("/branches/b-q1/payments?label=PENDING_VERIFICATION", fake.handlers, viewer);

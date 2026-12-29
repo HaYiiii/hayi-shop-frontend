@@ -1,11 +1,14 @@
 import { Button, Dialog } from "@hayi/ui";
 import { Link } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { errorCode } from "../../../lib/api";
+import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { useWorkspace } from "../../../lib/workspace";
 import type { BranchOrderDetail, StaffOrderAction } from "../api/orders";
-import { actionLabel, doneLabel, failureReason } from "../order-board";
+import { formatVnd } from "@hayi/domain-utils";
+import { actionLabel, cancelRefund, cancelRefundDone, doneLabel, failureReason, holdsMoney } from "../order-board";
+import { branchPaymentQuery } from "../../payment/api/payment-review";
 import { type PrepaymentShortfall, prepaymentShortfall } from "../../payment/payment-actions";
 import { CancelDialog, OverrideDialog, useOrderCommand } from "./order-commands";
 import { PrepaymentDialog } from "./prepayment-dialog";
@@ -34,6 +37,16 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
   const [dialogError, setDialogError] = useState<string | null>(null);
   const [pending, setPending] = useState<StaffOrderAction | null>(null);
   const [refused, setRefused] = useState<{ action: StaffOrderAction; shortfall: PrepaymentShortfall } | null>(null);
+  const api = useApi();
+  // G6: cancelling creates a Refund of what is not yet asked back; that amount comes from the Payment (API 05 §3.4),
+  // read when the cancel dialog opens, for those who may see it.
+  const holds = holdsMoney(order.payment.settlementStatus);
+  const paymentForCancel = useQuery({
+    ...branchPaymentQuery(api, branchId, order.payment.paymentId, false),
+    enabled: holds && open === "cancel" && permissions.has("PAYMENT_VIEW"),
+    retry: false,
+  });
+  const refund = holds ? cancelRefund(paymentForCancel.data) : null;
 
   function run(action: StaffOrderAction, body?: Parameters<typeof command.mutate>[0]["body"]) {
     if (command.isPending) return;
@@ -45,7 +58,8 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
       {
         onSuccess: () => {
           setOpen(null);
-          setNotice({ tone: "success", text: `${doneLabel(action)} đơn ${order.orderCode}.` });
+          const done = `${doneLabel(action)} đơn ${order.orderCode}.`;
+          setNotice({ tone: "success", text: done + (action === "CANCEL" ? cancelRefundDone(refund, formatVnd) : "") });
         },
         onError: (error) => {
           const code = errorCode(error);
@@ -135,6 +149,7 @@ export function OrderActions({ order, branchId }: { order: BranchOrderDetail; br
             busy={pending === "CANCEL"}
             error={dialogError}
             onCancel={(body) => run("CANCEL", body)}
+            refund={refund}
           />
         ) : null}
         {open === "override" ? (

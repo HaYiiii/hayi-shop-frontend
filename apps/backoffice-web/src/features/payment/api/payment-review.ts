@@ -60,6 +60,16 @@ export function branchPaymentQuery(api: BackofficeClient, branchId: string, paym
 /** Ask for a new link this long before the old one runs out (links live 5 minutes, Decision BH8). */
 const LINK_MARGIN_MS = 30_000;
 
+/** After a renewal failed, wait this long before asking again (not every second while the old link has run out). */
+const LINK_RETRY_MS = 30_000;
+
+/** When to renew a shown link: before it runs out, or a while after a failed renewal. */
+export function linkRenewal(state: { data?: DownloadLink; status: string }): number | false {
+  if (!state.data) return false;
+  if (state.status === "error") return LINK_RETRY_MS;
+  return Math.max(linkLife(state.data), 1_000);
+}
+
 /** A signed link to the transfer evidence, fetched when shown and again before it expires. */
 export function evidenceLinkQuery(api: BackofficeClient, branchId: string, paymentId: string, transactionId: string) {
   return queryOptions({
@@ -71,7 +81,7 @@ export function evidenceLinkQuery(api: BackofficeClient, branchId: string, payme
         }),
       ),
     staleTime: (query) => linkLife(query.state.data),
-    refetchInterval: (query) => (query.state.data ? Math.max(linkLife(query.state.data), 1_000) : false),
+    refetchInterval: (query) => linkRenewal(query.state),
     // A new list event must not swap the picture under the Staff while they look at it.
     refetchOnWindowFocus: false,
   });
@@ -93,7 +103,7 @@ export function refundEvidenceLinkQuery(api: BackofficeClient, branchId: string,
     enabled,
     retry: false,
     staleTime: (query) => linkLife(query.state.data),
-    refetchInterval: (query) => (query.state.data ? Math.max(linkLife(query.state.data), 1_000) : false),
+    refetchInterval: (query) => linkRenewal(query.state),
     refetchOnWindowFocus: false,
   });
 }

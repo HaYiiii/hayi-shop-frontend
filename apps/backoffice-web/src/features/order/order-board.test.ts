@@ -71,7 +71,6 @@ describe("Order Board helpers", () => {
 
   it("explains the refusals of S7 by code", () => {
     expect(failureReason("PREPAYMENT_NOT_SATISFIED")).toBe("chưa đủ tiền trả trước");
-    expect(failureReason("ORDER_CANCEL_REFUND_REQUIRED")).toBe("đơn đã có tiền được xác minh, cần hoàn tiền trước khi huỷ (chưa làm được trên hệ thống)");
   });
 
   it("tells a masked phone from a full one", () => {

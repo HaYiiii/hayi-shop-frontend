@@ -13,6 +13,9 @@ describe("Payment Review labels (D3j screen 33, API 05 §3.1, Decision BH)", () 
     expect(reviewLabel("UNDERPAYMENT")).toEqual({ label: "Chuyển thiếu", tone: "neutral" });
     expect(reviewLabel("OVERPAYMENT")).toEqual({ label: "Chuyển dư", tone: "neutral" });
     expect(reviewLabel("STAFF_HOLD")).toEqual({ label: "Đang giữ", tone: "info" });
+    expect(reviewLabel("REFUND_REQUESTED")).toEqual({ label: "Hoàn do huỷ đơn", tone: "warning" });
+    expect(reviewLabel("REFUND_APPROVAL_REQUIRED")).toEqual({ label: "Chờ duyệt hoàn", tone: "warning" });
+    expect(reviewLabel("REFUND_PROCESSING")).toEqual({ label: "Đang hoàn tiền", tone: "info" });
   });
 
   it("offers the filter chips in the design's order, 'Tất cả' first", () => {
@@ -25,6 +28,9 @@ describe("Payment Review labels (D3j screen 33, API 05 §3.1, Decision BH)", () 
       "Chuyển thiếu",
       "Chuyển dư",
       "Đang giữ",
+      "Hoàn do huỷ đơn",
+      "Chờ duyệt hoàn",
+      "Đang hoàn tiền",
     ]);
   });
 });

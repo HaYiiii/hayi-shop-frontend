@@ -9,7 +9,7 @@ import { Pager } from "../../catalog/components/product-list";
 import { LiveBadge } from "../../order/components/live-badge";
 import { pollInterval, useBranchEvents } from "../../order/hooks/use-branch-events";
 import { REVIEW_PAGE_SIZE, type PaymentReviewItem, type ReviewFilters, reviewQueueQuery } from "../api/payment-review";
-import { dueText, labelChips, reportedText, reviewLabel } from "../payment-review";
+import { dueText, isRefundLabel, labelChips, reportedText, reviewLabel } from "../payment-review";
 import { useNow } from "../use-now";
 
 /**
@@ -82,7 +82,9 @@ function QueueScreen({ branchId, filters, onFiltersChange }: PaymentQueueProps) 
           <p className="text-title">
             {filters.label ? `Không còn khoản nào ${filter.label.toLowerCase()}` : "Không còn khoản nào cần duyệt"}
           </p>
-          <p className="text-body text-ink-muted">Khoản mới khách báo chuyển sẽ hiện ở đây ngay.</p>
+          <p className="text-body text-ink-muted">
+            {isRefundLabel(filters.label) ? "Hoàn tiền mới sẽ hiện ở đây ngay." : "Khoản mới khách báo chuyển sẽ hiện ở đây ngay."}
+          </p>
           {filters.label ? (
             <Button variant="outline" onClick={() => onFiltersChange({})}>
               Xem tất cả nhãn
@@ -122,7 +124,9 @@ function QueueScreen({ branchId, filters, onFiltersChange }: PaymentQueueProps) 
         </div>
       )}
       <p className="text-caption text-ink-muted">
-        Nhãn do hệ thống tính từ tiền đã xác minh, hạn và trạng thái giữ. Bấm mã đơn để kiểm tra chứng từ.
+        Nhãn do hệ thống tính từ tiền đã xác minh, hạn và trạng thái giữ. Bấm mã đơn để kiểm tra chứng từ. Đơn đã huỷ vẫn ở
+        hàng đợi khi còn hoàn tiền chưa xong. “Hoàn do huỷ đơn”: hệ thống tạo khi huỷ đơn đã trả, cần kiểm tra số tiền.
+        “Chờ duyệt hoàn”: nhân viên tạo, chờ người có quyền duyệt. “Đang hoàn tiền”: đã duyệt hoặc đang chuyển.
       </p>
     </>
   );
@@ -143,6 +147,8 @@ function QueueRow({ item, branchId, now }: { item: PaymentReviewItem; branchId: 
         >
           {item.orderCode}
         </Link>
+        {/* A cancelled Order stays here while its refund is open (BH1, BK10). */}
+        {item.orderStatus === "CANCELLED" ? <span className="block text-caption text-ink-muted">Đơn đã huỷ</span> : null}
       </Table.Cell>
       <Table.Cell>
         <span className="flex flex-wrap gap-1">
