@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomerProviders } from "../../../lib/customer-api";
@@ -470,6 +470,18 @@ describe("Order screen, refunds (D3k screen 7e, FE #148, API 05 §1)", () => {
       expect(pay.queryByText(/Gọi tiệm|Đơn đã huỷ\./)).not.toBeInTheDocument();
     });
 
+    it("a cancelled paid order whose Payment has no refund yet (loaded before the cancel) says nothing about it", async () => {
+      serveBoth(() => cancelledQrOrder, () => paidQr({ settlementStatus: "PAID", refunds: [] }));
+      renderOrder();
+      const pay = within(await screen.findByRole("region", { name: "Thanh toán" }));
+      const paymentLoaded = () =>
+        vi.mocked(fetch).mock.calls.some(([input]) => new URL((input as Request).url).pathname === "/api/customer/v1/orders/o-1/payment");
+      await waitFor(() => expect(paymentLoaded()).toBe(true));
+      await act(async () => {});
+      expect(pay.getByText("Bạn đã trả (QR)")).toBeInTheDocument();
+      expect(pay.queryByText(/Gọi tiệm|Đơn đã huỷ\./)).not.toBeInTheDocument();
+    });
+
     it("after a self-cancel with the stream down, the Payment reloads and its refund shows", async () => {
       let order = anOrder({
         allowedActions: ["CANCEL"],
@@ -495,8 +507,11 @@ describe("Order screen, refunds (D3k screen 7e, FE #148, API 05 §1)", () => {
       renderOrder();
       await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
       const dialog = within(screen.getByRole("dialog"));
+      // G6: cancelling a paid order creates a refund of what was paid (FE #147).
+      expect(dialog.getByText(/^Khung giờ .* sẽ được nhả cho người khác\. Bạn đã trả 115\.000\s₫: huỷ đơn thì tiệm sẽ xem và hoàn lại tiền cho bạn\.$/)).toBeInTheDocument();
       await user.click(dialog.getByRole("radio", { name: "Lý do khác" }));
       await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
+      expect(await within(screen.getByRole("dialog")).findByText("Tiệm sẽ hoàn lại tiền cho bạn. Theo dõi ở mục Hoàn tiền của đơn.")).toBeInTheDocument();
 
       expect(await within(await screen.findByRole("region", { name: "Hoàn tiền" })).findByText("Chờ tiệm xem")).toBeInTheDocument();
     });

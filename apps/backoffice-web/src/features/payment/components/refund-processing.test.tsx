@@ -46,7 +46,7 @@ const paid = (refunds: BranchRefund[], over: Partial<BranchPayment> = {}): Branc
     ...over,
   });
 
-type Handler = (body: unknown, request: Request) => Response;
+type Handler = (body: unknown, request: Request) => Response | Promise<Response>;
 const startRoute = "POST /branches/b-q1/payments/p-1/refunds/r-1/start-processing";
 const completeRoute = "POST /branches/b-q1/payments/p-1/refunds/r-1/complete";
 const failRoute = "POST /branches/b-q1/payments/p-1/refunds/r-1/fail";
@@ -330,6 +330,21 @@ describe("What the row tells after processing (BE #203)", () => {
     const link = await row.findByRole("link", { name: /Mở chứng từ/ });
     expect(link).toHaveAttribute("href", "https://storage.test/refund/r-1.png?sig=1");
     expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveFocus();
+  });
+
+  it("does not take focus from where it went while the link loaded (#168 review)", async () => {
+    let answer: (r: Response) => void = () => {};
+    const { user } = open(cashier, () => paid([processing({ status: "COMPLETED", completedAt: "2026-12-15T05:58:00Z", hasEvidence: true })]), {
+      [evidenceRoute]: () => new Promise<Response>((resolve) => (answer = resolve)),
+    });
+    const row = await refundRow();
+    await user.click(row.getByRole("button", { name: "Xem chứng từ" }));
+    const elsewhere = screen.getAllByRole("button").find((b) => b.textContent !== "Xem chứng từ" && !b.hasAttribute("disabled"))!;
+    elsewhere.focus();
+    answer(json({ url: "https://storage.test/refund/r-1.png?sig=1", expiresAt: "2026-12-15T06:05:00Z" }));
+    expect(await row.findByRole("link", { name: /Mở chứng từ/ })).not.toHaveFocus();
+    expect(elsewhere).toHaveFocus();
   });
 
   it("offers no evidence link when the refund has none, and explains a missing one (404)", async () => {

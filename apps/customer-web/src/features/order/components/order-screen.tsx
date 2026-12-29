@@ -123,8 +123,8 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
   const pay = payment?.method === "MANUAL_QR_TRANSFER" ? payState(payment) : null;
   const cancelled = order.status === "CANCELLED";
   const cancelledAt = cancelled ? (order.timeline.findLast((t) => t.status === "CANCELLED")?.at ?? null) : null;
-  // Money the shop took and may give back (D3k screen 7e): what was paid and refunded, not what is still to pay
-  // (`outstandingAmount` counts refunded money as owed again, API 05 §1).
+  // Money the shop took and may give back (D3k screen 7e): one card with what was paid, what was refunded and, while
+  // the order goes on, the server's `outstandingAmount` (a refund never raises it: Decision BL1, API 05 §1).
   const moneyBack = (cancelled && order.payment.paidAmount > 0) || order.payment.refundedAmount > 0;
   const steps = orderSteps(order.status, order.timeline, payment && pay && order.status !== "CANCELLED" ? payStep(pay, payment, tz) : null);
   return (
@@ -278,7 +278,8 @@ function PaidCard({ order, payment }: { order: OrderDetail; payment: CustomerPay
   const all = refundedAmount >= paidAmount;
   const note = cancelled
     ? // Until the refunds are known, say nothing rather than something wrong (the card is announced).
-      !payment
+      // G6 always creates a refund on cancel: no refund yet means a Payment from before the cancel.
+      !payment || payment.refunds.length === 0
       ? null
       : payment.refunds.some(isOpenRefund)
         ? "Đơn đã huỷ. Tiệm đang hoàn lại tiền, xem mục Hoàn tiền."

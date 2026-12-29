@@ -283,8 +283,13 @@ function FailForm({ refund, busy, failure, onDecide }: ProcessDialogProps) {
   );
 }
 
-/** The button that asked for the link is gone once it shows: keyboard focus moves to the link, once (a stable ref). */
-const focusOnMount = (node: HTMLAnchorElement | null) => node?.focus();
+/**
+ * The button that asked for the link is gone once it shows, so focus fell to the page: move it to the link, once (a
+ * stable ref). Focus that went elsewhere meanwhile (a dialog, another field) stays there.
+ */
+const focusOnMount = (node: HTMLAnchorElement | null) => {
+  if (node && (document.activeElement === null || document.activeElement === document.body)) node.focus();
+};
 
 interface RefundEvidenceLinkProps {
   branchId: string;

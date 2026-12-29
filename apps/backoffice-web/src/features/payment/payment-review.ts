@@ -16,7 +16,7 @@ const labels: Record<PaymentReviewLabel, Label> = {
   UNDERPAYMENT: { label: "Chuyển thiếu", tone: "neutral" },
   OVERPAYMENT: { label: "Chuyển dư", tone: "neutral" },
   STAFF_HOLD: { label: "Đang giữ", tone: "info" },
-  // BE #188 (BK3, D3k screen 43); the queue filter for them comes with FE #147.
+  // BE #188 (BK3, D3k screen 43).
   REFUND_REQUESTED: { label: "Hoàn do huỷ đơn", tone: "warning" },
   REFUND_APPROVAL_REQUIRED: { label: "Chờ duyệt hoàn", tone: "warning" },
   REFUND_PROCESSING: { label: "Đang hoàn tiền", tone: "info" },
@@ -26,11 +26,22 @@ export function reviewLabel(label: PaymentReviewLabel): Label {
   return labels[label];
 }
 
-/** The filter chips, in the design's order. */
+/** The filter chips, in the design's order (D3j screen 33, then the refund labels of D3k screen 43). */
 export const labelChips: { label: string; value: PaymentReviewLabel | undefined }[] = [
   { label: "Tất cả", value: undefined },
   ...(
-    ["PENDING_VERIFICATION", "PAYMENT_EXPIRING", "REVIEW_REQUIRED", "PARTIALLY_PAID", "UNDERPAYMENT", "OVERPAYMENT", "STAFF_HOLD"] as const
+    [
+      "PENDING_VERIFICATION",
+      "PAYMENT_EXPIRING",
+      "REVIEW_REQUIRED",
+      "PARTIALLY_PAID",
+      "UNDERPAYMENT",
+      "OVERPAYMENT",
+      "STAFF_HOLD",
+      "REFUND_REQUESTED",
+      "REFUND_APPROVAL_REQUIRED",
+      "REFUND_PROCESSING",
+    ] as const
   ).map((value) => ({ label: labels[value].label, value })),
 ];
 
@@ -89,3 +100,8 @@ export const prepaymentLabel = {
   FULL_PREPAYMENT_REQUIRED: "Toàn bộ",
   PARTIAL_PREPAYMENT_REQUIRED: "Đặt cọc",
 } as const;
+
+/** A refund label (BK3): its queue is about refunds, not transfers to check. */
+export function isRefundLabel(label: PaymentReviewLabel | undefined): boolean {
+  return label === "REFUND_REQUESTED" || label === "REFUND_APPROVAL_REQUIRED" || label === "REFUND_PROCESSING";
+}

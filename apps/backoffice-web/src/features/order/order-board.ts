@@ -130,8 +130,6 @@ export function failureReason(code: string | null | undefined): string {
       return "đơn vừa đổi trạng thái ở nơi khác";
     case "PREPAYMENT_NOT_SATISFIED":
       return "chưa đủ tiền trả trước";
-    case "ORDER_CANCEL_REFUND_REQUIRED":
-      return "đơn đã có tiền được xác minh, cần hoàn tiền trước khi huỷ (chưa làm được trên hệ thống)";
     case "CHECKLIST_INCOMPLETE":
       return "checklist pha chế chưa xong";
     case "CANCEL_REASON_REQUIRED":
@@ -172,4 +170,20 @@ export function cancelReasonLabel(code: string): string {
 /** Cancelling from PREPARING or READY needs ORDER_CANCEL_PRIVILEGED and a written reason (Order §7.6). */
 export function isPrivilegedCancel(status: OrderStatus): boolean {
   return status === "PREPARING" || status === "READY";
+}
+
+/**
+ * The money a cancel would give back (Decision G6: cancelling an Order the shop holds verified money for creates a
+ * Refund of it, API 04 §2): what was paid less what was already refunded, as the server's summary states them.
+ * `null` when the shop holds nothing, so the cancel is the plain one.
+ */
+export function cancelRefund(payment: { paidAmount: number; refundedAmount: number; payableAmount: number }): CancelRefund | null {
+  const amount = payment.paidAmount - payment.refundedAmount;
+  return amount > 0 ? { amount, deposit: payment.paidAmount < payment.payableAmount } : null;
+}
+
+export interface CancelRefund {
+  amount: number;
+  /** Only part was paid ahead (a deposit). */
+  deposit: boolean;
 }
