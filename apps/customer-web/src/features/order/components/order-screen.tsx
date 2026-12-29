@@ -4,7 +4,6 @@ import { formatVnd } from "@hayi/domain-utils";
 import { Button, Card, Skeleton, SkeletonGroup, StatusBadge, buttonVariants, cn, focusRing } from "@hayi/ui";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { errorCode, useCustomerApi } from "../../../lib/customer-api";
 import { usePublicApi } from "../../../lib/public-query";
 import { dayLabel } from "../../fulfillment/pickup-choice";
@@ -48,8 +47,13 @@ export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
   const finished = data?.status === "COMPLETED" || data?.status === "CANCELLED";
   const payment = useQuery({
     ...paymentQuery(api, orderId),
-    // A finished order still moves while a refund is open (polled only while the stream is down).
-    refetchInterval: (query) => (!finished || query.state.data?.refunds.some(isOpenRefund) ? poll : false),
+    // A finished order still moves while a refund is open, or while a paid cancelled order waits for its system
+    // refund (G6). Polled only while the stream is down.
+    refetchInterval: (query) => {
+      const refunds = query.state.data?.refunds ?? [];
+      const awaitingRefund = data?.status === "CANCELLED" && data.payment.paidAmount > 0 && refunds.length === 0;
+      return !finished || awaitingRefund || refunds.some(isOpenRefund) ? poll : false;
+    },
     enabled: data?.payment.method === "MANUAL_QR_TRANSFER" || (data?.payment.paidAmount ?? 0) > 0,
   });
 
@@ -119,6 +123,9 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
   const pay = payment?.method === "MANUAL_QR_TRANSFER" ? payState(payment) : null;
   const cancelled = order.status === "CANCELLED";
   const cancelledAt = cancelled ? (order.timeline.findLast((t) => t.status === "CANCELLED")?.at ?? null) : null;
+  // Money the shop took and may give back (D3k screen 7e): what was paid and refunded, not what is still to pay
+  // (`outstandingAmount` counts refunded money as owed again, API 05 §1).
+  const moneyBack = (cancelled && order.payment.paidAmount > 0) || order.payment.refundedAmount > 0;
   const steps = orderSteps(order.status, order.timeline, payment && pay && order.status !== "CANCELLED" ? payStep(pay, payment, tz) : null);
   return (
     <>
@@ -141,7 +148,9 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
         <span className="text-body font-medium break-words">{`${dayLabel(fulfillment.requestedDate)} · ${order.branch.name}`}</span>
       </Card>
 
-      {order.payment.method === "PAY_AT_STORE" ? (
+      {moneyBack ? (
+        <PaidCard order={order} payment={payment} />
+      ) : order.payment.method === "PAY_AT_STORE" ? (
         <Card aria-labelledby="pay-label" role="region" className="gap-1">
           <h2 id="pay-label" className="text-body-lg font-semibold">
             Trả tại quầy
@@ -151,16 +160,10 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
             <span className="tabular-nums">{formatVnd(order.payment.outstandingAmount)}</span>
           </p>
           <p className="text-body text-ink-muted">Đọc mã đơn ở quầy, trả tiền mặt hoặc thẻ khi nhận nước.</p>
-          {order.payment.refundedAmount > 0 ? (
-            <p className="flex justify-between gap-3 text-body">
-              <span className="text-ink-muted">Đã hoàn lại</span>
-              <b className="font-semibold tabular-nums">{formatVnd(order.payment.refundedAmount)}</b>
-            </p>
-          ) : null}
         </Card>
+      ) : payment && pay ? (
+        <QrPaymentCard payment={payment} state={pay} timeZone={tz} />
       ) : null}
-
-      {payment && pay ? <QrPaymentCard payment={payment} state={pay} timeZone={tz} /> : null}
 
       {payment && payment.refunds.length > 0 ? (
         <RefundCard refunds={payment.refunds} branch={order.branch} cancelledAt={cancelledAt} timeZone={tz} />
@@ -223,14 +226,6 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
 function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment; state: PayState; timeZone: string }) {
   const text = payText(state, payment, timeZone);
   const row = "flex justify-between gap-3 text-body";
-  // A cancelled order the customer paid for: what they paid and what came back (D3k screen 7e), not what to prepay.
-  const paidThenCancelled = state === "cancelled" && payment.paidAmount > 0;
-  const refunded = (
-    <p className={row}>
-      <span className="text-ink-muted">Đã hoàn lại</span>
-      <b className="font-semibold tabular-nums">{formatVnd(payment.refundedAmount)}</b>
-    </p>
-  );
   return (
     <Card aria-labelledby="qr-pay-label" role="region" className="gap-1.5">
       <div className="flex items-center gap-2">
@@ -241,36 +236,6 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
           {text.label}
         </StatusBadge>
       </div>
-      {paidThenCancelled ? (
-        <>
-          <p className={row}>
-            <span className="text-ink-muted">Bạn đã trả</span>
-            <b className="font-semibold tabular-nums">{formatVnd(payment.paidAmount)}</b>
-          </p>
-          {refunded}
-          <p className="text-body text-ink-muted">Đơn đã huỷ. Tiệm hoàn lại tiền bạn đã trả, xem mục Hoàn tiền.</p>
-        </>
-      ) : (
-        <QrPrepaymentRows payment={payment} state={state} text={text} refunded={payment.refundedAmount > 0 ? refunded : null} />
-      )}
-    </Card>
-  );
-}
-
-function QrPrepaymentRows({
-  payment,
-  state,
-  text,
-  refunded,
-}: {
-  payment: CustomerPayment;
-  state: PayState;
-  text: { note: string };
-  refunded: ReactNode;
-}) {
-  const row = "flex justify-between gap-3 text-body";
-  return (
-    <>
       <p className={row}>
         <span className="text-ink-muted">Cần trả trước</span>
         <b className="font-semibold tabular-nums">{formatVnd(requiredNow(payment))}</b>
@@ -279,7 +244,6 @@ function QrPrepaymentRows({
         <span className="text-ink-muted">Tiệm đã nhận</span>
         <b className="font-semibold tabular-nums">{formatVnd(payment.verifiedNetPaidAmount)}</b>
       </p>
-      {refunded}
       {state === "deposit" ? (
         <p className={row}>
           <span className="text-ink-muted">Trả tại quầy khi lấy</span>
@@ -295,7 +259,48 @@ function QrPrepaymentRows({
           Thanh toán ngay
         </Link>
       ) : null}
-    </>
+    </Card>
+  );
+}
+
+/**
+ * D3k screen 7e "Thanh toán": an order the shop took money for and gave (or will give) some back. It shows what was
+ * paid and what came back, never an amount still to pay: after a refund `outstandingAmount` counts the refunded money
+ * as owed again (API 05 §1), so what is left to pay at pickup, if anything, the shop says at the counter.
+ */
+function PaidCard({ order, payment }: { order: OrderDetail; payment: CustomerPayment | null }) {
+  // The Payment when loaded (it moves first on payment.changed), else the order's summary of it.
+  const { method, paidAmount, refundedAmount, payableAmount } = payment ?? order.payment;
+  const refunds = payment?.refunds ?? [];
+  const cancelled = order.status === "CANCELLED";
+  const row = "flex justify-between gap-3 text-body";
+  const note = cancelled
+    ? refunds.some(isOpenRefund)
+      ? "Đơn đã huỷ. Tiệm đang hoàn lại tiền, xem mục Hoàn tiền."
+      : refundedAmount >= paidAmount
+        ? "Đơn đã huỷ. Tiệm đã hoàn lại toàn bộ tiền bạn đã trả."
+        : "Đơn đã huỷ. Gọi tiệm nếu bạn cần hỏi về số tiền chưa hoàn."
+    : "Tiệm đã hoàn lại cho bạn một phần. Còn phải trả gì khi lấy nước, tiệm báo tại quầy.";
+  return (
+    <Card aria-labelledby="paid-label" role="region" aria-live="polite" className="gap-1.5">
+      <div className="flex items-center gap-2">
+        <h2 id="paid-label" className="text-body-lg font-semibold">
+          Thanh toán
+        </h2>
+        <StatusBadge tone="success" className="ml-auto">
+          {paidAmount >= payableAmount ? "Đã nhận đủ" : "Đã nhận tiền cọc"}
+        </StatusBadge>
+      </div>
+      <p className={row}>
+        <span className="text-ink-muted">{method === "MANUAL_QR_TRANSFER" ? "Bạn đã trả (QR)" : "Bạn đã trả"}</span>
+        <b className="font-semibold tabular-nums">{formatVnd(paidAmount)}</b>
+      </p>
+      <p className={row}>
+        <span className="text-ink-muted">Đã hoàn lại</span>
+        <b className="font-semibold tabular-nums">{formatVnd(refundedAmount)}</b>
+      </p>
+      <p className="text-body text-ink-muted">{note}</p>
+    </Card>
   );
 }
 
@@ -332,7 +337,7 @@ function RefundCard({
       {refunds.map((refund, i) => {
         const text = texts[i]!;
         return (
-          <div key={refund.refundId} className={cn("grid gap-1.5", !single && "border-t border-line pt-3 first-of-type:border-t-0 first-of-type:pt-0")}>
+          <div key={refund.refundId} className={cn("grid gap-1.5", !single && i > 0 && "border-t border-line pt-3")}>
             {single ? null : (
               <div className="flex items-center gap-2">
                 <span className="text-body text-ink-muted tabular-nums" translate="no">

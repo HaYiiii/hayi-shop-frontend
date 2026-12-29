@@ -9,6 +9,7 @@ import { errorCode, useCustomerApi } from "../../../lib/customer-api";
 import { dayPhrase } from "../../fulfillment/pickup-choice";
 import { type CancelOrderRequest, cancelOrder, orderKey } from "../api/orders";
 import type { OrderDetail } from "../order-view";
+import { paymentKey } from "../../payment/api/payment";
 
 type Step = "closed" | "confirm" | "notAllowed" | "done";
 
@@ -29,6 +30,8 @@ export function CancelOrder({ order }: { order: OrderDetail }) {
     mutationFn: () => cancelOrder(api, order.orderId, { reasonCode, reasonText: reasonText.trim() || null }),
     onSuccess: (cancelled) => {
       queryClient.setQueryData(orderKey(order.orderId), cancelled);
+      // Its Payment moved too (a paid order gets a refund, G6): reload it, the stream may be down (FE #148).
+      void queryClient.invalidateQueries({ queryKey: paymentKey(order.orderId) });
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       setStep("done");
     },

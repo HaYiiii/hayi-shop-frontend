@@ -104,6 +104,7 @@ test("a cancelled paid order follows its refund over SSE", async ({ page }) => {
   await expect(refunds.getByText("Chờ tiệm xem")).toBeVisible();
   await expect.poll(() => streams.length).toBeGreaterThan(0);
 
+  order = { ...order, payment: { ...order.payment, settlementStatus: "REFUNDED", refundedAmount: 110000 }, version: 4 };
   payment = aPayment({
     ...paid,
     refundedAmount: 110000,
@@ -115,5 +116,6 @@ test("a cancelled paid order follows its refund over SSE", async ({ page }) => {
   push("payment.changed", { orderId: order.orderId, paymentId: "p-1", settlementStatus: "REFUNDED", workflowState: "NONE", version: 4 });
 
   await expect(refunds.getByText("Đã hoàn tiền", { exact: true })).toBeVisible({ timeout: 5_000 });
+  await expect(page.getByRole("region", { name: "Thanh toán" }).getByText("Đơn đã huỷ. Tiệm đã hoàn lại toàn bộ tiền bạn đã trả.")).toBeVisible();
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/7e-refund-completed.png`, fullPage: true });
 });

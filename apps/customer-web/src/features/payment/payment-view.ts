@@ -1,5 +1,5 @@
 import type { CustomerComponents } from "@hayi/api-client";
-import { formatBranchTime, formatVnd } from "@hayi/domain-utils";
+import { branchDaysFromToday, formatBranchDayMonth, formatBranchTime, formatVnd } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 
 type Schemas = CustomerComponents["schemas"];
@@ -81,6 +81,12 @@ export function payText(state: PayState, p: CustomerPayment, timeZone?: string):
 
 export type CustomerRefund = Schemas["CustomerRefund"];
 
+/** "13:05 hôm nay", or "13:05 ngày 02/12" on another day, in the Branch's timezone. */
+export function whenText(instant: string, timeZone?: string, now: Date = new Date()): string {
+  const time = formatBranchTime(instant, timeZone);
+  return branchDaysFromToday(instant, now, timeZone) === 0 ? `${time} hôm nay` : `${time} ngày ${formatBranchDayMonth(instant, timeZone)}`;
+}
+
 /** Still moving: the order screen keeps following the Payment while one of these is open. */
 export const isOpenRefund = (r: CustomerRefund) => r.status === "REQUESTED" || r.status === "APPROVED" || r.status === "PROCESSING";
 
@@ -92,15 +98,16 @@ export const refundMethodText = (method: CustomerRefund["method"]) => (method ==
  */
 export function refundText(
   r: CustomerRefund,
-  { cancelledAt, timeZone }: { cancelledAt?: string | null; timeZone?: string } = {},
+  { cancelledAt, timeZone, now = new Date() }: { cancelledAt?: string | null; timeZone?: string; now?: Date } = {},
 ): { label: string; tone: StatusBadgeTone; note: string; callShop: boolean } {
+  const when = (instant: string) => whenText(instant, timeZone, now);
   switch (r.status) {
     case "REQUESTED":
       return {
         label: "Chờ tiệm xem",
         tone: "warning",
         note: cancelledAt
-          ? `Đơn đã huỷ lúc ${formatBranchTime(cancelledAt, timeZone)}. Tiệm đang xem yêu cầu hoàn tiền; số tiền có thể thay đổi theo chính sách hoàn tiền của tiệm.`
+          ? `Đơn đã huỷ lúc ${when(cancelledAt)}. Tiệm đang xem yêu cầu hoàn tiền; số tiền có thể thay đổi theo chính sách hoàn tiền của tiệm.`
           : "Tiệm đang xem yêu cầu hoàn tiền.",
         callShop: false,
       };
@@ -113,7 +120,7 @@ export function refundText(
         callShop: false,
       };
     case "COMPLETED": {
-      const at = r.completedAt ? ` lúc ${formatBranchTime(r.completedAt, timeZone)}` : "";
+      const at = r.completedAt ? ` lúc ${when(r.completedAt)}` : "";
       return {
         label: "Đã hoàn tiền",
         tone: "success",
