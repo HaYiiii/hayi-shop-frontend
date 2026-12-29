@@ -5,6 +5,7 @@ import { type BackofficeClient, unwrap } from "../../../lib/api";
 type Schemas = BackofficeComponents["schemas"];
 export type PaymentReviewLabel = Schemas["PaymentReviewLabel"];
 export type PaymentReviewItem = Schemas["PaymentReviewItem"];
+export type PaymentReviewOpenRefund = Schemas["PaymentReviewOpenRefund"];
 export type PaymentReviewPage = Schemas["PaymentReviewPage"];
 export type BranchPayment = Schemas["BranchPayment"];
 export type BranchPaymentTransaction = Schemas["BranchPaymentTransaction"];

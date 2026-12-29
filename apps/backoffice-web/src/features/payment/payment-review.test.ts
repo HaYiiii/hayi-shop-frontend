@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { aReviewItem } from "./test/payment-review";
-import { dueText, labelChips, outstandingDeposit, reportedText, reviewLabel, transactionStatus } from "./payment-review";
+import { anOpenRefund, aReviewItem } from "./test/payment-review";
+import { dueText, labelChips, openRefundText, outstandingDeposit, reportedText, reviewLabel, transactionStatus } from "./payment-review";
 
 const now = new Date("2026-12-15T05:18:00Z"); // 12:18 in Asia/Ho_Chi_Minh
 
@@ -45,6 +45,30 @@ describe("dueText", () => {
   it("a held Payment says so instead of a countdown; no due date has nothing", () => {
     expect(dueText("2026-12-15T04:50:00Z", now, true)).toEqual({ time: "11:50", note: "đang giữ", late: false });
     expect(dueText(null, now, false)).toBeNull();
+  });
+});
+
+describe("openRefundText (D3k screen 43, BE #231)", () => {
+  it("a system refund from a paid cancel: amount, 'hệ thống', check the amount", () => {
+    const refund = anOpenRefund({ amount: 115000, createdBy: { type: "SYSTEM", displayName: null }, createdAt: "2026-12-15T05:30:00Z" });
+    expect(openRefundText(refund)).toEqual({ amount: 115000, who: "hệ thống", meta: "Huỷ đơn 12:30 · kiểm tra số tiền", more: 0 });
+  });
+
+  it("a Staff refund waiting for approval: who asked, when", () => {
+    expect(openRefundText(anOpenRefund())).toEqual({ amount: 30000, who: "Lê An", meta: "Tạo 12:40", more: 0 });
+    const nameless = anOpenRefund({ createdBy: { type: "STAFF", displayName: null } });
+    expect(openRefundText(nameless).who).toBe("nhân viên");
+  });
+
+  it("an approved or processing refund: the method, who approved and when", () => {
+    const approved = anOpenRefund({ status: "PROCESSING", approvedBy: { displayName: "Lê An" }, approvedAt: "2026-12-15T05:50:00Z" });
+    expect(openRefundText(approved)).toEqual({ amount: 30000, who: "chuyển khoản lại", meta: "Đã duyệt 12:50 · Lê An", more: 0 });
+    const gone = anOpenRefund({ status: "APPROVED", method: "CASH", approvedBy: { displayName: null }, approvedAt: "2026-12-15T05:50:00Z" });
+    expect(openRefundText(gone)).toMatchObject({ who: "tiền mặt tại quầy", meta: "Đã duyệt 12:50" });
+  });
+
+  it("counts the other open refunds of the Payment ('+n')", () => {
+    expect(openRefundText(anOpenRefund({ openRefundCount: 3 })).more).toBe(2);
   });
 });
 
