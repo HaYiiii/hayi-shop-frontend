@@ -2766,6 +2766,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/payments/{paymentId}/refunds/{refundId}/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A short-lived link to the evidence of a completed Refund
+         * @description `PAYMENT_VIEW` at the Branch (API 05 §3.4, Decision BH8, BE #203). A signed `GET` of the private
+         *     `REFUND_EVIDENCE` object linked when the Refund was completed (BK7), valid 5 minutes; ask again for a new one.
+         *     Payment of another Branch or unknown → `404 PAYMENT_NOT_FOUND`; Refund not of this Payment →
+         *     `404 REFUND_NOT_FOUND`; no evidence (not `COMPLETED`), or it is no longer usable →
+         *     `404 PAYMENT_EVIDENCE_NOT_FOUND`. `Cache-Control: no-store`.
+         */
+        get: operations["getRefundEvidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/payments/{paymentId}/transactions/{transactionId}/evidence": {
         parameters: {
             query?: never;
@@ -3169,8 +3198,17 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             approvedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When start-processing ran (BK7, BE #203).
+             */
+            processingStartedAt: string | null;
             /** Format: date-time */
             completedAt: string | null;
+            /** @description Why paying back failed; only when `FAILED` (BE #203). */
+            failReason: string | null;
+            /** @description Evidence is linked (a `COMPLETED` Refund); open it with `getRefundEvidence` (BE #203). */
+            hasEvidence: boolean;
         };
         /** @description API 06 §2. */
         DownloadLink: {
@@ -9528,9 +9566,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new Refund and the Payment with it. */
+            /** @description The new Refund and the Payment with it; the `ETag` is the Payment version (BE */
             201: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9973,6 +10012,42 @@ export interface operations {
                 };
             };
             412: components["responses"]["VersionConflict"];
+        };
+    };
+    getRefundEvidence: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+                paymentId: components["parameters"]["PaymentIdPath"];
+                refundId: components["parameters"]["RefundIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description `PAYMENT_NOT_FOUND`, `REFUND_NOT_FOUND` or `PAYMENT_EVIDENCE_NOT_FOUND` */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
         };
     };
     getTransactionEvidence: {

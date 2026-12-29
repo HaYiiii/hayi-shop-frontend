@@ -15,6 +15,9 @@ export function aRefund(overrides: Partial<BranchRefund> = {}): BranchRefund {
     createdAt: "2026-12-15T05:40:00Z",
     approvedAt: null,
     completedAt: null,
+    processingStartedAt: null,
+    failReason: null,
+    hasEvidence: false,
     ...overrides,
   };
 }
