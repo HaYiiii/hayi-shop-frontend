@@ -1515,6 +1515,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/sold-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What is sold out or paused at this Branch, and what that makes unsellable
+         * @description `SOLD_OUT_MANAGE` at that Branch (API 08 §3 "Quy tắc đọc"). Unknown Branch → `404 BRANCH_NOT_FOUND`; a
+         *     `CLOSED` Branch can still be read. `products`, `variants` and `optionItems` hold only what is itself
+         *     `SOLD_OUT` or `PAUSED` here (not archived), sorted by name. `affectedProductCount` counts the Products on sale
+         *     here that offer the item. `derivedUnavailableProducts` lists the Products on sale here that sizes or options
+         *     make unsellable (AH3). `inventoryWarnings` stays empty until Inventory (S17). A fixed number of queries.
+         */
+        get: operations["getSoldOutWorkspace"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/sold-out/actions": {
         parameters: {
             query?: never;
@@ -4069,6 +4096,76 @@ export interface components {
             name: string;
             /** @enum {string} */
             cause: "ALL_VARIANTS_UNAVAILABLE" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE";
+        };
+        SoldOutWorkspaceProduct: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            state: components["schemas"]["AvailabilityState"];
+            /** Format: date-time */
+            soldOutUntil: string | null;
+            reason: string | null;
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            /** @description The StaffProfile full name; null when there is none. */
+            changedBy: string | null;
+        };
+        SoldOutWorkspaceVariant: {
+            /** Format: uuid */
+            productId: string;
+            productName: string;
+            /** Format: uuid */
+            variantId: string;
+            variantName: string;
+            state: components["schemas"]["AvailabilityState"];
+            /** Format: date-time */
+            soldOutUntil: string | null;
+            reason: string | null;
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            changedBy: string | null;
+        };
+        SoldOutWorkspaceOptionItem: {
+            /** Format: uuid */
+            optionItemId: string;
+            name: string;
+            /** Format: uuid */
+            optionGroupId: string;
+            optionGroupName: string;
+            state: components["schemas"]["AvailabilityState"];
+            /** Format: date-time */
+            soldOutUntil: string | null;
+            reason: string | null;
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            changedBy: string | null;
+            /**
+             * Format: int32
+             * @description Products on sale here that offer the item.
+             */
+            affectedProductCount: number;
+        };
+        SoldOutInventoryWarning: {
+            inventoryItemName: string;
+            availableQty: string;
+            unit: string;
+        };
+        SoldOutWorkspace: {
+            products: components["schemas"]["SoldOutWorkspaceProduct"][];
+            variants: components["schemas"]["SoldOutWorkspaceVariant"][];
+            optionItems: components["schemas"]["SoldOutWorkspaceOptionItem"][];
+            derivedUnavailableProducts: components["schemas"]["SoldOutAffectedProduct"][];
+            /** @description Read-only input from Inventory; empty until S17. */
+            inventoryWarnings: components["schemas"]["SoldOutInventoryWarning"][];
         };
         SoldOutActionResult: {
             target: components["schemas"]["SoldOutTarget"];
@@ -7724,6 +7821,32 @@ export interface operations {
             412: components["responses"]["VersionConflict"];
             422: components["responses"]["ListingRuleViolated"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    getSoldOutWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Sold-out workspace of the Branch. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoldOutWorkspace"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
     applySoldOutAction: {
