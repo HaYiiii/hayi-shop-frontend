@@ -1515,6 +1515,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/sold-out/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a Product, size or option sold out, paused or back on sale at this Branch
+         * @description `SOLD_OUT_MANAGE` at that Branch (BARISTA included, Decision G4). `SOLD_OUT_NOW` → `SOLD_OUT`, `PAUSE` →
+         *     `PAUSED`, `REOPEN_NOW` → `AVAILABLE`; each clears `soldOutUntil`, `REOPEN_NOW` clears the reason and never
+         *     the stock-shortage signal. A Product or size off sale (`NOT_AVAILABLE`) keeps the new state in `heldState`
+         *     (Decision AD5). Target: a non-archived Product listed here; a non-archived Variant of `productId` (required for
+         *     `VARIANT`), whose Product is listed here; a non-archived option item of a non-archived group. Anything else →
+         *     `422 SOLD_OUT_TARGET_INVALID`. Unknown Branch → `404 BRANCH_NOT_FOUND`, `CLOSED` →
+         *     `409 BRANCH_INVALID_TRANSITION`; a concurrent change → `409 CONCURRENT_MODIFICATION`. A change is audited
+         *     (`SOLD_OUT_ACTION`) and signalled as `soldout.changed` on the Branch stream; nothing changed → nothing
+         *     written. `affectedProducts` lists the Products on the menu that the action made unsellable indirectly (API 08
+         *     §3, AH3). Requires `X-CSRF-Token`.
+         */
+        post: operations["applySoldOutAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff": {
         parameters: {
             query?: never;
@@ -2184,8 +2216,10 @@ export interface paths {
         /**
          * The Server-Sent Events stream of a Branch
          * @description `ORDER_VIEW`, checked when the stream opens (API 15 §4, Decision G9); rules in API 15 §4 "Quy tắc realtime
-         *     (BE #140)". Events of this Branch only: `order.changed` `{orderId, status, version}` and `checklist.changed`
-         *     `{orderId, status, version}`. Small signals: reload over REST. `id` is the outbox event id; send it back as
+         *     (BE #140)". Events of this Branch only: `order.changed` `{orderId, status, version}`, `checklist.changed`
+         *     `{orderId, status, version}` and `soldout.changed` `{targetType, targetId, productId, state, heldState,
+         *     version}` (API 08 §3; `version` of the Product listing or of the option's Branch row, 0 when it has none).
+         *     Each carries the state at relay time. Small signals: reload over REST. `id` is the outbox event id; send it back as
          *     `Last-Event-ID` to get the recent events missed (the last 100 of the Branch). A comment line every 25 s keeps
          *     the stream open. Implemented by hand (SSE), not through the generated interface.
          */
@@ -3300,7 +3334,7 @@ export interface components {
             /** Format: int64 */
             grandTotal: number;
         };
-        /** @description Composed from the Payment (Order §7.5); `outstandingAmount` = payable − net paid, never below 0. */
+        /** @description Composed from the Payment (Order §7.5); `outstandingAmount` = max(0, payable − (verifiedNetPaid + refunded)), so a refund never makes the customer owe again (API 05 §1, Decision BL1). */
         OrderPayment: {
             /** Format: uuid */
             paymentId: string;
@@ -4001,6 +4035,54 @@ export interface components {
             availabilityState: components["schemas"]["AvailabilityState"];
             /** Format: int64 */
             version: number;
+        };
+        /**
+         * @description Decision F.
+         * @enum {string}
+         */
+        SoldOutTargetType: "PRODUCT" | "VARIANT" | "OPTION_ITEM";
+        SoldOutTarget: {
+            type: components["schemas"]["SoldOutTargetType"];
+            /**
+             * Format: uuid
+             * @description The Product, Variant or option item.
+             */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The Product of a `VARIANT` (required then).
+             */
+            productId?: string | null;
+        };
+        SoldOutActionInput: {
+            /**
+             * @description `SOLD_OUT_UNTIL` and `EXTEND` come with BE #217.
+             * @enum {string}
+             */
+            action: "SOLD_OUT_NOW" | "PAUSE" | "REOPEN_NOW";
+            target: components["schemas"]["SoldOutTarget"];
+            reason?: string | null;
+        };
+        SoldOutAffectedProduct: {
+            /** Format: uuid */
+            productId: string;
+            name: string;
+            /** @enum {string} */
+            cause: "ALL_VARIANTS_UNAVAILABLE" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE";
+        };
+        SoldOutActionResult: {
+            target: components["schemas"]["SoldOutTarget"];
+            state: components["schemas"]["AvailabilityState"];
+            /** @description `SOLD_OUT` or `PAUSED` held while off sale (Decision AD5); `null` otherwise. */
+            heldState: string | null;
+            reason: string | null;
+            /** @description An Inventory stock-shortage signal is set (never cleared here). */
+            stockShortage: boolean;
+            /** Format: date-time */
+            changedAt: string | null;
+            /** Format: uuid */
+            changedByUserId: string | null;
+            affectedProducts: components["schemas"]["SoldOutAffectedProduct"][];
         };
         BranchOptionItemListingList: {
             items: components["schemas"]["BranchOptionItemListing"][];
@@ -4961,6 +5043,24 @@ export interface components {
         };
         /** @description `CATALOG_PRICE_NEGATIVE` with `errors[]` (Decision AD4) */
         ListingRuleViolated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `BRANCH_INVALID_TRANSITION` (a `CLOSED` Branch) or `CONCURRENT_MODIFICATION` */
+        SoldOutConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `SOLD_OUT_TARGET_INVALID` (API 08 §3) */
+        SoldOutTargetInvalid: {
             headers: {
                 [name: string]: unknown;
             };
@@ -7624,6 +7724,42 @@ export interface operations {
             412: components["responses"]["VersionConflict"];
             422: components["responses"]["ListingRuleViolated"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    applySoldOutAction: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                /** @description A malformed id is outside every scope → `403 BRANCH_SCOPE_DENIED` (Decision M1). */
+                branchId: components["parameters"]["BranchId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SoldOutActionInput"];
+            };
+        };
+        responses: {
+            /** @description The new state of the target and the Products affected indirectly. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SoldOutActionResult"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["SoldOutConflict"];
+            422: components["responses"]["SoldOutTargetInvalid"];
         };
     };
     createStaff: {

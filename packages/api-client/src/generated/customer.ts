@@ -1214,7 +1214,7 @@ export interface components {
         /** @enum {string} */
         SettlementStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID" | "PARTIALLY_REFUNDED" | "REFUNDED" | "CANCELLED";
         /**
-         * @description API 05 §1. `verifiedNetPaidAmount` = paid − refunded; `outstandingAmount` = payable − that, never below 0.
+         * @description API 05 §1. `verifiedNetPaidAmount` = paid − refunded; `outstandingAmount` = max(0, payable − (that + refunded)): a refund never makes the customer owe again (Decision BL1).
          *     `requiredPrepaymentAmount` was fixed when the Order was placed (Decision BE1).
          */
         CustomerPayment: {
@@ -1446,7 +1446,7 @@ export interface components {
             /** Format: int64 */
             amount: number;
         };
-        /** @description Composed from the Payment (Order §7.5); `outstandingAmount` = payable − net paid, never below 0. */
+        /** @description Composed from the Payment (Order §7.5); `outstandingAmount` = max(0, payable − (verifiedNetPaid + refunded)), so a refund never makes the customer owe again (API 05 §1, Decision BL1). */
         OrderPayment: {
             /** Format: uuid */
             paymentId: string;
