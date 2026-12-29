@@ -113,7 +113,7 @@ jobs:
         run: pnpm --filter @hayi/customer-web build
 
       - name: Order screen live over SSE; QR checkout (FE #122)
-        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout
+        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout sold-out
         env:
           HAYI_API_ORIGIN: http://localhost:8091
           E2E_SERVER: start

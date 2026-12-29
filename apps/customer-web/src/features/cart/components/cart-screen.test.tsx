@@ -39,7 +39,7 @@ const store = (...lines: CartLine[]) => localStorage.setItem(cartKey("b-q1"), JS
 type Body = { lines: { ref: string; quantity: number }[]; at?: string };
 
 /** Answers resolve like the server would: 65.000 per hot latte, the oat one has a sold-out option. */
-function serveResolve() {
+function serveResolve(oatIssues: { code: string; optionItemId?: string; optionGroupId?: string }[] = [{ code: "OPTION_ITEM_SOLD_OUT", optionItemId: "i-oat" }]) {
   const bodies: Body[] = [];
   vi.stubGlobal(
     "fetch",
@@ -53,7 +53,7 @@ function serveResolve() {
         fingerprint: "f",
         lines: body.lines.map((l) =>
           l.ref === "l-oat"
-            ? { ref: l.ref, valid: false, normalizedOptionItemIds: ["i-oat"], unitPrice: 60000, lineTotal: 60000 * l.quantity, issues: [{ code: "OPTION_ITEM_SOLD_OUT", optionItemId: "i-oat" }] }
+            ? { ref: l.ref, valid: false, normalizedOptionItemIds: ["i-oat"], unitPrice: 60000, lineTotal: 60000 * l.quantity, issues: oatIssues }
             : { ref: l.ref, valid: true, normalizedOptionItemIds: [], unitPrice: 65000, lineTotal: 65000 * l.quantity, issues: [] },
         ),
       });
@@ -118,6 +118,21 @@ describe("Cart screen for a guest (D3a screen 4)", () => {
 
     await waitFor(() => expect(screen.queryByRole("article", { name: "Oat matcha latte" })).not.toBeInTheDocument());
     expect(await screen.findByRole("link", { name: "Tiếp tục đặt đơn" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["PRODUCT_SOLD_OUT", "Món này đang tạm hết. Bạn xoá món này để tiếp tục đặt đơn."],
+    ["PRODUCT_PAUSED", "Món này đang tạm ngưng bán. Bạn xoá món này để tiếp tục đặt đơn."],
+    ["REQUIRED_OPTION_GROUP_UNSATISFIABLE", "Món này đang tạm hết. Bạn xoá món này để tiếp tục đặt đơn."],
+  ])("a whole product that cannot be ordered (%s) offers only Xoá and blocks ordering (FE #167)", async (code, text) => {
+    serveResolve([{ code, ...(code === "REQUIRED_OPTION_GROUP_UNSATISFIABLE" && { optionGroupId: "g-milk" }) }]);
+    store(hot, oat);
+    renderCart();
+    const item = within(await screen.findByRole("article", { name: "Oat matcha latte" }));
+    expect(await item.findByText(text)).toBeInTheDocument();
+    expect(item.queryByRole("link", { name: "Sửa món" })).not.toBeInTheDocument();
+    expect(item.getByRole("button", { name: "Xoá Oat matcha latte" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Tiếp tục đặt đơn" })).toBeDisabled();
   });
 
   it("prices the cart at the chosen pickup time, else at the Branch's earliest pickup (FE #85)", async () => {
