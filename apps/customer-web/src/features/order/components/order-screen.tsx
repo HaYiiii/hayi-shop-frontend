@@ -4,14 +4,27 @@ import { formatVnd } from "@hayi/domain-utils";
 import { Button, Card, Skeleton, SkeletonGroup, StatusBadge, buttonVariants, cn, focusRing } from "@hayi/ui";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
+import type { ReactNode } from "react";
 import { errorCode, useCustomerApi } from "../../../lib/customer-api";
+import { usePublicApi } from "../../../lib/public-query";
 import { dayLabel } from "../../fulfillment/pickup-choice";
 import { meQuery } from "../../identity/api/session";
 import { orderQuery } from "../api/orders";
 import { type OrderDetail, orderSteps, statusText } from "../order-view";
 import { FALLBACK_POLL_MS, useOrderEvents } from "../use-order-events";
 import { paymentQuery } from "../../payment/api/payment";
-import { type CustomerPayment, type PayState, payState, payStep, payText, requiredNow } from "../../payment/payment-view";
+import {
+  type CustomerPayment,
+  type CustomerRefund,
+  isOpenRefund,
+  type PayState,
+  payState,
+  payStep,
+  payText,
+  refundMethodText,
+  refundText,
+  requiredNow,
+} from "../../payment/payment-view";
 import { CancelOrder } from "./cancel-order";
 
 interface OrderScreenProps {
@@ -31,9 +44,14 @@ export function OrderScreen({ orderId, placed = false }: OrderScreenProps) {
   const poll = stream === "live" ? false : FALLBACK_POLL_MS;
   const order = useQuery({ ...orderQuery(api, orderId, poll), enabled: Boolean(me.data) });
   const data = order.data;
-  // A QR order's prepayment (D3j screen 7d, API 05 §2).
+  // A QR order's prepayment (D3j screen 7d, API 05 §2), and the refunds of any order the shop took money for (D3k 7e).
   const finished = data?.status === "COMPLETED" || data?.status === "CANCELLED";
-  const payment = useQuery({ ...paymentQuery(api, orderId, finished ? false : poll), enabled: data?.payment.method === "MANUAL_QR_TRANSFER" });
+  const payment = useQuery({
+    ...paymentQuery(api, orderId),
+    // A finished order still moves while a refund is open (polled only while the stream is down).
+    refetchInterval: (query) => (!finished || query.state.data?.refunds.some(isOpenRefund) ? poll : false),
+    enabled: data?.payment.method === "MANUAL_QR_TRANSFER" || (data?.payment.paidAmount ?? 0) > 0,
+  });
 
   return (
     <div className="mx-auto grid min-h-dvh w-full max-w-content grid-rows-[auto_1fr] bg-cream">
@@ -98,7 +116,9 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
   const { fulfillment } = order;
   const slot = fulfillment.slotStart ? [fulfillment.slotStart, fulfillment.slotEnd].filter(Boolean).join(" – ") : "Sớm nhất";
   const tz = order.branch.timezone;
-  const pay = payment ? payState(payment) : null;
+  const pay = payment?.method === "MANUAL_QR_TRANSFER" ? payState(payment) : null;
+  const cancelled = order.status === "CANCELLED";
+  const cancelledAt = cancelled ? (order.timeline.findLast((t) => t.status === "CANCELLED")?.at ?? null) : null;
   const steps = orderSteps(order.status, order.timeline, payment && pay && order.status !== "CANCELLED" ? payStep(pay, payment, tz) : null);
   return (
     <>
@@ -111,13 +131,13 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
       <Card aria-labelledby="pickup-label" role="region" className="gap-1.5">
         <div className="flex items-center gap-2">
           <span id="pickup-label" className="text-body text-ink-muted">
-            Lấy lúc
+            {cancelled ? "Giờ lấy (đã huỷ)" : "Lấy lúc"}
           </span>
           <StatusBadge tone={status.tone} className="ml-auto">
             {status.label}
           </StatusBadge>
         </div>
-        <span className="text-display-lg font-semibold tabular-nums">{slot}</span>
+        <span className={cn("text-display-lg font-semibold tabular-nums", cancelled && "text-ink-muted line-through")}>{slot}</span>
         <span className="text-body font-medium break-words">{`${dayLabel(fulfillment.requestedDate)} · ${order.branch.name}`}</span>
       </Card>
 
@@ -131,10 +151,20 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
             <span className="tabular-nums">{formatVnd(order.payment.outstandingAmount)}</span>
           </p>
           <p className="text-body text-ink-muted">Đọc mã đơn ở quầy, trả tiền mặt hoặc thẻ khi nhận nước.</p>
+          {order.payment.refundedAmount > 0 ? (
+            <p className="flex justify-between gap-3 text-body">
+              <span className="text-ink-muted">Đã hoàn lại</span>
+              <b className="font-semibold tabular-nums">{formatVnd(order.payment.refundedAmount)}</b>
+            </p>
+          ) : null}
         </Card>
       ) : null}
 
       {payment && pay ? <QrPaymentCard payment={payment} state={pay} timeZone={tz} /> : null}
+
+      {payment && payment.refunds.length > 0 ? (
+        <RefundCard refunds={payment.refunds} branch={order.branch} cancelledAt={cancelledAt} timeZone={tz} />
+      ) : null}
 
       {order.status !== "CANCELLED" ? (
         <Card aria-labelledby="steps-label" role="region">
@@ -193,6 +223,14 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
 function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment; state: PayState; timeZone: string }) {
   const text = payText(state, payment, timeZone);
   const row = "flex justify-between gap-3 text-body";
+  // A cancelled order the customer paid for: what they paid and what came back (D3k screen 7e), not what to prepay.
+  const paidThenCancelled = state === "cancelled" && payment.paidAmount > 0;
+  const refunded = (
+    <p className={row}>
+      <span className="text-ink-muted">Đã hoàn lại</span>
+      <b className="font-semibold tabular-nums">{formatVnd(payment.refundedAmount)}</b>
+    </p>
+  );
   return (
     <Card aria-labelledby="qr-pay-label" role="region" className="gap-1.5">
       <div className="flex items-center gap-2">
@@ -203,6 +241,36 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
           {text.label}
         </StatusBadge>
       </div>
+      {paidThenCancelled ? (
+        <>
+          <p className={row}>
+            <span className="text-ink-muted">Bạn đã trả</span>
+            <b className="font-semibold tabular-nums">{formatVnd(payment.paidAmount)}</b>
+          </p>
+          {refunded}
+          <p className="text-body text-ink-muted">Đơn đã huỷ. Tiệm hoàn lại tiền bạn đã trả, xem mục Hoàn tiền.</p>
+        </>
+      ) : (
+        <QrPrepaymentRows payment={payment} state={state} text={text} refunded={payment.refundedAmount > 0 ? refunded : null} />
+      )}
+    </Card>
+  );
+}
+
+function QrPrepaymentRows({
+  payment,
+  state,
+  text,
+  refunded,
+}: {
+  payment: CustomerPayment;
+  state: PayState;
+  text: { note: string };
+  refunded: ReactNode;
+}) {
+  const row = "flex justify-between gap-3 text-body";
+  return (
+    <>
       <p className={row}>
         <span className="text-ink-muted">Cần trả trước</span>
         <b className="font-semibold tabular-nums">{formatVnd(requiredNow(payment))}</b>
@@ -211,6 +279,7 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
         <span className="text-ink-muted">Tiệm đã nhận</span>
         <b className="font-semibold tabular-nums">{formatVnd(payment.verifiedNetPaidAmount)}</b>
       </p>
+      {refunded}
       {state === "deposit" ? (
         <p className={row}>
           <span className="text-ink-muted">Trả tại quầy khi lấy</span>
@@ -226,6 +295,84 @@ function QrPaymentCard({ payment, state, timeZone }: { payment: CustomerPayment;
           Thanh toán ngay
         </Link>
       ) : null}
+    </>
+  );
+}
+
+/**
+ * D3k screen 7e: each refund of the order in plain words, its amount and how the money goes back. Staff reasons and
+ * names are not the customer's (API 05 §1 `CustomerRefund`). Announced when the shop moves it.
+ */
+function RefundCard({
+  refunds,
+  branch,
+  cancelledAt,
+  timeZone,
+}: {
+  refunds: CustomerRefund[];
+  branch: OrderDetail["branch"];
+  cancelledAt: string | null;
+  timeZone: string;
+}) {
+  const row = "flex justify-between gap-3 text-body";
+  const single = refunds.length === 1;
+  const texts = refunds.map((r) => refundText(r, { cancelledAt, timeZone }));
+  return (
+    <Card aria-labelledby="refund-label" role="region" aria-live="polite" className="gap-3">
+      <div className="flex items-center gap-2">
+        <h2 id="refund-label" className="text-body-lg font-semibold">
+          Hoàn tiền
+        </h2>
+        {single ? (
+          <StatusBadge tone={texts[0]!.tone} className="ml-auto">
+            {texts[0]!.label}
+          </StatusBadge>
+        ) : null}
+      </div>
+      {refunds.map((refund, i) => {
+        const text = texts[i]!;
+        return (
+          <div key={refund.refundId} className={cn("grid gap-1.5", !single && "border-t border-line pt-3 first-of-type:border-t-0 first-of-type:pt-0")}>
+            {single ? null : (
+              <div className="flex items-center gap-2">
+                <span className="text-body text-ink-muted tabular-nums" translate="no">
+                  {refund.refundCode}
+                </span>
+                <StatusBadge tone={text.tone} className="ml-auto">
+                  {text.label}
+                </StatusBadge>
+              </div>
+            )}
+            <p className={row}>
+              <span className="text-ink-muted">Số tiền hoàn</span>
+              <b className="font-semibold tabular-nums">{formatVnd(refund.amount)}</b>
+            </p>
+            <p className={row}>
+              <span className="text-ink-muted">Cách hoàn</span>
+              <span>{refundMethodText(refund.method)}</span>
+            </p>
+            <p className="text-body">{text.note}</p>
+          </div>
+        );
+      })}
+      {texts.some((t) => t.callShop) ? <CallShop branch={branch} /> : null}
     </Card>
+  );
+}
+
+/** "Gọi tiệm …" with the shop's phone from the public Branch (API 02 §1); nothing while it is unknown. */
+function CallShop({ branch }: { branch: OrderDetail["branch"] }) {
+  const publicApi = usePublicApi();
+  const shop = useQuery({
+    queryKey: ["branch", branch.branchId],
+    queryFn: async () => (await publicApi.GET("/branches/{branchId}", { params: { path: { branchId: branch.branchId } } })).data ?? null,
+    staleTime: 300_000,
+  });
+  const phone = shop.data?.phone;
+  if (!phone) return null;
+  return (
+    <a href={`tel:${phone}`} className={cn(buttonVariants({ variant: "outline", density: "touch", block: true }), "no-underline")}>
+      {`Gọi tiệm ${branch.name}`}
+    </a>
   );
 }

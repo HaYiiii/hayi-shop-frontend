@@ -45,7 +45,8 @@ const latest = (p: CustomerPayment) => p.transactions.at(-1);
 
 export function payState(p: CustomerPayment, now: Date = new Date()): PayState {
   if (p.settlementStatus === "CANCELLED" || p.settlementStatus === "REFUNDED") return "cancelled";
-  if (p.settlementStatus === "PAID") return "paid";
+  // Paid, then part of it went back (a refund on an order that goes on): nothing more to pay before pickup.
+  if (p.settlementStatus === "PAID" || p.settlementStatus === "PARTIALLY_REFUNDED") return "paid";
   if (prepaid(p)) return "deposit";
   if (p.transactions.some((t) => t.status === "CUSTOMER_REPORTED")) return "verifying";
   if (p.workflowState === "REVIEW_REQUIRED" || (p.paymentDueAt && now.getTime() >= Date.parse(p.paymentDueAt))) return "dueMissed";
@@ -75,6 +76,55 @@ export function payText(state: PayState, p: CustomerPayment, timeZone?: string):
       };
     case "cancelled":
       return { label: "Đã huỷ", tone: "neutral", note: "Đơn đã huỷ, không cần chuyển khoản." };
+  }
+}
+
+export type CustomerRefund = Schemas["CustomerRefund"];
+
+/** Still moving: the order screen keeps following the Payment while one of these is open. */
+export const isOpenRefund = (r: CustomerRefund) => r.status === "REQUESTED" || r.status === "APPROVED" || r.status === "PROCESSING";
+
+export const refundMethodText = (method: CustomerRefund["method"]) => (method === "CASH" ? "Tiền mặt tại quầy" : "Chuyển khoản lại");
+
+/**
+ * A refund in plain words for the customer (D3k screen 7e, API 05 §1). `cancelledAt` is when the order was cancelled,
+ * if it was: a refund the system made then may still change amount before the shop approves it (G6).
+ */
+export function refundText(
+  r: CustomerRefund,
+  { cancelledAt, timeZone }: { cancelledAt?: string | null; timeZone?: string } = {},
+): { label: string; tone: StatusBadgeTone; note: string; callShop: boolean } {
+  switch (r.status) {
+    case "REQUESTED":
+      return {
+        label: "Chờ tiệm xem",
+        tone: "warning",
+        note: cancelledAt
+          ? `Đơn đã huỷ lúc ${formatBranchTime(cancelledAt, timeZone)}. Tiệm đang xem yêu cầu hoàn tiền; số tiền có thể thay đổi theo chính sách hoàn tiền của tiệm.`
+          : "Tiệm đang xem yêu cầu hoàn tiền.",
+        callShop: false,
+      };
+    case "APPROVED":
+    case "PROCESSING":
+      return {
+        label: "Đang hoàn tiền",
+        tone: "info",
+        note: r.method === "CASH" ? "Tiệm đã duyệt, bạn nhận tiền mặt tại quầy." : "Tiệm đã duyệt và đang chuyển tiền lại cho bạn.",
+        callShop: false,
+      };
+    case "COMPLETED": {
+      const at = r.completedAt ? ` lúc ${formatBranchTime(r.completedAt, timeZone)}` : "";
+      return {
+        label: "Đã hoàn tiền",
+        tone: "success",
+        note: r.method === "CASH" ? `Tiệm đã hoàn tiền mặt${at}.` : `Tiệm đã hoàn tiền${at}. Tiền về tài khoản tuỳ ngân hàng của bạn.`,
+        callShop: false,
+      };
+    }
+    case "FAILED":
+      return { label: "Tiệm chưa hoàn được", tone: "warning", note: "Tiệm chưa chuyển được tiền và sẽ liên hệ bạn. Bạn cũng có thể gọi tiệm.", callShop: true };
+    case "CANCELLED":
+      return { label: "Không hoàn", tone: "neutral", note: "Tiệm đã huỷ yêu cầu hoàn tiền này. Gọi tiệm nếu bạn cần hỏi thêm.", callShop: true };
   }
 }
 
