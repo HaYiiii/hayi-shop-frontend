@@ -42,6 +42,31 @@ export function branchDaysFromToday(
   return Math.round((day(new Date(instant)) - day(now)) / 86_400_000);
 }
 
+/** How far the zone's wall clock is ahead of UTC at `instant`, in ms. */
+function zoneOffset(instant: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(new Date(instant));
+  const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((p) => p.type === type)?.value);
+  const wall = Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second"));
+  return wall - (instant - (instant % 1000));
+}
+
+/** A wall-clock day (`yyyy-MM-dd`) and time (`HH:mm`) in the branch timezone as a UTC instant (ISO-8601 with Z). */
+export function branchInstant(date: string, time: string, timeZone: string = DEFAULT_BRANCH_TIMEZONE): string {
+  const wall = Date.parse(`${date}T${time}:00Z`);
+  // Correct once more so a guess on the other side of a daylight-saving change lands right.
+  const first = wall - zoneOffset(wall, timeZone);
+  return new Date(wall - zoneOffset(first, timeZone)).toISOString();
+}
+
 /** Today's calendar date (`yyyy-MM-dd`) in the branch timezone. */
 export function todayInBranch(now: Date = new Date(), timeZone: string = DEFAULT_BRANCH_TIMEZONE): string {
   // en-CA formats dates as yyyy-MM-dd.

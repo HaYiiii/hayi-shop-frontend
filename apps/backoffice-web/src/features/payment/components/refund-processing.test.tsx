@@ -7,7 +7,8 @@ import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment, BranchRefund } from "../api/payment-review";
 import { aBranchPayment, aRefund, aTransaction } from "../test/payment-review";
-import { FakeSource, paymentChanged } from "../test/fake-source";
+import { FakeSource } from "../../../test/fake-source";
+import { paymentChanged } from "../test/events";
 
 const storage = vi.hoisted(() => ({
   put: vi.fn<(target: unknown, body: Blob, options: { onProgress?: (f: number) => void; signal?: AbortSignal }) => Promise<void>>(),

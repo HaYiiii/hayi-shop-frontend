@@ -1,6 +1,6 @@
 import { branchDaysFromToday, formatBranchDayMonth, formatBranchTime } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
-import type { SoldOutAffectedProduct, SoldOutProduct, SoldOutTargetType, SoldOutWorkspace } from "./api/sold-out";
+import type { SoldOutAffectedProduct, SoldOutProduct, SoldOutTarget, SoldOutTargetType, SoldOutWorkspace } from "./api/sold-out";
 
 /** What every level has in common (API 08 §3, BE #216). */
 type SoldOutState = Pick<SoldOutProduct, "state" | "soldOutUntil" | "reason" | "stockShortage" | "changedAt" | "changedBy">;
@@ -9,8 +9,14 @@ type SoldOutState = Pick<SoldOutProduct, "state" | "soldOutUntil" | "reason" | "
 export interface SoldOutRow extends SoldOutState {
   key: string;
   level: SoldOutTargetType;
+  /** What the row's actions apply to (API 08 §3). */
+  target: SoldOutTarget;
   name: string;
+  /** "size L" next to its Product, else the name: on action buttons. */
+  short: string;
   detail: string;
+  /** Products on sale using an option item; `null` for the other levels. */
+  affectedProductCount: number | null;
 }
 
 export const levels: { value: SoldOutTargetType; label: string }[] = [
@@ -44,22 +50,31 @@ export function soldOutRows(workspace: SoldOutWorkspace): SoldOutRow[] {
       ...state(o),
       key: `OPTION_ITEM:${o.optionItemId}`,
       level: "OPTION_ITEM" as const,
+      target: { type: "OPTION_ITEM" as const, id: o.optionItemId },
       name: o.name,
+      short: o.name,
       detail: withReason([`Nhóm ${o.optionGroupName}`, `${o.affectedProductCount} món dùng tuỳ chọn này`], o.reason),
+      affectedProductCount: o.affectedProductCount,
     })),
     ...workspace.variants.map((v) => ({
       ...state(v),
       key: `VARIANT:${v.variantId}`,
       level: "VARIANT" as const,
+      target: { type: "VARIANT" as const, id: v.variantId, productId: v.productId },
       name: `${v.productName} · Size ${v.variantName}`,
+      short: `size ${v.variantName}`,
       detail: withReason([], v.reason),
+      affectedProductCount: null,
     })),
     ...workspace.products.map((p) => ({
       ...state(p),
       key: `PRODUCT:${p.productId}`,
       level: "PRODUCT" as const,
+      target: { type: "PRODUCT" as const, id: p.productId },
       name: p.name,
+      short: p.name,
       detail: withReason([], p.reason),
+      affectedProductCount: null,
     })),
   ];
   return rows.sort((a, b) => {
@@ -77,10 +92,10 @@ export function levelCounts(rows: SoldOutRow[]): Record<"all" | SoldOutTargetTyp
   return { all: rows.length, PRODUCT: count("PRODUCT"), VARIANT: count("VARIANT"), OPTION_ITEM: count("OPTION_ITEM") };
 }
 
-/** "17:00" today, else "09:00 16/12". */
+/** "17:00" today, else "16/12 09:00" (day first, like `changedText`). */
 function timeOn(instant: string, now: Date): string {
   const time = formatBranchTime(instant);
-  return branchDaysFromToday(instant, now) === 0 ? time : `${time} ${formatBranchDayMonth(instant)}`;
+  return branchDaysFromToday(instant, now) === 0 ? time : `${formatBranchDayMonth(instant)} ${time}`;
 }
 
 export function stateBadge(row: Pick<SoldOutState, "state" | "soldOutUntil">, now: Date): { label: string; tone: StatusBadgeTone } {
@@ -133,6 +148,14 @@ export function liveNotice(previous: SoldOutRow[] | undefined, rows: SoldOutRow[
   }
   const newest = rows.find((r) => r.changedAt);
   if (!newest?.changedAt || branchDaysFromToday(newest.changedAt, now) !== 0) return null;
-  const verb = newest.state === "PAUSED" ? "tạm ngưng" : "báo hết";
-  return `${formatBranchTime(newest.changedAt)} ${newest.changedBy ?? "Nhân viên"} vừa ${verb} ${newest.name}`;
+  const before = previous?.find((p) => p.key === newest.key);
+  const what =
+    before?.soldOutUntil && newest.soldOutUntil && before.state === "SOLD_OUT" && newest.state === "SOLD_OUT" && before.soldOutUntil !== newest.soldOutUntil
+      ? `gia hạn ${newest.name} đến ${timeOn(newest.soldOutUntil, now)}`
+      : `${newest.state === "PAUSED" ? "tạm ngưng" : "báo hết"} ${newest.name}`;
+  const recent = now.getTime() - Date.parse(newest.changedAt) <= RECENT_MS;
+  return `${formatBranchTime(newest.changedAt)} ${newest.changedBy ?? "Nhân viên"} ${recent ? "vừa" : "đã"} ${what}`;
 }
+
+/** A change is "vừa" (just now) for this long; an older one, seen on first load, is "đã". */
+const RECENT_MS = 30 * 60_000;
