@@ -2033,7 +2033,7 @@ export interface paths {
         /**
          * Cancel many Orders
          * @description Bulk `cancel` (`ORDER_CANCEL`; after `PREPARING` each Order also needs `ORDER_CANCEL_PRIVILEGED` and a `reason`,
-         *     as the single command); as `bulk/confirm`. An Order holding verified money fails with `ORDER_CANCEL_REFUND_REQUIRED` (Decision BI13). Requires `X-CSRF-Token`.
+         *     as the single command); as `bulk/confirm`. An Order holding verified money is cancelled with a system Refund `REQUESTED`, as the single command (Decision G6). Requires `X-CSRF-Token`.
          */
         post: operations["bulkCancelBranchOrders"];
         delete?: never;
@@ -2162,7 +2162,7 @@ export interface paths {
          *     (missing → `422 CANCEL_REASON_REQUIRED`). Once `PREPARING` or `READY` it is exceptional: `ORDER_CANCEL_PRIVILEGED`
          *     (missing → `403 PERMISSION_DENIED`) and a `reason` (missing → `422 CANCEL_REASON_REQUIRED`). Same consequences as
          *     T5: the slot is released, a Payment with nothing collected becomes `CANCELLED`, `OrderCancelled` is published.
-         *     Audited. `COMPLETED` / `CANCELLED` → `409 ORDER_INVALID_TRANSITION`; an Order whose Payment holds verified money → `409 ORDER_CANCEL_REFUND_REQUIRED` until S8 Refunds (Decision BI13). Requires `X-CSRF-Token`.
+         *     Audited. `COMPLETED` / `CANCELLED` → `409 ORDER_INVALID_TRANSITION`; when its Payment holds verified money, the Payment becomes `CANCELLED` and the system requests a Refund of all of it (`REQUESTED`, `reasonCode = ORDER_CANCELLED`) in the same transaction, for Staff to adjust and approve (Decision G6, BK5). Requires `X-CSRF-Token`.
          */
         post: operations["cancelBranchOrder"];
         delete?: never;
@@ -2603,14 +2603,15 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * Staff change the amount of a Refund still asked for
+         * Staff change the amount or the method of a Refund still asked for
          * @description `REFUND_APPROVE` at the Branch **with a fresh step-up** (API 01-security §7.3: the permission is **S**, missing →
-         *     `403 STEP_UP_REQUIRED`; API 05 §3.4, Decision G6). Only a `REQUESTED` Refund → else
-         *     `409 REFUND_INVALID_TRANSITION`. The new `amount` must fit the refundable amount besides the Refund's own share
+         *     `403 STEP_UP_REQUIRED`; API 05 §3.4, Decisions G6, BK9). Only a `REQUESTED` Refund → else
+         *     `409 REFUND_INVALID_TRANSITION`. Changes `amount`, `method` or both (at least one → else `400` `amount`
+         *     `REQUIRED`). The new `amount` must fit the refundable amount besides the Refund's own share
          *     (`verifiedNetPaidAmount` − the other open refunds) → else `422 REFUND_AMOUNT_EXCEEDS_REFUNDABLE`, e.g. to keep
          *     part of the money of a cancelled Order. `adjustReason` is required (1–500 after trimming) → else `400`.
-         *     Audited (`REFUND_ADJUST`, old and new amount); signals `payment.changed`. Requires `X-CSRF-Token`;
-         *     `Idempotency-Key` optional.
+         *     Audited (`REFUND_ADJUST`, old and new `amount` / `method`); signals `payment.changed`. Requires `X-CSRF-Token`;
+         *     `Idempotency-Key` optional; `If-Match` optional on the Payment version (BE #205).
          */
         patch: operations["adjustRefund"];
         trace?: never;
@@ -2635,7 +2636,8 @@ export interface paths {
          *     `403 STEP_UP_REQUIRED`. `REQUESTED` → `APPROVED` with who and when; any other status →
          *     `409 REFUND_INVALID_TRANSITION`. The requester may approve their own Refund (Decision G7), still with step-up;
          *     the audit then says `selfApproved: true`. Nothing is paid back yet. Audited (`REFUND_APPROVE`); signals
-         *     `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional.
+         *     `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional. Send `If-Match` with the Payment
+         *     version the approver saw (BE #205): an adjust since then → `412 VERSION_CONFLICT`, nothing approved.
          */
         post: operations["approveRefund"];
         delete?: never;
@@ -2662,9 +2664,10 @@ export interface paths {
          * A manager turns a Refund request down
          * @description `REFUND_APPROVE` at the Branch **with a fresh step-up** (API 01-security §7.3, missing →
          *     `403 STEP_UP_REQUIRED`; API 05 §3.4). `REQUESTED` → `CANCELLED`; its amount is refundable again. Any
-         *     other status → `409 REFUND_INVALID_TRANSITION`. `reason` is required (1–500 after trimming) → else `400`.
+         *     other status → `409 REFUND_INVALID_TRANSITION`; so is a Refund the system requested when the Order was
+         *     cancelled (`reasonCode = ORDER_CANCELLED`, Decision BK5): adjust its amount instead. `reason` is required (1–500 after trimming) → else `400`.
          *     Audited (`REFUND_REJECT`, with the reason); signals `payment.changed`. Requires `X-CSRF-Token`;
-         *     `Idempotency-Key` optional.
+         *     `Idempotency-Key` optional; `If-Match` optional on the Payment version (BE #205).
          */
         post: operations["rejectRefund"];
         delete?: never;
@@ -2691,7 +2694,8 @@ export interface paths {
          * Staff start paying a Refund back
          * @description `REFUND_PROCESS` at the Branch (API 05 §3.4, Decision BK7). `APPROVED` → `PROCESSING`; any other status →
          *     `409 REFUND_INVALID_TRANSITION`. The amount stays promised (open). Audited (`REFUND_START_PROCESSING`);
-         *     the Payment `version` moves; signals `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional.
+         *     the Payment `version` moves; signals `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional;
+         *     `If-Match` optional on the Payment version (BE #205).
          */
         post: operations["startRefundProcessing"];
         delete?: never;
@@ -2724,7 +2728,7 @@ export interface paths {
          *     `evidenceObjectId` `NOT_USABLE`. `providerReference` (≤ 128, trimmed) is required for
          *     `MANUAL_BANK_TRANSFER` (`REQUIRED`), optional for `CASH`. Audited (`REFUND_COMPLETE`); writes
          *     `RefundCompleted`; the Payment `version` moves; signals `payment.changed`. Requires `X-CSRF-Token` and
-         *     `Idempotency-Key`.
+         *     `Idempotency-Key`; `If-Match` optional on the Payment version (BE #205).
          */
         post: operations["completeRefund"];
         delete?: never;
@@ -2752,7 +2756,8 @@ export interface paths {
          * @description `REFUND_PROCESS` at the Branch (API 05 §3.4, Decision BK7). `PROCESSING` → `FAILED`, final; its amount is
          *     refundable again (a new Refund may be requested). Any other status → `409 REFUND_INVALID_TRANSITION`.
          *     `reason` is required (1–500 after trimming) → else `400`. Audited (`REFUND_FAIL`, with the reason); the
-         *     Payment `version` moves; signals `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional.
+         *     Payment `version` moves; signals `payment.changed`. Requires `X-CSRF-Token`; `Idempotency-Key` optional;
+         *     `If-Match` optional on the Payment version (BE #205).
          */
         post: operations["failRefund"];
         delete?: never;
@@ -3111,13 +3116,16 @@ export interface components {
             refundId: string;
             payment: components["schemas"]["BranchPayment"];
         };
+        /** @description At least one of `amount` and `method` (Decision BK9); neither → `400` `amount` `REQUIRED`. */
         AdjustRefundRequest: {
             /**
              * Format: int64
-             * @description VND; ≤ verifiedNetPaidAmount − the other open refunds.
+             * @description VND; ≤ verifiedNetPaidAmount − the other open refunds. Omitted / null → unchanged.
              */
-            amount: number;
-            /** @description Why the amount changes; trimmed. */
+            amount?: number | null;
+            /** @description How the money goes back (BK2). Omitted / null → unchanged. */
+            method?: components["schemas"]["RefundMethod"] | null;
+            /** @description Why the Refund changes; trimmed. */
             adjustReason: string;
         };
         RejectRefundRequest: {
@@ -8807,7 +8815,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `ORDER_CANCEL_REFUND_REQUIRED`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `ORDER_INVALID_TRANSITION` with `currentStatus`, `CONCURRENT_MODIFICATION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9574,6 +9582,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
                 /**
@@ -9599,9 +9609,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Refund and the Payment after the change. */
+            /** @description The Refund and the Payment after the change; the `ETag` is the Payment version (BE */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9620,7 +9631,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `REFUND_INVALID_TRANSITION`, `CONCURRENT_MODIFICATION` (no `If-Match`, Decision O5), `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9629,6 +9640,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            412: components["responses"]["VersionConflict"];
             /** @description `REFUND_AMOUNT_EXCEEDS_REFUNDABLE` with `refundableAmount` and `requestedAmount` (BE #200) */
             422: {
                 headers: {
@@ -9644,6 +9656,8 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
                 /**
@@ -9665,9 +9679,10 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Refund and the Payment after the change. */
+            /** @description The Refund and the Payment after the change; the `ETag` is the Payment version (BE */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9693,7 +9708,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `REFUND_INVALID_TRANSITION`, `CONCURRENT_MODIFICATION` (no `If-Match`, Decision O5), `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9702,12 +9717,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            412: components["responses"]["VersionConflict"];
         };
     };
     rejectRefund: {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
                 /**
@@ -9733,9 +9751,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Refund and the Payment after the change. */
+            /** @description The Refund and the Payment after the change; the `ETag` is the Payment version (BE */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9754,7 +9773,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `REFUND_INVALID_TRANSITION`, `CONCURRENT_MODIFICATION` (no `If-Match`, Decision O5), `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9763,12 +9782,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            412: components["responses"]["VersionConflict"];
         };
     };
     startRefundProcessing: {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
                 /**
@@ -9790,9 +9812,10 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The Refund and the Payment after the change. */
+            /** @description The Refund and the Payment after the change; the `ETag` is the Payment version (BE */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9810,7 +9833,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `REFUND_INVALID_TRANSITION`, `CONCURRENT_MODIFICATION` (no `If-Match`, Decision O5), `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9819,12 +9842,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            412: components["responses"]["VersionConflict"];
         };
     };
     completeRefund: {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
                 /**
@@ -9850,9 +9876,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Refund and the Payment after the change. */
+            /** @description The Refund and the Payment after the change; the `ETag` is the Payment version (BE */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9871,7 +9898,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `REFUND_INVALID_TRANSITION`, `CONCURRENT_MODIFICATION` (no `If-Match`, Decision O5), `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9880,12 +9907,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            412: components["responses"]["VersionConflict"];
         };
     };
     failRefund: {
         parameters: {
             query?: never;
             header?: {
+                /** @description Optional on commands (API README §8): when sent, a version other than the current one → `412 VERSION_CONFLICT`. */
+                "If-Match"?: components["parameters"]["IfMatchOptional"];
                 /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
                 "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
                 /**
@@ -9911,9 +9941,10 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The Refund and the Payment after the change. */
+            /** @description The Refund and the Payment after the change; the `ETag` is the Payment version (BE */
             200: {
                 headers: {
+                    ETag: components["headers"]["ETag"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -9932,7 +9963,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `REFUND_INVALID_TRANSITION`, `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
+            /** @description `REFUND_INVALID_TRANSITION`, `CONCURRENT_MODIFICATION` (no `If-Match`, Decision O5), `IDEMPOTENCY_KEY_REUSED` or `IDEMPOTENCY_IN_PROGRESS` */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9941,6 +9972,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+            412: components["responses"]["VersionConflict"];
         };
     };
     getTransactionEvidence: {

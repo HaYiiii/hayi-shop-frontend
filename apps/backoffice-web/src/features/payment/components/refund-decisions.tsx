@@ -132,7 +132,7 @@ function AdjustForm({ refund, busy, failure, onDecide }: DecisionDialogProps) {
       </Field.Root>
       <ReasonField label="Lý do sửa" value={draft.reason} error={reasonError} onChange={(reason) => change({ reason }, "reason")} />
       {failure && !failure.field ? <FormAlert tone="danger">{failure.text}</FormAlert> : null}
-      <Actions busy={busy} submit={parsed.ok ? `Lưu số tiền ${formatVnd(parsed.body.amount)}` : "Lưu số tiền"} />
+      <Actions busy={busy} submit={parsed.ok && parsed.body.amount ? `Lưu số tiền ${formatVnd(parsed.body.amount)}` : "Lưu số tiền"} />
     </form>
   );
 }
