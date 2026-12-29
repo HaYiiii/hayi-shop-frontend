@@ -135,7 +135,7 @@ function QueueScreen({ branchId, filters, onFiltersChange }: PaymentQueueProps) 
 
 function QueueRow({ item, branchId, now }: { item: PaymentReviewItem; branchId: string; now: Date }) {
   const reported = reportedText(item);
-  const refund = item.openRefund ? openRefundText(item.openRefund) : null;
+  const refund = item.openRefund ? openRefundText(item.openRefund, now) : null;
   const due = dueText(item.paymentDueAt, now, item.labels.includes("STAFF_HOLD"));
   const otherDay = item.requestedDate !== todayInBranch(now);
   return (
