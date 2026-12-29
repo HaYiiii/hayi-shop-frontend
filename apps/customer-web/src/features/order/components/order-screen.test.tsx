@@ -482,6 +482,30 @@ describe("Order screen, refunds (D3k screen 7e, FE #148, API 05 §1)", () => {
       expect(pay.queryByText(/Gọi tiệm|Đơn đã huỷ\./)).not.toBeInTheDocument();
     });
 
+    it("the cancel dialog names what was paid, not paid less refunded, and never says nothing was paid when it was", async () => {
+      const partRefunded = anOrder({
+        allowedActions: ["CANCEL"],
+        payment: { paymentId: "p-1", method: "MANUAL_QR_TRANSFER", settlementStatus: "PARTIALLY_REFUNDED", workflowState: "NONE", payableAmount: 115000, paidAmount: 115000, refundedAmount: 20000, outstandingAmount: 0 },
+      });
+      serveBoth(() => partRefunded, () => paidQr({ settlementStatus: "PARTIALLY_REFUNDED", refundedAmount: 20000, verifiedNetPaidAmount: 95000 }));
+      const user = userEvent.setup();
+      const { unmount } = renderOrder();
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      expect(within(screen.getByRole("dialog")).getByText(/Bạn đã trả 115\.000\s₫:/)).toBeInTheDocument();
+      unmount();
+
+      const refundedAtStore = anOrder({
+        allowedActions: ["CANCEL"],
+        payment: { paymentId: "p-1", method: "PAY_AT_STORE", settlementStatus: "REFUNDED", workflowState: "NONE", payableAmount: 110000, paidAmount: 110000, refundedAmount: 110000, outstandingAmount: 0 },
+      });
+      serveBoth(() => refundedAtStore, () => paidQr({ method: "PAY_AT_STORE", settlementStatus: "REFUNDED", paidAmount: 110000, refundedAmount: 110000, verifiedNetPaidAmount: 0 }));
+      renderOrder();
+      await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
+      const dialog = within(screen.getByRole("dialog"));
+      expect(dialog.queryByText(/bạn chưa trả gì/)).not.toBeInTheDocument();
+      expect(dialog.queryByText(/hoàn lại tiền/)).not.toBeInTheDocument();
+    });
+
     it("after a self-cancel with the stream down, the Payment reloads and its refund shows", async () => {
       let order = anOrder({
         allowedActions: ["CANCEL"],
@@ -508,10 +532,10 @@ describe("Order screen, refunds (D3k screen 7e, FE #148, API 05 §1)", () => {
       await user.click(await screen.findByRole("button", { name: "Huỷ đơn" }));
       const dialog = within(screen.getByRole("dialog"));
       // G6: cancelling a paid order creates a refund of what was paid (FE #147).
-      expect(dialog.getByText(/^Khung giờ .* sẽ được nhả cho người khác\. Bạn đã trả 115\.000\s₫: huỷ đơn thì tiệm sẽ xem và hoàn lại tiền cho bạn\.$/)).toBeInTheDocument();
+      expect(dialog.getByText(/^Khung giờ .* sẽ được nhả cho người khác\. Bạn đã trả 115\.000\s₫: huỷ đơn thì tiệm sẽ xem và hoàn lại tiền cho bạn, theo chính sách hoàn tiền của tiệm\.$/)).toBeInTheDocument();
       await user.click(dialog.getByRole("radio", { name: "Lý do khác" }));
       await user.click(dialog.getByRole("button", { name: "Huỷ đơn" }));
-      expect(await within(screen.getByRole("dialog")).findByText("Tiệm sẽ hoàn lại tiền cho bạn. Theo dõi ở mục Hoàn tiền của đơn.")).toBeInTheDocument();
+      expect(await within(screen.getByRole("dialog")).findByText("Tiệm sẽ xem và hoàn lại tiền cho bạn. Theo dõi ở mục Hoàn tiền của đơn.")).toBeInTheDocument();
 
       expect(await within(await screen.findByRole("region", { name: "Hoàn tiền" })).findByText("Chờ tiệm xem")).toBeInTheDocument();
     });

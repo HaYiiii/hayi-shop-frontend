@@ -172,18 +172,32 @@ export function isPrivilegedCancel(status: OrderStatus): boolean {
   return status === "PREPARING" || status === "READY";
 }
 
-/**
- * The money a cancel would give back (Decision G6: cancelling an Order the shop holds verified money for creates a
- * Refund of it, API 04 §2): what was paid less what was already refunded, as the server's summary states them.
- * `null` when the shop holds nothing, so the cancel is the plain one.
- */
-export function cancelRefund(payment: { paidAmount: number; refundedAmount: number; payableAmount: number }): CancelRefund | null {
-  const amount = payment.paidAmount - payment.refundedAmount;
-  return amount > 0 ? { amount, deposit: payment.paidAmount < payment.payableAmount } : null;
+/** The shop holds verified money for the Order, so cancelling it creates a Refund (Decision G6). */
+export function holdsMoney(settlementStatus: SettlementStatus): boolean {
+  return settlementStatus === "PAID" || settlementStatus === "PARTIALLY_PAID" || settlementStatus === "PARTIALLY_REFUNDED";
 }
 
-export interface CancelRefund {
-  amount: number;
-  /** Only part was paid ahead (a deposit). */
-  deposit: boolean;
+/**
+ * What cancelling an Order the shop holds money for will refund (G6). The amount is the Payment's `refundableAmount`
+ * (verified net paid less the open refunds, API 05 §3.4; never computed here); none is created when it is 0. Without
+ * the Payment (no PAYMENT_VIEW, not loaded, failed) the dialog explains it without an amount.
+ */
+export function cancelRefund(
+  payment: { verifiedNetPaidAmount: number; refundableAmount: number; settlementStatus: SettlementStatus } | undefined,
+): CancelRefund {
+  if (!payment) return { kind: "unknown" };
+  if (payment.refundableAmount === 0) return { kind: "covered", held: payment.verifiedNetPaidAmount };
+  return { kind: "amount", held: payment.verifiedNetPaidAmount, amount: payment.refundableAmount, deposit: payment.settlementStatus === "PARTIALLY_PAID" };
+}
+
+export type CancelRefund =
+  | { kind: "amount"; held: number; amount: number; deposit: boolean }
+  /** Open refunds already cover all the money: the cancel creates none. */
+  | { kind: "covered"; held: number }
+  | { kind: "unknown" };
+
+/** The sentence added to "Đã huỷ đơn …" once the cancel went through. */
+export function cancelRefundDone(refund: CancelRefund | null, format: (amount: number) => string): string {
+  if (!refund || refund.kind === "covered") return "";
+  return refund.kind === "amount" ? ` Hệ thống đã tạo yêu cầu hoàn ${format(refund.amount)}.` : " Hệ thống tạo yêu cầu hoàn cho phần tiền chưa hoàn.";
 }

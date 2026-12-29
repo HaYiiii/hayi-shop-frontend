@@ -108,10 +108,7 @@ export function CancelDialog({ orderCode, status, busy, error, onCancel, refund 
         )}
         {refund ? (
           <p role="note" className="rounded-md bg-info-soft p-3 text-label font-medium text-info">
-            Tiệm đã nhận <strong className="tabular-nums">{formatVnd(refund.amount)}</strong>
-            {refund.deposit ? " (tiền cọc)" : ""}. Huỷ đơn sẽ tạo yêu cầu hoàn{" "}
-            <strong className="tabular-nums">{formatVnd(refund.amount)}</strong>, chờ người có quyền duyệt. Tiền chưa chuyển lại
-            cho khách ngay.
+            <CancelRefundNote refund={refund} />
           </p>
         ) : null}
         <fieldset className="grid gap-2">
@@ -149,12 +146,32 @@ export function CancelDialog({ orderCode, status, busy, error, onCancel, refund 
             <Button variant="outline">Giữ đơn</Button>
           </Dialog.Close>
           <Button type="submit" variant="danger" busy={busy}>
-            {refund ? "Huỷ đơn và tạo hoàn tiền" : "Huỷ đơn"}
+            {refund && refund.kind !== "covered" ? "Huỷ đơn và tạo hoàn tiền" : "Huỷ đơn"}
           </Button>
         </Dialog.Actions>
       </form>
     </Dialog.Content>
   );
+}
+
+/** D3k OrderCancelPaid: what cancelling does with the money the shop holds (G6, API 05 §3.4). */
+function CancelRefundNote({ refund }: { refund: CancelRefund }) {
+  const money = (amount: number) => <strong className="tabular-nums">{formatVnd(amount)}</strong>;
+  const after = " Tiền chưa chuyển lại cho khách ngay.";
+  switch (refund.kind) {
+    case "unknown":
+      return <>Đơn đã có tiền được xác minh. Huỷ đơn sẽ tạo yêu cầu hoàn phần tiền chưa hoàn, chờ người có quyền duyệt.{after}</>;
+    case "covered":
+      return <>Tiệm đã nhận {money(refund.held)} và đã có yêu cầu hoàn cho toàn bộ số tiền này. Huỷ đơn không tạo thêm yêu cầu hoàn.</>;
+    case "amount":
+      return (
+        <>
+          Tiệm đã nhận {money(refund.held)}
+          {refund.deposit ? " (tiền cọc)" : ""}. Huỷ đơn sẽ tạo yêu cầu hoàn {money(refund.amount)}
+          {refund.amount < refund.held ? " (phần chưa có yêu cầu hoàn)" : ""}, chờ người có quyền duyệt.{after}
+        </>
+      );
+  }
 }
 
 interface OverrideDialogProps {
