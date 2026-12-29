@@ -283,6 +283,9 @@ function FailForm({ refund, busy, failure, onDecide }: ProcessDialogProps) {
   );
 }
 
+/** The button that asked for the link is gone once it shows: keyboard focus moves to the link, once (a stable ref). */
+const focusOnMount = (node: HTMLAnchorElement | null) => node?.focus();
+
 interface RefundEvidenceLinkProps {
   branchId: string;
   paymentId: string;
@@ -303,12 +306,24 @@ export function RefundEvidenceLink({ branchId, paymentId, refundId }: RefundEvid
         Xem chứng từ
       </Button>
     );
-  if (link.error)
+  if (link.error && !link.data) {
+    if (errorCode(link.error) === "PAYMENT_EVIDENCE_NOT_FOUND")
+      return (
+        <span role="alert" className="text-caption text-danger">
+          Không còn chứng từ cho hoàn tiền này.
+        </span>
+      );
     return (
-      <span role="alert" className="text-caption text-danger">
-        {errorCode(link.error) === "PAYMENT_EVIDENCE_NOT_FOUND" ? "Không còn chứng từ cho hoàn tiền này." : "Chưa mở được chứng từ. Thử lại sau ít phút."}
+      <span className="flex flex-wrap items-center gap-2">
+        <span role="alert" className="text-caption text-danger">
+          Chưa mở được chứng từ.
+        </span>
+        <Button variant="outline" density="compact" busy={link.isFetching} onClick={() => void link.refetch()}>
+          Thử lại
+        </Button>
       </span>
     );
+  }
   if (!link.data)
     return (
       <span role="status" className="text-caption text-ink-muted">
@@ -317,6 +332,7 @@ export function RefundEvidenceLink({ branchId, paymentId, refundId }: RefundEvid
     );
   return (
     <a
+      ref={focusOnMount}
       href={link.data.url}
       target="_blank"
       rel="noreferrer"

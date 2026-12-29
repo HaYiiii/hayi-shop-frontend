@@ -368,3 +368,22 @@ describe("A shown refund evidence link and the Branch stream", () => {
     expect(api.calls.filter((c) => c.route === evidenceRoute)).toHaveLength(1);
   });
 });
+
+describe("Refund evidence link failures", () => {
+  it("offers Thử lại after a network or server error, then moves focus to the link", async () => {
+    let fail = true;
+    const { user } = open(cashier, () => paid([processing({ status: "COMPLETED", completedAt: "2026-12-15T05:58:00Z", hasEvidence: true })]), {
+      [evidenceRoute]: () =>
+        fail ? problem(503, "SERVICE_UNAVAILABLE") : json({ url: "https://storage.test/refund/r-1.png?sig=2", expiresAt: new Date(Date.now() + 5 * 60_000).toISOString() }),
+    });
+    const row = await refundRow();
+    await user.click(row.getByRole("button", { name: "Xem chứng từ" }));
+    expect(await row.findByText("Chưa mở được chứng từ.")).toBeInTheDocument();
+
+    fail = false;
+    await user.click(row.getByRole("button", { name: "Thử lại" }));
+    const link = await row.findByRole("link", { name: /Mở chứng từ/ });
+    expect(link).toHaveAttribute("href", "https://storage.test/refund/r-1.png?sig=2");
+    expect(link).toHaveFocus();
+  });
+});
