@@ -262,7 +262,15 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
       const { providerReference } = request.postDataJSON() as { providerReference: string | null };
       const done = { ...refundNow(), status: "COMPLETED", providerReference, completedAt: at(0) };
       // BK6: part of the verified amount went back.
-      current = { ...current, refunds: [done], refundedAmount: done.amount, settlementStatus: "PARTIALLY_REFUNDED", refundableAmount: 115000 - done.amount };
+      current = {
+        ...current,
+        refunds: [done],
+        refundedAmount: done.amount,
+        // ERD 09: SUCCEEDED − COMPLETED refunds.
+        verifiedNetPaidAmount: 115000 - done.amount,
+        settlementStatus: "PARTIALLY_REFUNDED",
+        refundableAmount: 115000 - done.amount,
+      };
       return route.fulfill({ json: { refundId: "r-1", payment: current } });
     }
     if (key === "POST /uploads") {

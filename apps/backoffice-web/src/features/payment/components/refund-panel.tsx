@@ -231,12 +231,13 @@ export function RefundPanel({ branchId, payment }: RefundPanelProps) {
         </div>
       ) : null}
       {payment.refunds.length ? (
-        <Table.Root aria-label="Các hoàn tiền">
+        // Tighter cells so a row with the processing actions fits the panel at 1280 px (PR #162 review).
+        <Table.Root aria-label="Các hoàn tiền" className="[&_td]:px-2.5 [&_th]:px-2.5">
           <Table.Head>
             <Table.Row>
               <Table.HeaderCell>Mã</Table.HeaderCell>
               <Table.HeaderCell numeric>Số tiền</Table.HeaderCell>
-              <Table.HeaderCell>Cách hoàn · lý do</Table.HeaderCell>
+              <Table.HeaderCell className="whitespace-normal">Cách hoàn · lý do</Table.HeaderCell>
               <Table.HeaderCell>Trạng thái</Table.HeaderCell>
               {canDecide || canProcess ? <Table.HeaderCell>Thao tác</Table.HeaderCell> : null}
             </Table.Row>
@@ -367,7 +368,7 @@ function RefundRow({ refund, actions, onDecide, onProcess }: RefundRowProps) {
       </Table.Cell>
       <Table.Cell numeric>{formatVnd(refund.amount)}</Table.Cell>
       <Table.Cell>
-        <span className="block whitespace-nowrap">{refundMethod(refund.method)}</span>
+        <span className="block">{refundMethod(refund.method)}</span>
         <span className="block text-caption break-words text-ink-muted">{refund.reasonText ? `${reason} · “${refund.reasonText}”` : reason}</span>
       </Table.Cell>
       <Table.Cell>
