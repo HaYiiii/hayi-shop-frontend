@@ -28,7 +28,7 @@ const HomeIcon = (
 
 interface BranchSwitcherProps {
   me: Me;
-  /** Names and statuses of the Branches in `me` (`GET /branches`). */
+  /** Names and statuses of the Branches (`GET /branches`); for a STORE role also the Branches it can pick. */
   branches: BranchNames;
   scope: Scope;
   onScopeChange: (scope: Scope) => void;
@@ -36,7 +36,7 @@ interface BranchSwitcherProps {
 
 /** Header control for the working scope (Staff Operations §16.2); always shows the current scope. */
 export function BranchSwitcher({ me, branches, scope, onScopeChange }: BranchSwitcherProps) {
-  const options = scopeOptions(me);
+  const options = scopeOptions(me, branches);
   if (options.length <= 1) {
     return (
       <p className="flex h-control-default items-center gap-2.5 px-3 text-body font-medium">

@@ -50,6 +50,39 @@ describe("workspace scope (Staff Operations §16.2, Decision M4)", () => {
     expect(initialScope(owner, null)).toEqual({ kind: "store" });
   });
 
+  describe("a STORE role picks any Branch of GET /branches (§16.2, #187)", () => {
+    const all: BranchDirectory = new Map([
+      ["b-q1", { name: "Quận 1 · Lê Lợi", status: null }],
+      ["b-q7", { name: "Quận 7", status: { label: "Tạm ngưng", tone: "warning" } }],
+    ]);
+
+    it("lists the whole store, then every Branch, assigned ones first", () => {
+      expect(scopeOptions(owner, all)).toEqual([{ kind: "store" }, { kind: "branch", branchId: "b-q1" }, { kind: "branch", branchId: "b-q7" }]);
+      const withQ7 = { ...owner, branches: [{ branchId: "b-q7", roles: ["MANAGER"], permissions: ["ORDER_VIEW"] }] };
+      expect(scopeOptions(withQ7, all)).toEqual([{ kind: "store" }, { kind: "branch", branchId: "b-q7" }, { kind: "branch", branchId: "b-q1" }]);
+    });
+
+    it("lists only the store scope until the directory has loaded", () => {
+      expect(scopeOptions(owner, "loading")).toEqual([{ kind: "store" }]);
+      expect(scopeOptions(owner, "failed")).toEqual([{ kind: "store" }]);
+    });
+
+    it("a Manager still gets only assigned Branches", () => {
+      expect(scopeOptions(manager, all).map((s) => (s.kind === "branch" ? s.branchId : s.kind))).toEqual(["b-q1", "b-q3"]);
+    });
+
+    it("keeps the remembered Branch: while loading (STORE permissions apply anywhere), then while it is listed", () => {
+      expect(initialScope(owner, "b-q7", "loading")).toEqual({ kind: "branch", branchId: "b-q7" });
+      expect(initialScope(owner, "b-q7", "failed")).toEqual({ kind: "branch", branchId: "b-q7" });
+      expect(initialScope(owner, "b-q7", all)).toEqual({ kind: "branch", branchId: "b-q7" });
+      expect(initialScope(owner, "b-gone", all)).toEqual({ kind: "store" });
+    });
+
+    it("a Manager's remembered Branch is never kept on trust", () => {
+      expect(initialScope(manager, "b-gone", "loading")).toEqual({ kind: "branch", branchId: "b-q1" });
+    });
+  });
+
   it("has no scope when the user has no role anywhere", () => {
     expect(initialScope({ ...manager, branches: [] }, null)).toBeNull();
   });

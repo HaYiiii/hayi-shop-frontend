@@ -31,10 +31,18 @@ export function scopeLabel(scope: Scope, branches: BranchNames): string {
   return branches.get(scope.branchId)?.name ?? "Chi nhánh không xác định";
 }
 
-/** STORE roles may work store-wide; every user may pick a Branch where a BRANCH role is in force (Decision M4). */
-export function scopeOptions(me: Me): Scope[] {
-  const branches = me.branches.map((b): Scope => ({ kind: "branch", branchId: b.branchId }));
-  return me.storeRoles.length > 0 ? [{ kind: "store" }, ...branches] : branches;
+const branchScope = (branchId: string): Scope => ({ kind: "branch", branchId });
+
+/**
+ * Every user may pick a Branch where a BRANCH role is in force (Decision M4). STORE roles (Owner/Admin) may also work
+ * store-wide and at any Branch of `GET /branches` (Staff Operations §16.2): their permissions apply at every Branch.
+ * Assigned Branches come first; the others follow once the directory has loaded.
+ */
+export function scopeOptions(me: Me, branches: BranchNames = "loading"): Scope[] {
+  const assigned = me.branches.map((b) => b.branchId);
+  if (me.storeRoles.length === 0) return assigned.map(branchScope);
+  const others = typeof branches === "object" ? [...branches.keys()].filter((id) => !assigned.includes(id)) : [];
+  return [{ kind: "store" }, ...[...assigned, ...others].map(branchScope)];
 }
 
 /**
@@ -46,12 +54,17 @@ export function permissionsIn(me: Me, scope: Scope): ReadonlySet<string> {
   return new Set(me.branches.find((b) => b.branchId === scope.branchId)?.permissions ?? me.storePermissions);
 }
 
-/** The last-used Branch is only a preference: it applies while it is still one of the options. */
-export function initialScope(me: Me, preferredBranchId: string | null): Scope | null {
-  const options = scopeOptions(me);
-  return (
-    options.find((s) => s.kind === "branch" && s.branchId === preferredBranchId) ?? options[0] ?? null
-  );
+/**
+ * The last-used Branch is only a preference: it applies while it is still one of the options. For a STORE role it is
+ * kept while the directory is loading or failed (its permissions apply at every Branch, and the server enforces); a
+ * Branch the loaded directory no longer lists falls back to the default.
+ */
+export function initialScope(me: Me, preferredBranchId: string | null, branches: BranchNames = "loading"): Scope | null {
+  const options = scopeOptions(me, branches);
+  const preferred = options.find((s) => s.kind === "branch" && s.branchId === preferredBranchId);
+  if (preferred) return preferred;
+  if (preferredBranchId && me.storeRoles.length > 0 && typeof branches !== "object") return branchScope(preferredBranchId);
+  return options[0] ?? null;
 }
 
 const PREFERENCE_KEY = "hayi.backoffice.lastBranchId";
