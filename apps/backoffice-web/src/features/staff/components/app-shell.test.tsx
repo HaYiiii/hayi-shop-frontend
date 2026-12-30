@@ -83,11 +83,23 @@ describe("AppShell — branch switcher and menu by permission (Staff Operations 
   });
 
   it("keeps the scope visible without a switcher when there is only one", () => {
+    render(<Harness me={{ ...manager, branches: [manager.branches[1]!] }} />);
+
+    expect(screen.getByText("Quận 3 · Võ Văn Tần")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Phạm vi/ })).not.toBeInTheDocument();
+  });
+
+  it("offers a STORE-only Owner the whole store and every Branch (#187)", async () => {
+    const user = userEvent.setup();
     render(<Harness me={owner} />);
 
-    expect(screen.getByText("Toàn hệ thống")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Phạm vi/ })).not.toBeInTheDocument();
     expect(menuLinks()).toEqual(["Nhân sự"]);
+    await user.click(screen.getByRole("button", { name: /Phạm vi: Toàn hệ thống/ }));
+    expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
+      expect.stringContaining("Toàn hệ thống"),
+      expect.stringContaining("Quận 1 · Lê Lợi"),
+      expect.stringContaining("Quận 3 · Võ Văn Tần"),
+    ]);
   });
 
   it("signs out from the account menu", async () => {

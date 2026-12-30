@@ -10,7 +10,7 @@ import { AccountMenu, AppShell, Brand } from "../features/staff/components/app-s
 import { NavMenu, navLinkClass } from "../features/staff/components/nav-menu";
 import { unwrap, useApi } from "../lib/api";
 import { BranchSwitcher } from "../lib/branch-switcher";
-import { type BranchNames, type Scope, initialScope, permissionsIn, readLastBranch, writeLastBranch } from "../lib/scope";
+import { type BranchNames, type Me, type Scope, initialScope, permissionsIn, readLastBranch, writeLastBranch } from "../lib/scope";
 import { WorkspaceProvider } from "../lib/workspace";
 
 /** Signed-in frame: needs `/auth/me` (the client refreshes an expired session first). */
@@ -24,12 +24,17 @@ export const Route = createFileRoute("/_app")({
       if (error instanceof ApiError && error.status === 401) throw redirect({ to: "/login" });
       throw error;
     }
-    // The branch switcher names the user's Branches (API 09 §1.1: every role has BRANCH_VIEW).
-    if (me.branches.length > 0) await context.queryClient.ensureQueryData(directoryQuery(context.api));
+    // The branch switcher names the user's Branches (API 09 §1.1: every role has BRANCH_VIEW). For a STORE role it is
+    // also the list of Branches to pick (§16.2, #187); without it that user still works store-wide.
+    const directory = () => context.queryClient.ensureQueryData(directoryQuery(context.api));
+    if (me.branches.length > 0) await directory();
+    else if (me.storeRoles.length > 0) await directory().catch(() => undefined);
   },
   component: AppLayout,
   errorComponent: AppLoadError,
 });
+
+const needsDirectory = (me: Me) => me.branches.length > 0 || me.storeRoles.length > 0;
 
 /** Shared with the Branch admin list; the header needs no fresher names than this. */
 function directoryQuery(api: Parameters<typeof branchesQuery>[0]) {
@@ -58,8 +63,8 @@ function AppLayout() {
   const { data: me } = useSuspenseQuery(meQuery(api));
   // A Branch in the URL is the scope (SOURCE-STRUCTURE §3.1); elsewhere the last chosen one applies.
   const routeBranch = useParams({ strict: false }).branchId;
-  // Loaded before the layout when the user has Branches; a STORE role opening a Branch URL loads it here.
-  const branchList = useQuery({ ...directoryQuery(api), enabled: me.branches.length > 0 || routeBranch !== undefined });
+  // Loaded before the layout; a Branch URL opened without a role anywhere still names its Branch.
+  const branchList = useQuery({ ...directoryQuery(api), enabled: needsDirectory(me) || routeBranch !== undefined });
   const branches = useMemo(
     (): BranchNames => (branchList.data ? branchDirectory(branchList.data) : branchList.isError ? "failed" : "loading"),
     [branchList.data, branchList.isError],
@@ -71,9 +76,9 @@ function AppLayout() {
   // A scope the user lost (role revoked, /me refetched) falls back to the default.
   const scope = useMemo((): Scope | null => {
     if (routeBranch) return { kind: "branch", branchId: routeBranch };
-    if (chosen?.kind === "store") return me.storeRoles.length > 0 ? chosen : initialScope(me, readLastBranch());
-    return initialScope(me, chosen?.branchId ?? readLastBranch());
-  }, [me, chosen, routeBranch]);
+    if (chosen?.kind === "store") return me.storeRoles.length > 0 ? chosen : initialScope(me, readLastBranch(), branches);
+    return initialScope(me, chosen?.branchId ?? readLastBranch(), branches);
+  }, [me, chosen, routeBranch, branches]);
   const permissions = useMemo(() => (scope ? permissionsIn(me, scope) : new Set<string>()), [me, scope]);
 
   async function logout() {

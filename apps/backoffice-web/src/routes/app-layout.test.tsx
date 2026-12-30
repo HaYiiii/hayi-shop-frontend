@@ -159,6 +159,32 @@ describe("Signed-in layout — scope from the URL (SOURCE-STRUCTURE §3.1, Staff
     expect(screen.getByRole("status")).toHaveTextContent("không có quyền xem màn này");
   });
 
+  it("lets a STORE-only Owner pick any Branch and work there; the choice survives a reload (#187)", async () => {
+    const first = renderApp(owner, "/");
+    await screen.findByRole("heading", { level: 1, name: "Nhân sự" });
+    expect(nav().queryByRole("link", { name: "Bảng đơn" })).not.toBeInTheDocument();
+
+    await first.user.click(screen.getByRole("button", { name: /Phạm vi: Toàn hệ thống/ }));
+    expect(screen.getByRole("menuitemradio", { name: /Toàn hệ thống/ })).toBeInTheDocument();
+    expect(screen.getByRole("menuitemradio", { name: /Quận 3 · Võ Văn Tần/ })).toBeInTheDocument();
+    await first.user.click(screen.getByRole("menuitemradio", { name: /Quận 1 · Lê Lợi/ }));
+
+    expect(await nav().findByRole("link", { name: "Bảng đơn" })).toHaveAttribute("href", "/branches/b-q1/orders");
+    expect(screen.getByRole("button", { name: /Phạm vi: Quận 1 · Lê Lợi/ })).toBeInTheDocument();
+
+    // A reload: the remembered Branch is kept while the list loads, then confirmed.
+    document.body.innerHTML = "";
+    renderApp(owner, "/staff");
+    expect(await screen.findByRole("button", { name: /Phạm vi: Quận 1 · Lê Lợi/ })).toBeInTheDocument();
+    expect(nav().getByRole("link", { name: "Bảng đơn" })).toHaveAttribute("href", "/branches/b-q1/orders");
+  });
+
+  it("a STORE-only Owner works store-wide when the Branch list fails to load", async () => {
+    renderApp(owner, "/", () => problem(503, "SERVICE_UNAVAILABLE"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Nhân sự" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Phạm vi/ })).not.toBeInTheDocument();
+  });
+
   it("starts a STORE-only Owner store-wide, on a store-level screen", async () => {
     const { router } = renderApp(owner, "/");
 
