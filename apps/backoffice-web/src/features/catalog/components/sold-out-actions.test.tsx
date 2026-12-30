@@ -152,6 +152,24 @@ describe("Báo hết… (D3l screen 45, API 08 §3)", () => {
     expect(within(sheet).queryByRole("alert")).not.toBeInTheDocument();
   });
 
+  it("a corrected time clears the 422 SOLD_OUT_UNTIL_IN_PAST message (#185 review)", async () => {
+    let answer: () => SoldOutActionResult | Response = () => problem(422, "SOLD_OUT_UNTIL_IN_PAST");
+    const { user } = renderAdmin("/branches/b-q1/sold-out", server(() => answer()).handlers, barista);
+    const sheet = await openMark(user);
+
+    await user.type(within(sheet).getByRole("combobox"), "yen");
+    await user.click(await within(sheet).findByRole("option", { name: /Sữa yến mạch/ }));
+    await user.click(within(sheet).getByRole("radio", { name: /Hết đến$/ }));
+    await user.type(within(sheet).getByLabelText("Giờ mở lại"), "14:45");
+    await user.click(within(sheet).getByRole("button", { name: "Báo hết Sữa yến mạch" }));
+    expect(await within(sheet).findByText(/Giờ mở lại phải sau bây giờ/)).toBeInTheDocument();
+
+    answer = () => aSoldOutResult();
+    await user.clear(within(sheet).getByLabelText("Giờ mở lại"));
+    await user.type(within(sheet).getByLabelText("Giờ mở lại"), "16:00");
+    expect(within(sheet).queryByText(/Giờ mở lại phải sau bây giờ/)).not.toBeInTheDocument();
+  });
+
   it("nothing matches: says so", async () => {
     const s = server();
     const { user } = renderAdmin("/branches/b-q1/sold-out", { ...s.handlers, "GET /branches/b-q1/listings": () => json({ items: [], page: { page: 0, size: 20, totalElements: 0, totalPages: 0 } }) }, barista);
@@ -180,6 +198,35 @@ describe("row actions (D3l screens 44, 46)", () => {
       target: { type: "OPTION_ITEM", id: "oi-oat" },
       until: "2026-12-15T12:00:00.000Z",
     });
+  });
+
+  it("Đổi kiểu… on a stop ending after tomorrow keeps its day in the select (#185 review)", async () => {
+    const s = server();
+    const later = aSoldOutWorkspace({
+      optionItems: [aSoldOutWorkspace().optionItems[1]!].map((o) => ({ ...o, soldOutUntil: "2026-12-18T02:00:00Z" })),
+    });
+    const { user } = renderAdmin("/branches/b-q1/sold-out", { ...s.handlers, "GET /branches/b-q1/sold-out": () => json(later) }, barista);
+    await screen.findByRole("table");
+
+    await user.click(within(row("Sữa yến mạch")).getByRole("button", { name: "Gia hạn Sữa yến mạch" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Đổi kiểu…" }));
+    const sheet = await screen.findByRole("dialog", { name: "Đổi · Sữa yến mạch" });
+
+    expect(within(sheet).getByLabelText("Ngày mở lại")).toHaveDisplayValue("18/12");
+    expect(within(sheet).getByLabelText("Giờ mở lại")).toHaveValue("09:00");
+  });
+
+  it("a dialog opened after a failed Mở bán drops that error (#185 review)", async () => {
+    const s = server(() => problem(409, "CONCURRENT_MODIFICATION"));
+    const { user } = renderAdmin("/branches/b-q1/sold-out", s.handlers, barista);
+    await screen.findByRole("table");
+
+    await user.click(within(row("Houjicha latte nóng")).getByRole("button", { name: "Mở bán Houjicha latte nóng" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Báo hết…" }));
+
+    expect(screen.queryByText(/Mục này vừa được người khác đổi/)).not.toBeInTheDocument();
   });
 
   it("Mở bán puts a Product back on sale at once", async () => {

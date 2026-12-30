@@ -65,6 +65,11 @@ function Workspace({ branchId, level, onLevelChange }: SoldOutScreenProps) {
     setNotice(result);
   };
   const reopen = useSoldOutAction(branchId, done);
+  /** Opening a dialog starts a new action: the last row's reopen error no longer applies. */
+  const open = (next: Dialog) => {
+    reopen.reset();
+    setDialog(next);
+  };
 
   return (
     <>
@@ -72,7 +77,7 @@ function Workspace({ branchId, level, onLevelChange }: SoldOutScreenProps) {
         <h1 className="font-display text-heading-lg text-balance">Hết hàng</h1>
         <LiveBadge status={stream} />
         <span className="text-body text-ink-muted">Khách thấy thay đổi ngay trên menu của chi nhánh này</span>
-        <Button className="ml-auto" onClick={() => setDialog({ type: "mark" })}>
+        <Button className="ml-auto" onClick={() => open({ type: "mark" })}>
           Báo hết…
         </Button>
       </div>
@@ -132,8 +137,8 @@ function Workspace({ branchId, level, onLevelChange }: SoldOutScreenProps) {
             now={now}
             onShowAll={() => onLevelChange(undefined)}
             actions={{
-              change: (row) => setDialog({ type: "mark", row }),
-              extend: (row) => setDialog({ type: "extend", row }),
+              change: (row) => open({ type: "mark", row }),
+              extend: (row) => open({ type: "extend", row }),
               reopen: (row) => {
                 setNotice(null);
                 reopen.mutate({ body: { action: "REOPEN_NOW", target: row.target }, target: rowTarget(row) });

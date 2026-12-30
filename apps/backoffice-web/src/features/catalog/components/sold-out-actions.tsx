@@ -126,11 +126,11 @@ function startKind(row: SoldOutRow | undefined): MarkKind {
 /** D3l screen 45: Báo hết… (search) or Đổi… (one row). Render inside a controlled `<Dialog.Root>`. */
 export function MarkSheet({ branchId, row, now, onDone }: MarkSheetProps) {
   const [picked, setPicked] = useState<Picked | null>(null);
-  const days = dayChoices(now);
-  const start = row?.soldOutUntil ? untilFormValues(row.soldOutUntil) : { day: days[0]!.value, time: "" };
+  const start = row?.soldOutUntil ? untilFormValues(row.soldOutUntil) : { day: dayChoices(now)[0]!.value, time: "" };
   const [kind, setKind] = useState<MarkKind>(startKind(row));
   const [day, setDay] = useState(start.day);
   const [time, setTime] = useState(start.time);
+  const days = dayChoices(now, day);
   const [reason, setReason] = useState(row?.reason ?? "");
   const [tried, setTried] = useState(false);
   const action = useSoldOutAction(branchId, onDone);
@@ -202,6 +202,7 @@ export function MarkSheet({ branchId, row, now, onDone }: MarkSheetProps) {
                     onChange={(e) => {
                       setDay(e.target.value);
                       setKind("SOLD_OUT_UNTIL");
+                      action.reset();
                     }}
                     className={cn(inline, "pr-1")}
                   >
@@ -220,6 +221,7 @@ export function MarkSheet({ branchId, row, now, onDone }: MarkSheetProps) {
                     onChange={(e) => {
                       setTime(e.target.value);
                       setKind("SOLD_OUT_UNTIL");
+                      action.reset();
                     }}
                     className={cn(inline, "w-32 tabular-nums aria-invalid:border-danger")}
                   />
@@ -353,10 +355,16 @@ export function ExtendDialog({ branchId, row, now, onDone, onChangeKind }: Exten
   const [reason, setReason] = useState("");
   const action = useSoldOutAction(branchId, onDone);
   const code = errorCode(action.error);
-  const days = dayChoices(now);
+  const days = dayChoices(now, day);
   const until = time ? branchInstant(day, time) : null;
   const [tried, setTried] = useState(false);
   const problem = untilFieldError(until, { tried, code, now: new Date() });
+  /** A new day or time clears the server's answer about the old one. */
+  const pick = (nextDay: string, nextTime: string) => {
+    setDay(nextDay);
+    setTime(nextTime);
+    action.reset();
+  };
   const target = rowTarget(row);
 
   function submit() {
@@ -375,7 +383,7 @@ export function ExtendDialog({ branchId, row, now, onDone, onChangeKind }: Exten
       <div className="flex flex-wrap gap-3">
         <Field.Root className="min-w-36 flex-1">
           <Field.Label>Ngày mở lại</Field.Label>
-          <Field.Select value={day} onChange={(e) => setDay(e.target.value)}>
+          <Field.Select value={day} onChange={(e) => pick(e.target.value, time)}>
             {days.map((d) => (
               <option key={d.value} value={d.value}>
                 {d.label}
@@ -385,7 +393,7 @@ export function ExtendDialog({ branchId, row, now, onDone, onChangeKind }: Exten
         </Field.Root>
         <Field.Root className="w-32">
           <Field.Label>Giờ</Field.Label>
-          <Field.Input type="time" className="tabular-nums" value={time} aria-invalid={problem ? true : undefined} onChange={(e) => setTime(e.target.value)} />
+          <Field.Input type="time" className="tabular-nums" value={time} aria-invalid={problem ? true : undefined} onChange={(e) => pick(day, e.target.value)} />
           {problem ? <Field.Error>{problem}</Field.Error> : null}
         </Field.Root>
       </div>
@@ -397,8 +405,7 @@ export function ExtendDialog({ branchId, row, now, onDone, onChangeKind }: Exten
             pressed={until === c.until}
             onClick={() => {
               const values = untilFormValues(c.until);
-              setDay(values.day);
-              setTime(values.time);
+              pick(values.day, values.time);
             }}
           >
             {c.label}
