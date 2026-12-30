@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
-import { stagingOrderFile, stagingSetting } from "./setup";
+import { signIn, stagingOrderFile, stagingSetting } from "./setup";
 
 /**
  * FE #152: the customer order flow on staging, no mock. A seeded Customer signs in with a password (the OTP code is
@@ -13,10 +13,14 @@ test("Customer signs in, adds a product and places a pickup order (staging)", as
   const product = stagingSetting("E2E_PRODUCT_SLUG");
 
   await page.goto("/login");
-  await page.getByLabel("Số điện thoại").fill(stagingSetting("E2E_CUSTOMER_PHONE"));
-  await page.getByLabel("Mật khẩu").fill(stagingSetting("E2E_CUSTOMER_PASSWORD"));
-  await page.getByRole("button", { name: "Đăng nhập" }).click();
-  await expect(page).not.toHaveURL(/\/login/);
+  await signIn(
+    [
+      [page.getByLabel("Số điện thoại"), stagingSetting("E2E_CUSTOMER_PHONE")],
+      [page.getByLabel("Mật khẩu"), stagingSetting("E2E_CUSTOMER_PASSWORD")],
+    ],
+    page.getByRole("button", { name: "Đăng nhập" }),
+    () => expect(page).not.toHaveURL(/\/login/),
+  );
 
   await page.goto(`/b/${branch}/p/${product}`);
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();

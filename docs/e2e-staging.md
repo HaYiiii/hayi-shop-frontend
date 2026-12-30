@@ -13,8 +13,18 @@ It opens the deployed staging webs in a real browser, with no mock, in one job a
    - finds that Order on the board ("Chờ xác nhận") and confirms it;
    - opens "Duyệt thanh toán".
 
-The HTML report, plus traces and screenshots of any failure, are uploaded as the artifact `e2e-staging-report` (kept
+The HTML report, with screenshots of any failure inside it, is uploaded as the artifact `e2e-staging-report` (kept
 14 days), whether the run passes or fails.
+
+**The artifact is public:** the repo is public, so anyone signed in to GitHub can download it. GitHub masks secrets in
+logs only, not in artifacts. So the staging run keeps account values out of the report (`e2e/staging/setup.ts`):
+- trace and video are off, because a trace keeps typed values, request bodies and cookies;
+- account fields are filled with `fillSecret`, because the report titles a `fill()` step with its value;
+- `signIn` clears those fields before checking the result, because a failure snapshot lists every field's value.
+
+A failure screenshot after sign-in can still show the test Customer's name and phone (checkout, order screen), so use
+accounts made only for this run. Keep these rules when you add a staging step. Account secrets are set only on the
+steps that use them, never for `pnpm install`.
 
 Each run places one real Order on staging. Cancel test Orders from the board if they get in the way.
 

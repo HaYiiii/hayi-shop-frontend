@@ -37,11 +37,8 @@ jobs:
       E2E_BACKOFFICE_URL: ${{ inputs.backoffice_url || vars.STAGING_BACKOFFICE_URL }}
       E2E_BRANCH_CODE: ${{ inputs.branch_code || vars.STAGING_BRANCH_CODE }}
       E2E_PRODUCT_SLUG: ${{ inputs.product_slug || vars.STAGING_PRODUCT_SLUG }}
-      E2E_CUSTOMER_PHONE: ${{ secrets.E2E_CUSTOMER_PHONE }}
-      E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
-      E2E_STAFF_LOGIN: ${{ secrets.E2E_STAFF_LOGIN }}
-      E2E_STAFF_PASSWORD: ${{ secrets.E2E_STAFF_PASSWORD }}
       E2E_ORDER_FILE: ${{ runner.temp }}/staging-order.txt
+    # Account secrets are set only on the steps that need them, never for install or dependency scripts.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -55,6 +52,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - name: Check the settings
+        env:
+          E2E_CUSTOMER_PHONE: ${{ secrets.E2E_CUSTOMER_PHONE }}
+          E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
+          E2E_STAFF_LOGIN: ${{ secrets.E2E_STAFF_LOGIN }}
+          E2E_STAFF_PASSWORD: ${{ secrets.E2E_STAFF_PASSWORD }}
         run: |
           missing=""
           for name in E2E_CUSTOMER_URL E2E_BACKOFFICE_URL E2E_BRANCH_CODE E2E_PRODUCT_SLUG \
@@ -69,16 +71,22 @@ jobs:
       - run: pnpm --filter @hayi/customer-web exec playwright install --with-deps chromium
 
       - name: Customer places a pickup order
+        env:
+          E2E_CUSTOMER_PHONE: ${{ secrets.E2E_CUSTOMER_PHONE }}
+          E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
         run: pnpm --filter @hayi/customer-web exec playwright test -c playwright.staging.config.ts
 
       - name: Staff confirm it and open the payment queue
+        env:
+          E2E_STAFF_LOGIN: ${{ secrets.E2E_STAFF_LOGIN }}
+          E2E_STAFF_PASSWORD: ${{ secrets.E2E_STAFF_PASSWORD }}
         run: pnpm --filter @hayi/backoffice-web exec playwright test -c playwright.staging.config.ts
 
+      # Public artifact (public repo): only the HTML report, which holds no account value (no trace; see
+      # e2e/staging/setup.ts). Screenshots of a failure are inside it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: e2e-staging-report
-          path: |
-            apps/*/playwright-report-staging/
-            apps/*/test-results-staging/
+          path: apps/*/playwright-report-staging/
           retention-days: 14
