@@ -27,3 +27,5 @@ pnpm --filter @hayi/backoffice-web e2e
 
 Override the account with `E2E_OWNER_EMAIL`, `E2E_OWNER_TEMP_PASSWORD`, `E2E_OWNER_NEW_PASSWORD`.
 Not in CI yet: CI has no backend to run against.
+
+Against staging: `e2e/staging/*.staging.ts`, run by the manual workflow "E2E staging" (see `docs/e2e-staging.md`).
