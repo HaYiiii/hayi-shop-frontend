@@ -37,7 +37,9 @@ jobs:
       E2E_BACKOFFICE_URL: ${{ inputs.backoffice_url || vars.STAGING_BACKOFFICE_URL }}
       E2E_BRANCH_CODE: ${{ inputs.branch_code || vars.STAGING_BRANCH_CODE }}
       E2E_PRODUCT_SLUG: ${{ inputs.product_slug || vars.STAGING_PRODUCT_SLUG }}
-      E2E_ORDER_FILE: ${{ runner.temp }}/staging-order.txt
+      # The customer step writes the Order code here; the staff step reads it. (`runner.temp` is not allowed in
+      # job-level env, which makes GitHub reject the whole file.)
+      E2E_ORDER_FILE: /tmp/hayi-staging-order.txt
     # Account secrets are set only on the steps that need them, never for install or dependency scripts.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

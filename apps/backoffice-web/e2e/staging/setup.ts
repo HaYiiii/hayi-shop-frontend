@@ -60,9 +60,13 @@ export async function fillSecret(field: Locator, value: string) {
  * form) before `signedIn` checks the result, so a failure snapshot holds no account value.
  */
 export async function signIn(fields: [Locator, string][], submit: Locator, signedIn: () => Promise<void>) {
-  for (const [field, value] of fields) await fillSecret(field, value);
-  await submit.click();
-  await submit.page().waitForLoadState();
-  for (const [field] of fields) if ((await field.count()) > 0) await fillSecret(field, "");
+  try {
+    for (const [field, value] of fields) await fillSecret(field, value);
+    await submit.click();
+    await submit.page().waitForLoadState();
+  } finally {
+    // Also when filling or the click failed (a disabled button, say): the failure snapshot is taken after this.
+    for (const [field] of fields) if ((await field.count()) > 0) await fillSecret(field, "");
+  }
   await signedIn();
 }
