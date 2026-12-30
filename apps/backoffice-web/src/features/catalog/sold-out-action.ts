@@ -84,14 +84,19 @@ function nextDay(day: string): string {
 
 const dayMonth = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 
-/** Today and tomorrow in the Branch: a stop that runs longer is "đến khi mở lại". */
-export function dayChoices(now: Date): { value: string; label: string }[] {
+/**
+ * Today and tomorrow in the Branch (a longer stop is "đến khi mở lại"), plus `selected` when it is another day: a
+ * row's current reopen time, or +2 giờ past midnight tomorrow. Without it the select would show a day it does not hold.
+ */
+export function dayChoices(now: Date, selected?: string): { value: string; label: string }[] {
   const today = todayInBranch(now);
   const tomorrow = nextDay(today);
-  return [
+  const days = [
     { value: today, label: `Hôm nay ${dayMonth(today)}` },
     { value: tomorrow, label: `Mai ${dayMonth(tomorrow)}` },
   ];
+  if (!selected || days.some((d) => d.value === selected)) return days;
+  return [...days, { value: selected, label: dayMonth(selected) }].sort((a, b) => a.value.localeCompare(b.value));
 }
 
 /** The Branch day and time of an instant, to fill the form. */

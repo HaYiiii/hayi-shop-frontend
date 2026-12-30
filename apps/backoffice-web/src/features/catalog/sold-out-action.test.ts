@@ -56,6 +56,16 @@ describe("dayChoices (D3l screen 45)", () => {
     ]);
   });
 
+  it("keeps a chosen day that is neither today nor tomorrow, in order (#185 review)", () => {
+    expect(dayChoices(now, "2026-12-18")).toEqual([
+      { value: "2026-12-15", label: "Hôm nay 15/12" },
+      { value: "2026-12-16", label: "Mai 16/12" },
+      { value: "2026-12-18", label: "18/12" },
+    ]);
+    expect(dayChoices(now, "2026-12-16")).toHaveLength(2);
+    expect(dayChoices(now, "2026-12-14")[0]).toEqual({ value: "2026-12-14", label: "14/12" });
+  });
+
   it("rolls over at midnight in the Branch, not in UTC", () => {
     // 00:30 on 31 Dec local, still 30 Dec in UTC.
     expect(dayChoices(new Date("2026-12-30T17:30:00Z")).map((d) => d.value)).toEqual(["2026-12-31", "2027-01-01"]);
