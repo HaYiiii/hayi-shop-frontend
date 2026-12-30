@@ -37,7 +37,7 @@ describe("soldOutRows (D3l screen 44, API 08 §3)", () => {
 describe("row texts", () => {
   it("state: sold out until a time, sold out, paused", () => {
     expect(stateBadge(aSoldOutOptionItem(), now)).toEqual({ label: "Hết đến 17:00", tone: "danger" });
-    expect(stateBadge(aSoldOutOptionItem({ soldOutUntil: "2026-12-16T02:00:00Z" }), now)).toEqual({ label: "Hết đến 09:00 16/12", tone: "danger" });
+    expect(stateBadge(aSoldOutOptionItem({ soldOutUntil: "2026-12-16T02:00:00Z" }), now)).toEqual({ label: "Hết đến 16/12 09:00", tone: "danger" });
     expect(stateBadge(aSoldOutVariant(), now)).toEqual({ label: "Hết hàng", tone: "danger" });
     expect(stateBadge(aSoldOutProduct(), now)).toEqual({ label: "Tạm ngưng", tone: "warning" });
   });
@@ -88,5 +88,17 @@ describe("liveNotice (D3l screens 44, 47)", () => {
 
   it("after a reload with nothing removed, the newest change", () => {
     expect(liveNotice(rows, rows, now)).toBe("14:02 Barista Lan vừa báo hết Sữa yến mạch");
+  });
+
+  it("a later reopen time on the same stop is an extension (#181 review)", () => {
+    const extended = rows.map((r) =>
+      r.key === "OPTION_ITEM:oi-oat" ? { ...r, soldOutUntil: "2026-12-15T12:00:00Z", changedAt: "2026-12-15T07:25:00Z" } : r,
+    );
+    expect(liveNotice(rows, extended, now)).toBe("14:25 Barista Lan vừa gia hạn Sữa yến mạch đến 19:00");
+  });
+
+  it("a change older than 30 minutes is not 'vừa' (#181 review)", () => {
+    const old = soldOutRows({ ...emptyWorkspace, products: [aSoldOutProduct({ changedAt: "2026-12-15T02:10:00Z" })] });
+    expect(liveNotice(undefined, old, now)).toBe("09:10 Nguyễn Hà đã tạm ngưng Houjicha latte nóng");
   });
 });

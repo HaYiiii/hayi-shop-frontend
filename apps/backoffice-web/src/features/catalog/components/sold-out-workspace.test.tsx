@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
-import { FakeSource } from "../../payment/test/fake-source";
+import { FakeSource } from "../../../test/fake-source";
 import type { SoldOutWorkspace } from "../api/sold-out";
 import { aSoldOutWorkspace, emptyWorkspace } from "../test/sold-out";
 

@@ -5,7 +5,8 @@ import { json, noContent, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment, BranchRefund } from "../api/payment-review";
-import { FakeSource, paymentChanged } from "../test/fake-source";
+import { FakeSource } from "../../../test/fake-source";
+import { paymentChanged } from "../test/events";
 import { aBranchPayment, aRefund, aTransaction } from "../test/payment-review";
 
 const staff = (userId: string, permissions: string[]): Me => ({

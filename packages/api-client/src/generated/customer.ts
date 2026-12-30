@@ -1685,7 +1685,7 @@ export interface components {
         /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
         CsrfHeader: string;
         BranchIdPath: string;
-        /** @description The planned pickup time (ISO instant, default now), for the selling hours; malformed → `400`. */
+        /** @description The planned pickup time (ISO instant, default now), for the selling hours and for a sold-out with an end time, which blocks only a time before that end (Decision BN1); malformed → `400`. */
         AtQuery: string;
         /** @description `"v{version}"` the change is based on (API README §8); stale → `412 VERSION_CONFLICT`. */
         IfMatchOptional: string;
@@ -2066,7 +2066,7 @@ export interface operations {
     getCart: {
         parameters: {
             query?: {
-                /** @description The planned pickup time (ISO instant, default now), for the selling hours; malformed → `400`. */
+                /** @description The planned pickup time (ISO instant, default now), for the selling hours and for a sold-out with an end time, which blocks only a time before that end (Decision BN1); malformed → `400`. */
                 at?: components["parameters"]["AtQuery"];
             };
             header?: never;

@@ -1,4 +1,4 @@
-/** EventSource a test drives: open, emit (same shape as the one in live-updates.test.tsx). */
+/** EventSource a test drives: open, fail, emit. Install with `vi.stubGlobal("EventSource", FakeSource)`. */
 export class FakeSource {
   static last: FakeSource | undefined;
   readyState = 0;
@@ -18,16 +18,11 @@ export class FakeSource {
     this.readyState = 1;
     this.onopen?.();
   }
+  fail() {
+    this.readyState = 0;
+    this.onerror?.();
+  }
   emit(type: string, id: string, data: unknown) {
     for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data), lastEventId: id }));
   }
 }
-
-/** A `payment.changed` for p-1 (API 15 §4). */
-export const paymentChanged = (version: number) => ({
-  orderId: "o-1",
-  paymentId: "p-1",
-  settlementStatus: "PAID",
-  workflowState: "NONE",
-  version,
-});

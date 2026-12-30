@@ -1,4 +1,4 @@
-import { Button, Card, Chip, ChipGroup, EmptyState, Skeleton, StatusBadge, Table } from "@hayi/ui";
+import { Button, Card, Chip, ChipGroup, Dialog as UiDialog, EmptyState, Skeleton, StatusBadge, Table } from "@hayi/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
@@ -20,6 +20,11 @@ import {
   soldOutRows,
   stateBadge,
 } from "../sold-out";
+import { type ResultNotice, actionErrorText } from "../sold-out-action";
+import { ActionNotice, ExtendDialog, MarkSheet, rowTarget, useSoldOutAction } from "./sold-out-actions";
+
+/** The open dialog: the mark sheet (new or for a row) or the extend dialog of a row. */
+type Dialog = { type: "mark"; row?: SoldOutRow } | { type: "extend"; row: SoldOutRow & { soldOutUntil: string } };
 
 /**
  * While live, `soldout.changed` reloads the list (the reopen job sends it too); the timer only keeps "tự mở … hôm
@@ -53,16 +58,45 @@ function Workspace({ branchId, level, onLevelChange }: SoldOutScreenProps) {
   const [seen, setSeen] = useState<{ rows: SoldOutRow[]; notice: string | null }>();
   if (rows && seen?.rows !== rows) setSeen({ rows, notice: liveNotice(seen?.rows, rows, now) });
 
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [notice, setNotice] = useState<ResultNotice | null>(null);
+  const done = (result: ResultNotice) => {
+    setDialog(null);
+    setNotice(result);
+  };
+  const reopen = useSoldOutAction(branchId, done);
+
   return (
     <>
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-heading-lg text-balance">Hết hàng</h1>
         <LiveBadge status={stream} />
         <span className="text-body text-ink-muted">Khách thấy thay đổi ngay trên menu của chi nhánh này</span>
+        <Button className="ml-auto" onClick={() => setDialog({ type: "mark" })}>
+          Báo hết…
+        </Button>
       </div>
       <p role="status" aria-live="polite" className="min-h-5 text-caption text-ink-muted">
         {seen?.notice}
       </p>
+      <div role="status" aria-live="polite" className="empty:hidden">
+        {notice ? <ActionNotice notice={notice} /> : null}
+      </div>
+      {reopen.isError ? <FormAlert tone="danger">{actionErrorText(errorCode(reopen.error))}</FormAlert> : null}
+
+      <UiDialog.Root open={dialog !== null} onOpenChange={(open) => (open ? undefined : setDialog(null))}>
+        {dialog?.type === "mark" ? <MarkSheet key={dialog.row?.key ?? "new"} branchId={branchId} row={dialog.row} now={now} onDone={done} /> : null}
+        {dialog?.type === "extend" ? (
+          <ExtendDialog
+            key={dialog.row.key}
+            branchId={branchId}
+            row={dialog.row}
+            now={now}
+            onDone={done}
+            onChangeKind={() => setDialog({ type: "mark", row: dialog.row })}
+          />
+        ) : null}
+      </UiDialog.Root>
 
       {!data || !rows ? (
         error ? (
@@ -92,7 +126,21 @@ function Workspace({ branchId, level, onLevelChange }: SoldOutScreenProps) {
       ) : (
         <>
           <LevelChips rows={rows} level={level} onLevelChange={onLevelChange} />
-          <RowsTable rows={level ? rows.filter((r) => r.level === level) : rows} level={level} now={now} onShowAll={() => onLevelChange(undefined)} />
+          <RowsTable
+            rows={level ? rows.filter((r) => r.level === level) : rows}
+            level={level}
+            now={now}
+            onShowAll={() => onLevelChange(undefined)}
+            actions={{
+              change: (row) => setDialog({ type: "mark", row }),
+              extend: (row) => setDialog({ type: "extend", row }),
+              reopen: (row) => {
+                setNotice(null);
+                reopen.mutate({ body: { action: "REOPEN_NOW", target: row.target }, target: rowTarget(row) });
+              },
+              reopening: reopen.isPending ? reopen.variables.body.target.id : null,
+            }}
+          />
           {data.derivedUnavailableProducts.length > 0 ? <DerivedProducts products={data.derivedUnavailableProducts} /> : null}
           <p className="text-caption text-ink-muted">
             “Kho báo thiếu” chỉ là tín hiệu từ kho; mở bán không xoá nó. Lý do chỉ nhân viên thấy, khách chỉ thấy “Hết món” /
@@ -118,7 +166,27 @@ function LevelChips({ rows, level, onLevelChange }: { rows: SoldOutRow[]; level:
   );
 }
 
-function RowsTable({ rows, level, now, onShowAll }: { rows: SoldOutRow[]; level: SoldOutTargetType | undefined; now: Date; onShowAll: () => void }) {
+interface RowActions {
+  change: (row: SoldOutRow) => void;
+  extend: (row: SoldOutRow & { soldOutUntil: string }) => void;
+  reopen: (row: SoldOutRow) => void;
+  /** Target id of the reopen in flight. */
+  reopening: string | null;
+}
+
+function RowsTable({
+  rows,
+  level,
+  now,
+  onShowAll,
+  actions,
+}: {
+  rows: SoldOutRow[];
+  level: SoldOutTargetType | undefined;
+  now: Date;
+  onShowAll: () => void;
+  actions: RowActions;
+}) {
   if (rows.length === 0) {
     return (
       <Card className="justify-items-center p-8 text-center">
@@ -138,18 +206,20 @@ function RowsTable({ rows, level, now, onShowAll }: { rows: SoldOutRow[]; level:
           <Table.HeaderCell>Trạng thái</Table.HeaderCell>
           <Table.HeaderCell>Mở lại</Table.HeaderCell>
           <Table.HeaderCell>Người đổi</Table.HeaderCell>
+          <Table.HeaderCell className="text-right">Thao tác</Table.HeaderCell>
         </Table.Row>
       </Table.Head>
       <Table.Body>
         {rows.map((row) => (
-          <RowLine key={row.key} row={row} now={now} />
+          <RowLine key={row.key} row={row} now={now} actions={actions} />
         ))}
       </Table.Body>
     </Table.Root>
   );
 }
 
-function RowLine({ row, now }: { row: SoldOutRow; now: Date }) {
+function RowLine({ row, now, actions }: { row: SoldOutRow; now: Date; actions: RowActions }) {
+  const { soldOutUntil } = row;
   const badge = stateBadge(row, now);
   const reopen = reopenText(row, now);
   const changed = changedText(row, now);
@@ -182,6 +252,28 @@ function RowLine({ row, now }: { row: SoldOutRow; now: Date }) {
             <span className="sr-only">Không rõ</span>
           </span>
         )}
+      </Table.Cell>
+      <Table.Cell className="text-right whitespace-nowrap">
+        <span className="inline-flex gap-2">
+          {row.state === "SOLD_OUT" && soldOutUntil ? (
+            <Button variant="outline" density="compact" aria-label={`Gia hạn ${row.name}`} onClick={() => actions.extend({ ...row, soldOutUntil })}>
+              Gia hạn…
+            </Button>
+          ) : (
+            <Button variant="outline" density="compact" aria-label={`Đổi ${row.name}`} onClick={() => actions.change(row)}>
+              Đổi…
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            density="compact"
+            aria-label={`Mở bán ${row.name}`}
+            busy={actions.reopening === row.target.id}
+            onClick={() => actions.reopen(row)}
+          >
+            Mở bán
+          </Button>
+        </span>
       </Table.Cell>
     </Table.Row>
   );

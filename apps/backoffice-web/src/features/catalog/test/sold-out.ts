@@ -1,4 +1,19 @@
-import type { SoldOutOptionItem, SoldOutProduct, SoldOutVariant, SoldOutWorkspace } from "../api/sold-out";
+import type { SoldOutActionResult, SoldOutOptionItem, SoldOutProduct, SoldOutVariant, SoldOutWorkspace } from "../api/sold-out";
+
+export function aSoldOutResult(overrides: Partial<SoldOutActionResult> = {}): SoldOutActionResult {
+  return {
+    target: { type: "OPTION_ITEM", id: "oi-oat" },
+    state: "SOLD_OUT",
+    heldState: null,
+    soldOutUntil: null,
+    reason: null,
+    stockShortage: false,
+    changedAt: "2026-12-15T07:30:00Z",
+    changedByUserId: "u-minh",
+    affectedProducts: [],
+    ...overrides,
+  };
+}
 
 export function aSoldOutProduct(overrides: Partial<SoldOutProduct> = {}): SoldOutProduct {
   return {

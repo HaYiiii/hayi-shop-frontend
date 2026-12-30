@@ -41,7 +41,72 @@ const workspace = {
 
 const empty = { products: [], variants: [], optionItems: [], derivedUnavailableProducts: [], inventoryWarnings: [] };
 
-async function mockApi(page: Page, body: object) {
+const listings = {
+  items: [
+    {
+      productId: "p-mlt",
+      productCode: "MATCHA-LATTE",
+      name: "Matcha latte nóng",
+      status: "ACTIVE",
+      listing: {
+        availabilityState: "AVAILABLE",
+        version: 2,
+        variants: [
+          { variantId: "v-m", name: "M", basePrice: 45000, price: null, effectivePrice: 45000, availabilityState: "AVAILABLE" },
+          { variantId: "v-l2", name: "L", basePrice: 55000, price: null, effectivePrice: 55000, availabilityState: "AVAILABLE" },
+        ],
+      },
+    },
+  ],
+  page: { page: 0, size: 20, totalElements: 1, totalPages: 1 },
+};
+
+const optionGroups = {
+  items: [
+    {
+      optionGroupId: "og-add",
+      code: "ADD",
+      name: "Thêm",
+      selectionType: "MULTIPLE",
+      minSelect: 0,
+      maxSelect: 3,
+      status: "ACTIVE",
+      createdAt: at(-9999),
+      updatedAt: at(-9999),
+      version: 1,
+      items: [{ optionItemId: "oi-shot", code: "SHOT", name: "Thêm 1 shot matcha", defaultExtraPrice: 10000, isDefaultSelected: false, status: "ACTIVE", sortOrder: 1 }],
+    },
+  ],
+};
+
+interface ActionBody {
+  action: string;
+  target: { type: string; id: string };
+  until?: string;
+}
+
+/** The action answers like BE #215: the new state and the Products it took off the menu. */
+function actionResult(body: ActionBody) {
+  return {
+    target: body.target,
+    state: body.action === "REOPEN_NOW" ? "AVAILABLE" : body.action === "PAUSE" ? "PAUSED" : "SOLD_OUT",
+    heldState: null,
+    soldOutUntil: body.until ?? null,
+    reason: null,
+    stockShortage: false,
+    changedAt: at(0),
+    changedByUserId: "u-lan",
+    affectedProducts:
+      body.target.id === "oi-oat"
+        ? [
+            { productId: "p-oat", name: "Oat matcha latte", cause: "REQUIRED_OPTION_GROUP_UNSATISFIABLE" },
+            { productId: "p-yen", name: "Yến mạch houjicha", cause: "REQUIRED_OPTION_GROUP_UNSATISFIABLE" },
+          ]
+        : [],
+  };
+}
+
+async function mockApi(page: Page, body: object, actions: object[] = []) {
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const url = new URL(route.request().url());
     const key = `${route.request().method()} ${url.pathname.replace(/.*\/api\/backoffice\/v1/, "")}`;
@@ -49,6 +114,13 @@ async function mockApi(page: Page, body: object) {
     if (key === "GET /branches") return route.fulfill({ json: { items: [branch] } });
     if (key === "GET /branches/q1/events") return route.fulfill({ status: 204 });
     if (key === "GET /branches/q1/sold-out") return route.fulfill({ json: body });
+    if (key === "GET /branches/q1/listings") return route.fulfill({ json: listings });
+    if (key === "GET /option-groups") return route.fulfill({ json: optionGroups });
+    if (key === "POST /branches/q1/sold-out/actions") {
+      const sent = route.request().postDataJSON() as ActionBody;
+      actions.push(sent);
+      return route.fulfill({ json: actionResult(sent) });
+    }
     return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
   });
 }
@@ -80,6 +152,39 @@ test("Barista opens the sold-out workspace: three levels, indirect Products, fil
   await expect(page).toHaveURL(/level=OPTION_ITEM/);
   await expect(table.getByRole("row")).toHaveCount(3);
   await shot(page, "sold-out-filter-option");
+});
+
+test("Barista marks a size sold out until a time, then extends the oat milk stop (FE #166)", async ({ page }) => {
+  const actions: object[] = [];
+  await mockApi(page, workspace, actions);
+  await page.goto("/branches/q1/sold-out");
+  await expect(page.getByRole("table", { name: "Đang hết hoặc tạm ngưng" })).toBeVisible();
+
+  await page.getByRole("button", { name: "Báo hết…" }).click();
+  const sheet = page.getByRole("dialog", { name: "Báo hết" });
+  await sheet.getByRole("combobox", { name: "Món hoặc tuỳ chọn" }).fill("matcha");
+  await sheet.getByRole("option", { name: /Matcha latte nóng/ }).click();
+  await sheet.getByRole("radio", { name: "Chỉ size" }).check();
+  await sheet.getByRole("button", { name: "L", exact: true }).click();
+  await sheet.getByRole("radio", { name: "Hết đến", exact: true }).check();
+  await sheet.getByLabel("Giờ mở lại").fill("23:59");
+  await sheet.getByLabel("Lý do (khách không thấy)").fill("hết ly size L");
+  await shot(page, "sold-out-mark");
+  await sheet.getByRole("button", { name: "Báo hết size L" }).click();
+
+  await expect(page.getByText(/Đã báo hết Matcha latte nóng · Size L đến 23:59/)).toBeVisible();
+  expect(actions[0]).toMatchObject({ action: "SOLD_OUT_UNTIL", target: { type: "VARIANT", id: "v-l2", productId: "p-mlt" }, reason: "hết ly size L" });
+
+  await page.getByRole("button", { name: "Gia hạn Sữa yến mạch" }).click();
+  const dialog = page.getByRole("dialog", { name: "Gia hạn · Sữa yến mạch" });
+  await dialog.getByRole("button", { name: "+2 giờ" }).click();
+  await shot(page, "sold-out-extend");
+  await dialog.getByRole("button", { name: /Gia hạn đến/ }).click();
+
+  await expect(page.getByText(/Đã gia hạn Sữa yến mạch đến/)).toBeVisible();
+  await expect(page.getByText("2 món không bán được nữa vì tuỳ chọn này:")).toBeVisible();
+  expect(actions[1]).toMatchObject({ action: "EXTEND", target: { type: "OPTION_ITEM", id: "oi-oat" } });
+  await shot(page, "sold-out-result");
 });
 
 test("A Branch with nothing off sale says so", async ({ page }) => {

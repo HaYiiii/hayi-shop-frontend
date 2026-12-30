@@ -3,36 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
+import { FakeSource } from "../../../test/fake-source";
 import { aBoardItem } from "../test/orders";
-
-/** EventSource the test drives: open, fail, emit. */
-class FakeSource {
-  static last: FakeSource | undefined;
-  readyState = 0;
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  private listeners = new Map<string, ((e: MessageEvent) => void)[]>();
-  constructor(readonly url: string) {
-    FakeSource.last = this;
-  }
-  addEventListener(type: string, fn: (e: MessageEvent) => void) {
-    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
-  }
-  close() {
-    this.readyState = 2;
-  }
-  open() {
-    this.readyState = 1;
-    this.onopen?.();
-  }
-  fail() {
-    this.readyState = 0;
-    this.onerror?.();
-  }
-  emit(type: string, id: string, data: unknown) {
-    for (const fn of this.listeners.get(type) ?? []) fn(new MessageEvent(type, { data: JSON.stringify(data), lastEventId: id }));
-  }
-}
 
 const staff: Me = {
   userId: "u-s",
@@ -93,6 +65,32 @@ describe("Live board (API 15 §4, FE #107)", () => {
       FakeSource.last!.emit("payment.changed", "01J2", { orderId: "o-1", paymentId: "p-1", settlementStatus: "PAID", workflowState: "NONE", version: 4 }),
     );
     expect(await within(await screen.findByRole("row", { name: /HY261204K7Q2M/ })).findByText("Đủ trả trước")).toBeInTheDocument();
+  });
+
+  it("a sold-out change does not reload the board (soldout.changed, #181 review)", async () => {
+    let reads = 0;
+    renderAdmin(
+      "/branches/b-q1/orders",
+      {
+        "GET /branches": () => json({ items: [aBranch({ branchId: "b-q1", name: "Quận 1 · Lê Lợi" })] }),
+        "GET /branches/b-q1/orders": () => {
+          reads += 1;
+          return json({ items: [aBoardItem()], page: { number: 0, size: 50, totalItems: 1, totalPages: 1 } });
+        },
+      },
+      staff,
+    );
+    await screen.findByRole("row", { name: /HY261204K7Q2M/ });
+    act(() => FakeSource.last!.open());
+    const before = reads;
+
+    act(() => FakeSource.last!.emit("soldout.changed", "01J3", { targetType: "OPTION_ITEM", targetId: "oi-oat", state: "SOLD_OUT" }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(reads).toBe(before);
+
+    // The stream still reloads the board for its own events.
+    act(() => FakeSource.last!.emit("order.changed", "01J4", { orderId: "o-1", status: "PENDING", version: 1 }));
+    await vi.waitFor(() => expect(reads).toBe(before + 1));
   });
 
   it("says it falls back to polling while the stream is down", async () => {

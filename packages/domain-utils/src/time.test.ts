@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchDaysFromToday, formatBranchDate, formatBranchDayMonth, formatIsoDate, todayInBranch } from "./time.js";
+import { branchDaysFromToday, branchInstant, formatBranchDate, formatBranchDayMonth, formatIsoDate, todayInBranch } from "./time.js";
 
 describe("branchDaysFromToday — calendar days in the Branch's timezone", () => {
   // 01:30 on 5 Nov in Ho Chi Minh City (still 4 Nov in UTC).
@@ -46,5 +46,18 @@ describe("todayInBranch", () => {
     // 18:30 UTC on 1 Sep is 01:30 on 2 Sep in Ho Chi Minh City.
     expect(todayInBranch(new Date("2026-09-01T18:30:00Z"))).toBe("2026-09-02");
     expect(todayInBranch(new Date("2026-09-01T03:00:00Z"))).toBe("2026-09-01");
+  });
+});
+
+describe("branchInstant — a Branch wall-clock time as a UTC instant", () => {
+  it("reads the day and time in the Branch's timezone", () => {
+    expect(branchInstant("2026-12-30", "17:00")).toBe("2026-12-30T10:00:00.000Z");
+    expect(branchInstant("2026-12-31", "07:00")).toBe("2026-12-31T00:00:00.000Z");
+    expect(branchInstant("2026-12-31", "06:30")).toBe("2026-12-30T23:30:00.000Z");
+  });
+
+  it("follows another timezone, daylight saving included", () => {
+    expect(branchInstant("2026-07-01", "09:00", "Europe/Berlin")).toBe("2026-07-01T07:00:00.000Z");
+    expect(branchInstant("2026-12-01", "09:00", "Europe/Berlin")).toBe("2026-12-01T08:00:00.000Z");
   });
 });
