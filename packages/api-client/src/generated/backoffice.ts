@@ -2236,6 +2236,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in Staff user's notifications, newest first
+         * @description API 15 §1: only the caller's own notifications as Staff (whose they are comes from the session; no permission
+         *     needed). Newest `createdAt` first, keyset-paged (API README §5): pass `page.nextCursor` back as `cursor`;
+         *     `null` = no more. A cursor this endpoint did not give → `400`. Without `state`: `UNREAD` and `READ`.
+         */
+        get: operations["listMyStaffNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The badge, how many of the caller's notifications are UNREAD */
+        get: operations["getMyStaffUnreadNotificationCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark every UNREAD notification of the caller READ
+         * @description Archived ones stay `ARCHIVED`. Requires `X-CSRF-Token`.
+         */
+        post: operations["readAllMyStaffNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one of the caller's notifications READ
+         * @description `UNREAD` → `READ`; `READ` and `ARCHIVED` stay as they are (repeating is safe). Another user's notification
+         *     (including the same person's Customer ones), or an unknown id → `404 NOTIFICATION_NOT_FOUND`. Requires
+         *     `X-CSRF-Token`.
+         */
+        post: operations["readMyStaffNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notificationId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive one of the caller's notifications
+         * @description → `ARCHIVED` from any state (repeating is safe); it leaves the default list. Another user's notification, or
+         *     an unknown id → `404 NOTIFICATION_NOT_FOUND`. Requires `X-CSRF-Token`.
+         */
+        post: operations["archiveMyStaffNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/events": {
         parameters: {
             query?: never;
@@ -2252,9 +2358,12 @@ export interface paths {
          *     (BE #140)". Events of this Branch only: `order.changed` `{orderId, status, version}`, `checklist.changed`
          *     `{orderId, status, version}` and `soldout.changed` `{targetType, targetId, productId, state, heldState,
          *     version}` (API 08 §3; `version` of the Product listing or of the option's Branch row, 0 when it has none).
-         *     Each carries the state at relay time. Small signals: reload over REST. `id` is the outbox event id; send it back as
-         *     `Last-Event-ID` to get the recent events missed (the last 100 of the Branch). A comment line every 25 s keeps
-         *     the stream open. Implemented by hand (SSE), not through the generated interface.
+         *     Each carries the state at relay time. Small signals: reload over REST. The stream also carries
+         *     `notification.created` `{notificationId, type}` for the signed-in Staff user only, whatever its Branch (a
+         *     per-user signal, API 15 §4, BE #226). `id` is the outbox event id, or the notification id for
+         *     `notification.created`; send it back as `Last-Event-ID` to get the recent events missed (the last 100 of the
+         *     Branch and of the user). A comment line every 25 s keeps the stream open. Implemented by hand (SSE), not
+         *     through the generated interface.
          */
         get: operations["getBranchEvents"];
         put?: never;
@@ -2950,10 +3059,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Expenses, newest first
+         * @description `EXPENSE_VIEW`, store-wide (Decision BP2). Offset paging (API README §5), newest `paidOn` first. `from` and `to`
+         *     are inclusive dates; without `status`, voided entries are listed too.
+         */
+        get: operations["listExpenses"];
+        put?: never;
+        /**
+         * Record a MANUAL expense
+         * @description `EXPENSE_MANAGE`, store-wide (Decision BP2). `paidOn` after today in `Asia/Ho_Chi_Minh` → `400
+         *     VALIDATION_FAILED` (`paidOn`, `MUST_NOT_BE_FUTURE`, Decision BP1). `amount` ≤ 0 → `422
+         *     EXPENSE_AMOUNT_INVALID`. Unknown `branchId` → `404 BRANCH_NOT_FOUND`; unknown `receiptObjectId` → `404
+         *     EXPENSE_RECEIPT_NOT_FOUND`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["createExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One expense
+         * @description `EXPENSE_VIEW`, store-wide (Decision BP2). Unknown → `404 EXPENSE_NOT_FOUND`.
+         */
+        get: operations["getExpense"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * @description The recipient's own state (Notification §14.7), apart from delivery.
+         * @enum {string}
+         */
+        NotificationState: "UNREAD" | "READ" | "ARCHIVED";
+        /**
+         * @description One notification of the signed-in user (API 15 §1). `title` and `body` are stored as rendered when it was
+         *     created (§14.8). `deepLink` grants nothing: the page it opens calls the API, which checks again (§14.7).
+         */
+        Notification: {
+            /** Format: uuid */
+            notificationId: string;
+            /** @description e.g. ORDER_READY */
+            type: string;
+            /** @enum {string} */
+            priorityClass: "SECURITY_CRITICAL" | "FINANCIAL_CRITICAL" | "ACTIVE_ORDER_CRITICAL" | "STANDARD" | "MARKETING";
+            title: string;
+            body: string;
+            deepLink: string | null;
+            state: components["schemas"]["NotificationState"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationPage: {
+            items: components["schemas"]["Notification"][];
+            page: components["schemas"]["CursorPage"];
+        };
+        UnreadCount: {
+            /** Format: int64 */
+            count: number;
+        };
         /** @description RFC 9457 Problem Details with a stable business `code`. */
         Problem: {
             /** Format: uri */
@@ -4277,6 +4467,67 @@ export interface components {
             page: components["schemas"]["OffsetPage"];
         };
         /**
+         * @description The fixed list (Expense §16B.3, Decision BO3).
+         * @enum {string}
+         */
+        ExpenseCategory: "INGREDIENT" | "SUPPLIES" | "EQUIPMENT" | "SERVICE" | "LABOR" | "OTHER";
+        /** @enum {string} */
+        ExpenseSource: "MANUAL" | "INVENTORY_RECEIPT";
+        /** @enum {string} */
+        ExpenseStatus: "ACTIVE" | "VOIDED";
+        ExpenseCreateRequest: {
+            /**
+             * Format: date
+             * @description Day paid, `Asia/Ho_Chi_Minh`; not after today.
+             */
+            paidOn: string;
+            category: components["schemas"]["ExpenseCategory"];
+            /**
+             * Format: int64
+             * @description VND, > 0.
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description `null`: a cost of the whole shop.
+             */
+            branchId?: string | null;
+            vendorName?: string | null;
+            note?: string | null;
+            /** Format: uuid */
+            receiptObjectId?: string | null;
+        };
+        Expense: {
+            /** Format: uuid */
+            expenseId: string;
+            /** Format: date */
+            paidOn: string;
+            category: components["schemas"]["ExpenseCategory"];
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            branchId: string | null;
+            vendorName: string | null;
+            note: string | null;
+            /** Format: uuid */
+            receiptObjectId: string | null;
+            source: components["schemas"]["ExpenseSource"];
+            status: components["schemas"]["ExpenseStatus"];
+            voidReason: string | null;
+            /** Format: date-time */
+            voidedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            version: number;
+        };
+        ExpensePage: {
+            items: components["schemas"]["Expense"][];
+            page: components["schemas"]["OffsetPage"];
+        };
+        /**
          * @description MVP uses only these two (Decision W5).
          * @enum {string}
          */
@@ -4918,6 +5169,10 @@ export interface components {
          * @description Amount in VND (đồng), integer only.
          */
         MoneyVnd: number;
+        CursorPage: {
+            nextCursor?: string | null;
+            limit: number;
+        };
         /** @enum {string} */
         CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY";
         /** @enum {string} */
@@ -5017,6 +5272,15 @@ export interface components {
          *     `MFA_CHALLENGE_LOCKED`
          */
         Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `NOTIFICATION_NOT_FOUND`: unknown, or not the caller's (API 15 §5) */
+        NotificationNotFound: {
             headers: {
                 [name: string]: unknown;
             };
@@ -5405,6 +5669,15 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description `EXPENSE_AMOUNT_INVALID` */
+        ExpenseRuleViolated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description `AUTH_PASSWORD_POLICY_VIOLATION` */
         BusinessRuleViolated: {
             headers: {
@@ -5433,6 +5706,11 @@ export interface components {
         RefreshTokenCookie: string;
         /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
         CsrfHeader: string;
+        NotificationId: string;
+        /** @description Only notifications in these states, e.g. `state=UNREAD`; default `UNREAD,READ`. */
+        NotificationStateQuery: components["schemas"]["NotificationState"][];
+        NotificationCursor: string;
+        NotificationLimit: number;
         /**
          * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
          *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
@@ -9183,6 +9461,133 @@ export interface operations {
             };
         };
     };
+    listMyStaffNotifications: {
+        parameters: {
+            query?: {
+                /** @description Only notifications in these states, e.g. `state=UNREAD`; default `UNREAD,READ`. */
+                state?: components["parameters"]["NotificationStateQuery"];
+                cursor?: components["parameters"]["NotificationCursor"];
+                limit?: components["parameters"]["NotificationLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyStaffUnreadNotificationCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    readAllMyStaffNotifications: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing was UNREAD is fine too. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    readMyStaffNotification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotificationNotFound"];
+        };
+    };
+    archiveMyStaffNotification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotificationNotFound"];
+        };
+    };
     getBranchEvents: {
         parameters: {
             query?: never;
@@ -10465,6 +10870,108 @@ export interface operations {
             412: components["responses"]["VersionConflict"];
             422: components["responses"]["PaymentConfigInvalid"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    listExpenses: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                category?: components["schemas"]["ExpenseCategory"];
+                /** @description Only expenses of this Branch; shop-wide expenses are left out. */
+                branchId?: string;
+                status?: components["schemas"]["ExpenseStatus"];
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of expenses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpensePage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createExpense: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorded expense. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    /** @description URL of the new expense. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ExpenseRuleViolated"];
+        };
+    };
+    getExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The expense. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }
