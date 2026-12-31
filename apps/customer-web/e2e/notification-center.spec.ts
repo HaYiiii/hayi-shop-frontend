@@ -127,7 +127,7 @@ test("a new notification arrives live; opening it marks it read and opens the or
 test("archiving one and marking all read empty the unread tab", async ({ page }) => {
   await page.goto("/notifications?tab=all");
   await page.getByRole("button", { name: "Lưu trữ: Đơn HY261229M2C4T đã bị huỷ" }).click();
-  await expect(page.getByRole("status")).toHaveText("Đã lưu trữ thông báo");
+  await expect(page.getByRole("status")).toContainText("Đã lưu trữ thông báoTin này không hiện lại trong hộp thư.");
   await expect(page.getByRole("link", { name: /Đơn HY261229M2C4T/ })).toHaveCount(0);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/10c-archived.png` });
 

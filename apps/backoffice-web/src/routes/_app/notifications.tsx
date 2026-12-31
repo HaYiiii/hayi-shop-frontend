@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import type { NotificationTab } from "../../features/notification/api/notifications";
 import { NotificationsPage } from "../../features/notification/components/notifications-page";
-import { useWorkspace } from "../../lib/workspace";
 
 interface NotificationsSearch {
   tab?: Exclude<NotificationTab, "unread"> | undefined;
@@ -17,7 +16,5 @@ export const Route = createFileRoute("/_app/notifications")({
 
 function NotificationsRoute() {
   const { tab } = Route.useSearch();
-  const { scope } = useWorkspace();
-  // The bell keeps the Branch stream open and reloads this list; store-wide there is none, so the page polls.
-  return <NotificationsPage tab={tab ?? "unread"} live={scope.kind === "branch"} />;
+  return <NotificationsPage tab={tab ?? "unread"} />;
 }

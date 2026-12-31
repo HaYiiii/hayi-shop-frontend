@@ -7,6 +7,7 @@ import { FALLBACK_POLL_MS } from "../../order/hooks/use-branch-events";
 import { type NotificationTab, notificationsInfiniteQuery, unreadCountQuery } from "../api/notifications";
 import { noticeTime, typeLabel } from "../notification-view";
 import { useNotificationActions } from "../use-notification-actions";
+import { useNotificationStream } from "../use-notification-events";
 import { NotificationLink } from "./notification-link";
 
 const TABS: { id: NotificationTab; label: string }[] = [
@@ -18,17 +19,17 @@ const TABS: { id: NotificationTab; label: string }[] = [
 const EMPTY: Record<NotificationTab, string> = {
   unread: "Bạn đã đọc hết thông báo",
   all: "Chưa có thông báo nào",
-  archived: "Chưa lưu trữ thông báo nào",
+  archived: "Chưa có tin đã lưu trữ",
 };
 
 /**
  * D3m screen 49 (FE #174, API 15 §1): the signed-in Staff user's notifications as a table, newest first, a cursor page
  * at a time; the tab is in the URL. Opening one marks it read; "Đã đọc" and "Lưu trữ" act on one row. The list
- * reloads live through the bell's stream (`notification.created`), and polls while that is down (`live: false`).
+ * reloads live through the frame's stream (`notification.created`), and polls while that is down or store-wide.
  */
-export function NotificationsPage({ tab, live }: { tab: NotificationTab; live: boolean }) {
+export function NotificationsPage({ tab }: { tab: NotificationTab }) {
   const api = useApi();
-  const poll = live ? false : FALLBACK_POLL_MS;
+  const poll = useNotificationStream() === "down" ? FALLBACK_POLL_MS : false;
   const list = useInfiniteQuery({ ...notificationsInfiniteQuery(api, tab), refetchInterval: poll });
   const count = useQuery({ ...unreadCountQuery(api), refetchInterval: poll });
   const [notice, setNotice] = useState<string | null>(null);
@@ -129,7 +130,12 @@ export function NotificationsPage({ tab, live }: { tab: NotificationTab; live: b
                         <span className="col-start-2 text-label text-ink-muted break-words">{n.body}</span>
                       </div>
                     </Table.Cell>
-                    <Table.Cell className="whitespace-nowrap">{typeLabel(n.type)}</Table.Cell>
+                    <Table.Cell className="whitespace-nowrap">
+                      {/* D3m screen 49: an outlined chip, small caps. */}
+                      <span className="inline-block rounded-sm border border-ink-subtle px-2 py-0.5 text-[11px] leading-4 font-semibold tracking-[.06em] text-ink-muted uppercase">
+                        {typeLabel(n.type)}
+                      </span>
+                    </Table.Cell>
                     <Table.Cell numeric className="whitespace-nowrap">
                       <time dateTime={n.createdAt}>{noticeTime(n.createdAt)}</time>
                     </Table.Cell>

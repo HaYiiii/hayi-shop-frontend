@@ -6,7 +6,20 @@ import { me, signedOutAnswer } from "../../../test/customer-session";
 import { FakeEventSource } from "../../../test/fake-event-source";
 import type { NotificationTab } from "../api/notifications";
 import type { Notification } from "../notification-view";
-import { NotificationsScreen } from "./notifications-screen";
+import { NotificationsScreen, internalPath } from "./notifications-screen";
+
+describe("internalPath: a deep link opens only on this site (§14.7, #198 review)", () => {
+  it("keeps a path on this site", () => {
+    expect(internalPath("/orders/o-1?tab=x")).toBe("/orders/o-1?tab=x");
+  });
+  it("drops another site, however it is written", () => {
+    expect(internalPath(null)).toBeNull();
+    expect(internalPath("https://example.com/x")).toBeNull();
+    expect(internalPath("//example.com/x")).toBeNull();
+    expect(internalPath("/\\example.com/x")).toBeNull();
+    expect(internalPath("/\t/example.com/x")).toBeNull();
+  });
+});
 
 const notice = (notificationId: string, overrides: Partial<Notification> = {}): Notification => ({
   notificationId,
@@ -126,6 +139,7 @@ describe("Hộp thư thông báo (D3m screens 10b–10c, FE #173, API 15 §1)", 
     renderCenter();
     await userEvent.click(await screen.findByRole("button", { name: "Lưu trữ: Đơn HY261231A đã sẵn sàng" }));
     expect(await screen.findByText("Đã lưu trữ thông báo")).toBeInTheDocument();
+    expect(screen.getByText("Tin này không hiện lại trong hộp thư.")).toBeInTheDocument();
     expect(posts).toContain("/notifications/a/archive");
     await waitFor(() => expect(screen.queryByRole("link", { name: /Đơn HY261231A/ })).not.toBeInTheDocument());
     expect(screen.getByRole("link", { name: /Đơn HY261231B/ })).toBeInTheDocument();
