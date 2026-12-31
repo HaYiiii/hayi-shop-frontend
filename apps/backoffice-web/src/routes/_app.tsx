@@ -6,6 +6,7 @@ import { useMemo, useState } from "react";
 import { branchesQuery } from "../features/branch/api/branches";
 import { branchDirectory } from "../features/branch/branch-directory";
 import { meQuery } from "../features/identity/api/session";
+import { NotificationBell } from "../features/notification/components/notification-bell";
 import { AccountMenu, AppShell, Brand } from "../features/staff/components/app-shell";
 import { NavMenu, navLinkClass } from "../features/staff/components/nav-menu";
 import { unwrap, useApi } from "../lib/api";
@@ -123,6 +124,7 @@ function AppLayout() {
           </Link>
         }
         scope={<BranchSwitcher me={me} branches={branches} scope={scope} onScopeChange={changeScope} />}
+        bell={<NotificationBell branchId={scope.kind === "branch" ? scope.branchId : null} />}
         account={<AccountMenu name={me.displayName ?? me.email ?? "Tài khoản của bạn"} onLogout={() => void logout()} />}
         nav={
           <NavMenu

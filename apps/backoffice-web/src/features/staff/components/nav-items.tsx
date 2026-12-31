@@ -4,8 +4,8 @@ import type { Scope } from "../../../lib/scope";
 interface NavItemBase {
   id: string;
   label: string;
-  /** Shown when the current scope grants this permission (01-security.md §7). */
-  permission: string;
+  /** Shown when the current scope grants this permission (01-security.md §7); `null`: every signed-in user. */
+  permission: string | null;
   icon: ReactNode;
 }
 
@@ -24,7 +24,7 @@ export interface BranchNavItem extends NavItemBase {
 /** A screen outside any one Branch. */
 export interface StoreNavItem extends NavItemBase {
   level: "store";
-  to: "/staff" | "/admin/branches" | "/admin/products" | "/admin/categories" | "/admin/options" | "/admin/collections";
+  to: "/notifications" | "/staff" | "/admin/branches" | "/admin/products" | "/admin/categories" | "/admin/options" | "/admin/collections";
 }
 
 export type NavItem = BranchNavItem | StoreNavItem;
@@ -106,6 +106,19 @@ export const navGroups: NavGroup[] = [
           <Icon>
             <circle cx="10" cy="10" r="7" />
             <path d="m5.5 14.5 9-9" />
+          </Icon>
+        ),
+      },
+      {
+        // D3m screen 49: the caller's own notifications, in any scope; no permission (API 15 §1).
+        id: "notifications",
+        level: "store",
+        to: "/notifications",
+        label: "Thông báo",
+        permission: null,
+        icon: (
+          <Icon>
+            <path d="M5 13.5V9a5 5 0 0 1 10 0v4.5l1.5 2h-13l1.5-2ZM8.5 17.5h3" />
           </Icon>
         ),
       },
@@ -237,5 +250,5 @@ export const navItems: NavItem[] = navGroups.flatMap((g) => g.items);
 
 /** Branch screens need a Branch in scope; every screen needs its permission there. */
 export function canOpen(item: NavItem, scope: Scope, permissions: ReadonlySet<string>): boolean {
-  return (item.level === "store" || scope.kind === "branch") && permissions.has(item.permission);
+  return (item.level === "store" || scope.kind === "branch") && (item.permission === null || permissions.has(item.permission));
 }
