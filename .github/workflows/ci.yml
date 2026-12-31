@@ -112,8 +112,8 @@ jobs:
       - name: Build customer-web
         run: pnpm --filter @hayi/customer-web build
 
-      - name: Order screen live over SSE; QR checkout (FE #122); sold out; no overflow on a phone
-        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout sold-out mobile-overflow
+      - name: Order screen live over SSE; QR checkout (FE #122); sold out; no overflow on a phone; notifications (FE #173)
+        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout sold-out mobile-overflow notification-center
         env:
           HAYI_API_ORIGIN: http://localhost:8091
           E2E_SERVER: start

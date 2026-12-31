@@ -1,6 +1,6 @@
 import { cn, focusRing } from "@hayi/ui";
 import Link from "next/link";
-import { UnreadBadge } from "../notification/components/unread-badge";
+import { NotificationsTabLink } from "../notification/components/unread-badge";
 
 type Tab = "menu" | "orders" | "notifications" | "account";
 
@@ -19,26 +19,33 @@ export function TabBar({ current, menuHref }: { current: Tab; menuHref: string }
   return (
     <nav aria-label="Điều hướng" className="fixed inset-x-0 bottom-0 z-10 border-t border-line bg-paper pb-[env(safe-area-inset-bottom)]">
       <ul className="mx-auto flex max-w-content">
-        {tabs.map((tab) => (
-          <li key={tab.id} className="flex-1">
-            <Link
-              href={tab.href}
-              aria-current={tab.id === current ? "page" : undefined}
-              className={cn(
-                "relative grid min-h-14 place-items-center gap-0.5 py-1.5 text-caption font-medium text-ink-muted no-underline aria-[current=page]:text-ink",
-                focusRing,
-              )}
-            >
+        {tabs.map((tab) => {
+          const className = cn(
+            "relative grid min-h-14 place-items-center gap-0.5 py-1.5 text-caption font-medium text-ink-muted no-underline aria-[current=page]:text-ink",
+            focusRing,
+          );
+          const content = (
+            <>
               <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d={tab.icon} />
               </svg>
-              <span>
-                {tab.label}
-                {tab.id === "notifications" ? <UnreadBadge live={current !== "notifications"} /> : null}
-              </span>
-            </Link>
-          </li>
-        ))}
+              {tab.label}
+            </>
+          );
+          return (
+            <li key={tab.id} className="flex-1">
+              {tab.id === "notifications" ? (
+                <NotificationsTabLink current={current === "notifications"} className={className}>
+                  {content}
+                </NotificationsTabLink>
+              ) : (
+                <Link href={tab.href} aria-current={tab.id === current ? "page" : undefined} className={className}>
+                  {content}
+                </Link>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </nav>
   );

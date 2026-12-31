@@ -139,7 +139,7 @@ export function NotificationsScreen({ tab }: { tab: NotificationTab }) {
           <EmptyState.Title>{tab === "unread" ? "Bạn đã đọc hết thông báo" : "Chưa có thông báo nào"}</EmptyState.Title>
           <EmptyState.Body>Tin về đơn và thanh toán sẽ hiện ở đây ngay khi có.</EmptyState.Body>
           {tab === "unread" ? (
-            <Link href="/notifications?tab=all" className={cn("inline-flex min-h-11 items-center", focusRing)}>
+            <Link href="/notifications?tab=all" className={cn("inline-flex min-h-11 items-center font-medium text-matcha-700 underline underline-offset-4", focusRing)}>
               Xem tất cả thông báo
             </Link>
           ) : null}
@@ -168,7 +168,7 @@ export function NotificationsScreen({ tab }: { tab: NotificationTab }) {
         </>
       )}
 
-      <p role="status" aria-live="polite" className={cn("fixed inset-x-4 bottom-20 z-20 mx-auto max-w-content rounded-lg bg-ink px-4 py-3 text-body font-medium text-paper shadow-lg", !notice && "sr-only")}>
+      <p role="status" aria-live="polite" className={cn("fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-content rounded-lg bg-ink px-4 py-3 text-body font-medium text-paper shadow-lg", !notice && "sr-only")}>
         {notice}
       </p>
     </main>
