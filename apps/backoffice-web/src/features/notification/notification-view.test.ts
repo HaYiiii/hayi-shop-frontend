@@ -42,5 +42,7 @@ describe("internalPath", () => {
     expect(internalPath(null)).toBeNull();
     expect(internalPath("https://example.com/x")).toBeNull();
     expect(internalPath("//example.com/x")).toBeNull();
+    expect(internalPath("/\\example.com/x")).toBeNull();
+    expect(internalPath("/\t/example.com/x")).toBeNull();
   });
 });

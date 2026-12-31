@@ -30,5 +30,9 @@ export function badgeText(count: number): string | null {
 
 /** Only a path on this site opens: the deep link grants nothing and the page it opens checks again (§14.7). */
 export function internalPath(link: string | null): string | null {
-  return link?.startsWith("/") && !link.startsWith("//") ? link : null;
+  // Browsers read `\` as `/`, so `/\evil.example` is another site: let the URL parser decide (#198 review).
+  if (!link?.startsWith("/")) return null;
+  const base = "https://this.site";
+  const url = new URL(link, base);
+  return url.origin === base ? `${url.pathname}${url.search}${url.hash}` : null;
 }
