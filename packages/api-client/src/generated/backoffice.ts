@@ -3059,6 +3059,56 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/expenses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Expenses, newest first
+         * @description `EXPENSE_VIEW`, store-wide (Decision BP2). Offset paging (API README §5), newest `paidOn` first. `from` and `to`
+         *     are inclusive dates; without `status`, voided entries are listed too.
+         */
+        get: operations["listExpenses"];
+        put?: never;
+        /**
+         * Record a MANUAL expense
+         * @description `EXPENSE_MANAGE`, store-wide (Decision BP2). `paidOn` after today in `Asia/Ho_Chi_Minh` → `400
+         *     VALIDATION_FAILED` (`paidOn`, `MUST_NOT_BE_FUTURE`, Decision BP1). `amount` ≤ 0 → `422
+         *     EXPENSE_AMOUNT_INVALID`. Unknown `branchId` → `404 BRANCH_NOT_FOUND`; unknown `receiptObjectId` → `404
+         *     EXPENSE_RECEIPT_NOT_FOUND`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["createExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/expenses/{expenseId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One expense
+         * @description `EXPENSE_VIEW`, store-wide (Decision BP2). Unknown → `404 EXPENSE_NOT_FOUND`.
+         */
+        get: operations["getExpense"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4417,6 +4467,67 @@ export interface components {
             page: components["schemas"]["OffsetPage"];
         };
         /**
+         * @description The fixed list (Expense §16B.3, Decision BO3).
+         * @enum {string}
+         */
+        ExpenseCategory: "INGREDIENT" | "SUPPLIES" | "EQUIPMENT" | "SERVICE" | "LABOR" | "OTHER";
+        /** @enum {string} */
+        ExpenseSource: "MANUAL" | "INVENTORY_RECEIPT";
+        /** @enum {string} */
+        ExpenseStatus: "ACTIVE" | "VOIDED";
+        ExpenseCreateRequest: {
+            /**
+             * Format: date
+             * @description Day paid, `Asia/Ho_Chi_Minh`; not after today.
+             */
+            paidOn: string;
+            category: components["schemas"]["ExpenseCategory"];
+            /**
+             * Format: int64
+             * @description VND, > 0.
+             */
+            amount: number;
+            /**
+             * Format: uuid
+             * @description `null`: a cost of the whole shop.
+             */
+            branchId?: string | null;
+            vendorName?: string | null;
+            note?: string | null;
+            /** Format: uuid */
+            receiptObjectId?: string | null;
+        };
+        Expense: {
+            /** Format: uuid */
+            expenseId: string;
+            /** Format: date */
+            paidOn: string;
+            category: components["schemas"]["ExpenseCategory"];
+            /** Format: int64 */
+            amount: number;
+            /** Format: uuid */
+            branchId: string | null;
+            vendorName: string | null;
+            note: string | null;
+            /** Format: uuid */
+            receiptObjectId: string | null;
+            source: components["schemas"]["ExpenseSource"];
+            status: components["schemas"]["ExpenseStatus"];
+            voidReason: string | null;
+            /** Format: date-time */
+            voidedAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            version: number;
+        };
+        ExpensePage: {
+            items: components["schemas"]["Expense"][];
+            page: components["schemas"]["OffsetPage"];
+        };
+        /**
          * @description MVP uses only these two (Decision W5).
          * @enum {string}
          */
@@ -5551,6 +5662,15 @@ export interface components {
         };
         /** @description `ROLE_REQUIRES_ASSIGNMENT`, `ROLE_SCOPE_MISMATCH`, `ASSIGNMENT_PRIMARY_CONFLICT`, `ASSIGNMENT_DUPLICATE_ACTIVE` or `STAFF_INVITATION_UNAVAILABLE` (Decision AQ) */
         StaffRuleViolated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `EXPENSE_AMOUNT_INVALID` */
+        ExpenseRuleViolated: {
             headers: {
                 [name: string]: unknown;
             };
@@ -10750,6 +10870,108 @@ export interface operations {
             412: components["responses"]["VersionConflict"];
             422: components["responses"]["PaymentConfigInvalid"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    listExpenses: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                category?: components["schemas"]["ExpenseCategory"];
+                /** @description Only expenses of this Branch; shop-wide expenses are left out. */
+                branchId?: string;
+                status?: components["schemas"]["ExpenseStatus"];
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of expenses. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExpensePage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createExpense: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The recorded expense. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    /** @description URL of the new expense. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ExpenseRuleViolated"];
+        };
+    };
+    getExpense: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The expense. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }
