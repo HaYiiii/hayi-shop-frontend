@@ -112,15 +112,15 @@ jobs:
       - name: Build customer-web
         run: pnpm --filter @hayi/customer-web build
 
-      - name: Order screen live over SSE; QR checkout (FE #122); sold out; no overflow on a phone
-        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout sold-out mobile-overflow
+      - name: Order screen live over SSE; QR checkout (FE #122); sold out; no overflow on a phone; notifications (FE #173)
+        run: pnpm --filter @hayi/customer-web e2e order-live qr-checkout sold-out mobile-overflow notification-center
         env:
           HAYI_API_ORIGIN: http://localhost:8091
           E2E_SERVER: start
 
       # Backoffice specs mock the API in the page (page.route); the Vite dev server is started by Playwright.
-      - name: Backoffice Payment Review (FE #124)
-        run: pnpm --filter @hayi/backoffice-web e2e payment-review
+      - name: Backoffice Payment Review (FE #124); notifications (FE #174)
+        run: pnpm --filter @hayi/backoffice-web e2e payment-review notifications
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

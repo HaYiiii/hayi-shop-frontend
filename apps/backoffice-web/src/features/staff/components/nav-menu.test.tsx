@@ -17,27 +17,27 @@ describe("NavMenu — shows only what the scope permits (UX guard; the API still
   it("shows a Barista only the preparation screen", () => {
     renderMenu(branch, ["ORDER_PREPARE"]);
 
-    expect(links()).toEqual(["Màn pha chế"]);
+    expect(links()).toEqual(["Màn pha chế", "Thông báo"]);
     expect(screen.queryByText("Quản lý chi nhánh")).not.toBeInTheDocument();
   });
 
   it("shows a Manager the operations and branch-management groups", () => {
     renderMenu(branch, ["ORDER_VIEW", "ORDER_PREPARE", "PAYMENT_VIEW", "SOLD_OUT_MANAGE", "FULFILLMENT_CONFIG_MANAGE", "STAFF_VIEW"]);
 
-    expect(links()).toEqual(["Bảng đơn", "Màn pha chế", "Duyệt thanh toán", "Hết hàng", "Cấu hình khung giờ", "Nhân sự"]);
+    expect(links()).toEqual(["Bảng đơn", "Màn pha chế", "Duyệt thanh toán", "Hết hàng", "Thông báo", "Cấu hình khung giờ", "Nhân sự"]);
     expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["Vận hành", "Quản lý chi nhánh"]);
   });
 
   it("shows only store-level screens in the store-wide scope (Branch screens need a Branch)", () => {
     renderMenu({ kind: "store" }, ["ORDER_VIEW", "STAFF_VIEW"]);
 
-    expect(links()).toEqual(["Nhân sự"]);
+    expect(links()).toEqual(["Thông báo", "Nhân sự"]);
   });
 
-  it("says so when nothing is permitted", () => {
+  it("says so when nothing is permitted (Thông báo, open to everyone, stays)", () => {
     renderMenu(branch, []);
 
-    expect(links()).toEqual([]);
+    expect(links()).toEqual(["Thông báo"]);
     expect(screen.getByText(/chưa có quyền/i)).toBeInTheDocument();
   });
 });

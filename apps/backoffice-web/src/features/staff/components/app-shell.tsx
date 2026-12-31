@@ -39,13 +39,15 @@ interface AppShellProps {
   brand: ReactNode;
   /** Working scope control (branch switcher). */
   scope: ReactNode;
+  /** The notification bell, left of the account (D3m screen 48). */
+  bell?: ReactNode;
   account: ReactNode;
   nav: ReactNode;
   children: ReactNode;
 }
 
 /** Backoffice frame (D3b screen 6): header with brand, scope and account; side menu; main content. */
-export function AppShell({ brand, scope, account, nav, children }: AppShellProps) {
+export function AppShell({ brand, scope, bell, account, nav, children }: AppShellProps) {
   return (
     <div className="grid min-h-dvh grid-rows-[64px_1fr] bg-cream">
       <a
@@ -54,10 +56,13 @@ export function AppShell({ brand, scope, account, nav, children }: AppShellProps
       >
         Bỏ qua đến nội dung chính
       </a>
-      <header className="flex items-center gap-4 border-b border-line bg-paper px-4 md:px-6">
+      <header className="flex items-center gap-2 border-b border-line bg-paper px-3 md:gap-4 md:px-6">
         {brand}
-        <div className="md:ml-6">{scope}</div>
-        <div className="ml-auto">{account}</div>
+        <div className="min-w-0 *:max-w-full md:ml-6">{scope}</div>
+        <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-3">
+          {bell}
+          {account}
+        </div>
       </header>
       <div className="grid min-h-0 grid-cols-1 md:grid-cols-[240px_1fr]">
         <div className="border-b border-line bg-paper md:border-r md:border-b-0">{nav}</div>
