@@ -165,6 +165,30 @@ describe("Sổ chi list (D3n screen 51)", () => {
   });
 });
 
+describe("Sổ chi states the review asked for", () => {
+  it("offers to record the first entry from the empty ledger", async () => {
+    const { user } = open({ "GET /expenses": () => pageOf([]) });
+
+    const empty = (await screen.findByText("Sổ chi còn trống")).closest("[role=status]") as HTMLElement;
+    await user.click(within(empty).getByRole("button", { name: "Thêm khoản chi" }));
+    expect(await screen.findByRole("dialog", { name: "Thêm khoản chi" })).toBeInTheDocument();
+  });
+
+  it("names a refusal as a missing permission, not a network problem", async () => {
+    open({ "GET /expenses": () => problem(403, "PERMISSION_DENIED") });
+
+    expect(await screen.findByText("Bạn không có quyền xem Sổ chi.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Thử lại" })).not.toBeInTheDocument();
+  });
+
+  it("says when the Branches could not be loaded for the form", async () => {
+    const { user } = open({ "GET /branches": () => problem(500, "INTERNAL_ERROR") });
+
+    await user.click(await screen.findByRole("button", { name: "Thêm khoản chi" }));
+    expect(await screen.findByText("Chưa tải được danh sách chi nhánh, chỉ ghi được chi chung.")).toBeInTheDocument();
+  });
+});
+
 describe("Sổ chi permissions (Decision BP2)", () => {
   const branchAdmin: Me = {
     ...owner,
@@ -178,6 +202,7 @@ describe("Sổ chi permissions (Decision BP2)", () => {
 
     expect(await screen.findByText("Bạn không có quyền xem Sổ chi")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Sổ chi" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Về trang chính" })).toHaveAttribute("href", "/");
     expect(queries).toHaveLength(0);
   });
 

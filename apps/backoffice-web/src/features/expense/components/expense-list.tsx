@@ -2,7 +2,7 @@ import { formatIsoDate, formatVnd } from "@hayi/domain-utils";
 import { Button, Dialog, Field, Skeleton, StatusBadge, Table, cn } from "@hayi/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { useApi } from "../../../lib/api";
+import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import type { BranchNames } from "../../../lib/scope";
 import { useWorkspace } from "../../../lib/workspace";
@@ -47,7 +47,9 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
 
       <Filters filters={filters} branches={branchOptions} onFiltersChange={onFiltersChange} />
 
-      {error ? (
+      {errorCode(error) === "PERMISSION_DENIED" ? (
+        <FormAlert tone="danger">Bạn không có quyền xem Sổ chi.</FormAlert>
+      ) : error ? (
         <div className="grid justify-items-start gap-2">
           <FormAlert tone="danger">Chưa tải được Sổ chi. Kiểm tra mạng rồi thử lại.</FormAlert>
           <Button variant="outline" busy={isFetching} onClick={() => void refetch()}>
@@ -70,6 +72,10 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
             <Button variant="outline" onClick={clear}>
               Xoá bộ lọc
             </Button>
+          ) : canRecord ? (
+            <Dialog.Trigger asChild>
+              <Button>Thêm khoản chi</Button>
+            </Dialog.Trigger>
           ) : null}
         </div>
       ) : (
@@ -87,7 +93,7 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
 
       {/* Keeps the last row clear of the fixed button on a phone. */}
       {canRecord ? <div aria-hidden="true" className="h-12 md:hidden" /> : null}
-      {recording ? <ExpenseCreateDialog branches={branchOptions} onSaved={() => setRecording(false)} /> : null}
+      {recording ? <ExpenseCreateDialog branches={branchOptions} branchesFailed={branches === "failed"} onSaved={() => setRecording(false)} /> : null}
     </Dialog.Root>
   );
 }

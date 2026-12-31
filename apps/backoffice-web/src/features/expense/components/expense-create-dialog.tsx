@@ -2,7 +2,7 @@ import { todayInBranch } from "@hayi/domain-utils";
 import { Button, Dialog, Field } from "@hayi/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { useApi } from "../../../lib/api";
+import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { type ExpenseCreateRequest, createExpense, expenseKeys } from "../api/expenses";
 import { type ExpenseErrors, categories, categoryLabel, readExpense, serverErrors } from "../expense";
@@ -14,8 +14,14 @@ export interface BranchOption {
   name: string;
 }
 
+interface ExpenseCreateDialogProps {
+  branches: BranchOption[];
+  branchesFailed: boolean;
+  onSaved: () => void;
+}
+
 /** D3n screen 53: record a `MANUAL` expense. Stays open with what was typed until the server has it. */
-export function ExpenseCreateDialog({ branches, onSaved }: { branches: BranchOption[]; onSaved: () => void }) {
+export function ExpenseCreateDialog({ branches, branchesFailed, onSaved }: ExpenseCreateDialogProps) {
   const api = useApi();
   const queryClient = useQueryClient();
   const formRef = useRef<HTMLFormElement>(null);
@@ -34,6 +40,7 @@ export function ExpenseCreateDialog({ branches, onSaved }: { branches: BranchOpt
 
   const errors = { ...serverErrors(create.error), ...localErrors };
   const failed = create.isError && Object.keys(serverErrors(create.error)).length === 0;
+  const refused = errorCode(create.error) === "PERMISSION_DENIED";
 
   // After a failed submit, put the keyboard on the first field (in form order) to fix, found by name right after
   // the commit: waiting for Field to mark it `aria-invalid` could steal focus once the user types on.
@@ -70,7 +77,11 @@ export function ExpenseCreateDialog({ branches, onSaved }: { branches: BranchOpt
       <Dialog.Title>Thêm khoản chi</Dialog.Title>
       <form ref={formRef} noValidate className="grid gap-4" onSubmit={submit}>
         {failed ? (
-          <FormAlert tone="danger">Chưa lưu được khoản chi. Kiểm tra mạng rồi bấm Lưu lại, khoản chi không bị ghi hai lần.</FormAlert>
+          <FormAlert tone="danger">
+            {refused
+              ? "Bạn không có quyền ghi khoản chi."
+              : "Chưa lưu được khoản chi. Kiểm tra mạng rồi bấm Lưu lại, khoản chi không bị ghi hai lần."}
+          </FormAlert>
         ) : null}
         <Field.Group>
           <Field.Root>
@@ -98,7 +109,11 @@ export function ExpenseCreateDialog({ branches, onSaved }: { branches: BranchOpt
                 </option>
               ))}
             </Field.Select>
-            {errors.branchId ? <Field.Error>{errors.branchId}</Field.Error> : null}
+            {errors.branchId ? (
+              <Field.Error>{errors.branchId}</Field.Error>
+            ) : branchesFailed ? (
+              <Field.Hint>Chưa tải được danh sách chi nhánh, chỉ ghi được chi chung.</Field.Hint>
+            ) : null}
           </Field.Root>
           <Field.Root>
             <Field.Label>Nơi mua / người nhận (tuỳ chọn)</Field.Label>
