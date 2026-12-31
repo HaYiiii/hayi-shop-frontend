@@ -47,6 +47,7 @@ const queue = [
     orderStatus: "PENDING",
     slotStart: "15:00",
     requestedDate: today,
+    openRefund: null,
   },
   {
     paymentId: "p-2",
@@ -61,6 +62,7 @@ const queue = [
     orderStatus: "PENDING",
     slotStart: "15:30",
     requestedDate: today,
+    openRefund: null,
   },
   {
     paymentId: "p-3",
@@ -75,6 +77,7 @@ const queue = [
     orderStatus: "PENDING",
     slotStart: "16:00",
     requestedDate: today,
+    openRefund: null,
   },
   {
     paymentId: "p-4",
@@ -89,6 +92,33 @@ const queue = [
     orderStatus: "PENDING",
     slotStart: "14:30",
     requestedDate: today,
+    openRefund: null,
+  },
+  {
+    // A paid Order cancelled by the shop: the system opened a refund (G6), and one more refund is open (D3k screen 43).
+    paymentId: "p-5",
+    orderId: "o-5",
+    orderCode: "HY251218C4N8Q",
+    labels: ["REFUND_REQUESTED"],
+    method: "MANUAL_QR_TRANSFER",
+    requiredPrepaymentAmount: 115000,
+    verifiedNetPaidAmount: 115000,
+    reportedTransactions: [],
+    paymentDueAt: null,
+    orderStatus: "CANCELLED",
+    slotStart: "17:00",
+    requestedDate: today,
+    openRefund: {
+      refundId: "r-5",
+      amount: 115000,
+      status: "REQUESTED",
+      method: "MANUAL_BANK_TRANSFER",
+      createdBy: { type: "SYSTEM", displayName: null },
+      createdAt: at(-10),
+      approvedBy: null,
+      approvedAt: null,
+      openRefundCount: 2,
+    },
   },
 ];
 
@@ -330,7 +360,7 @@ test("Cashier opens the payment queue, a payment and its transfer screenshot", a
   await mockApi(page);
   await page.goto("/branches/q1/payments");
   await expect(page.getByRole("heading", { level: 1, name: "Duyệt thanh toán" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Tất cả 4" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Tất cả 5" })).toHaveAttribute("aria-pressed", "true");
   const first = page.getByRole("row", { name: /HY251218K7Q2M/ });
   await expect(first).toContainText("Sắp hết hạn");
   await expect(first).toContainText("có ảnh");
@@ -358,6 +388,23 @@ test("Cashier opens the payment queue, a payment and its transfer screenshot", a
 
   await evidence.getByRole("button", { name: "Xoay" }).click();
   await expect(evidence.getByRole("link", { name: /Mở tab mới/ })).toHaveAttribute("href", /storage\.test\/evidence\/t-1\.svg/);
+});
+
+test("The queue's 'Hoàn tiền' column shows the oldest open refund, and the refund filter keeps it (FE #190)", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/branches/q1/payments");
+  await expect(page.getByRole("columnheader", { name: "Hoàn tiền" })).toBeVisible();
+  const cancelled = page.getByRole("row", { name: /HY251218C4N8Q/ });
+  await expect(cancelled).toContainText(/115\.000\s₫ · hệ thống/);
+  await expect(cancelled).toContainText(/Huỷ đơn .* · kiểm tra số tiền/);
+  await expect(cancelled).toContainText("+1");
+  await expect(page.getByRole("row", { name: /HY251218K7Q2M/ })).toContainText("Không có hoàn tiền");
+  await shot(page, "43-payment-queue-refund");
+
+  await page.getByRole("button", { name: /^Hoàn do huỷ đơn/ }).click();
+  await expect(page).toHaveURL(/label=REFUND_REQUESTED/);
+  await expect(page.getByRole("row", { name: /HY251218C4N8Q/ })).toContainText(/115\.000\s₫ · hệ thống/);
+  await expect(page.getByRole("row", { name: /HY251218K7Q2M/ })).toHaveCount(0);
 });
 
 test("Cashier verifies a reported transfer, then confirms the Order (FE #125)", async ({ page }) => {
