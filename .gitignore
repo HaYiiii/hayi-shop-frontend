@@ -12,6 +12,8 @@ coverage/
 .vscode/
 playwright-report/
 test-results/
+playwright-report-staging/
+test-results-staging/
 next-env.d.ts
 # Re-created by `next dev`; agent guidance for this repo lives in CLAUDE.md
 apps/*/AGENTS.md

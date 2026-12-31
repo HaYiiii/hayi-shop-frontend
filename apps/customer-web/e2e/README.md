@@ -23,6 +23,8 @@ pnpm --filter @hayi/customer-web exec playwright install chromium   # once
 
 Set `E2E_SCREENSHOTS=<dir>` to keep one screenshot per screen. Not in CI yet: CI has no backend to run against.
 
+Against staging: `e2e/staging/*.staging.ts`, run by the manual workflow "E2E staging" (see `docs/e2e-staging.md`).
+
 ## Guest cart (FE #82, #83): mocked public API, no backend
 
 The second test also mocks the Customer API (`page.route`): guest adds a product, signs in, the cart is merged.

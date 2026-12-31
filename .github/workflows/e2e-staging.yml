@@ -1,0 +1,94 @@
+# Playwright against staging (FE #152): run by hand from the Actions tab. See docs/e2e-staging.md.
+# The customer run places an Order; the staff run then confirms that same Order, so they run in one job, in order.
+# Accounts come from secrets of the `staging` environment; nothing about staging is committed (public repo).
+name: E2E staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      customer_url:
+        description: Customer web on staging (https://…); empty = variable STAGING_CUSTOMER_URL
+        required: false
+      backoffice_url:
+        description: Backoffice on staging (https://…); empty = variable STAGING_BACKOFFICE_URL
+        required: false
+      branch_code:
+        description: Branch code of the seeded Branch; empty = variable STAGING_BRANCH_CODE
+        required: false
+      product_slug:
+        description: Slug of a seeded Product sold at that Branch; empty = variable STAGING_PRODUCT_SLUG
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-staging
+  cancel-in-progress: false
+
+jobs:
+  e2e:
+    name: Customer order → staff board and payments
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: staging
+    env:
+      E2E_CUSTOMER_URL: ${{ inputs.customer_url || vars.STAGING_CUSTOMER_URL }}
+      E2E_BACKOFFICE_URL: ${{ inputs.backoffice_url || vars.STAGING_BACKOFFICE_URL }}
+      E2E_BRANCH_CODE: ${{ inputs.branch_code || vars.STAGING_BRANCH_CODE }}
+      E2E_PRODUCT_SLUG: ${{ inputs.product_slug || vars.STAGING_PRODUCT_SLUG }}
+      # The customer step writes the Order code here; the staff step reads it. (`runner.temp` is not allowed in
+      # job-level env, which makes GitHub reject the whole file.)
+      E2E_ORDER_FILE: /tmp/hayi-staging-order.txt
+    # Account secrets are set only on the steps that need them, never for install or dependency scripts.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Check the settings
+        env:
+          E2E_CUSTOMER_PHONE: ${{ secrets.E2E_CUSTOMER_PHONE }}
+          E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
+          E2E_STAFF_LOGIN: ${{ secrets.E2E_STAFF_LOGIN }}
+          E2E_STAFF_PASSWORD: ${{ secrets.E2E_STAFF_PASSWORD }}
+        run: |
+          missing=""
+          for name in E2E_CUSTOMER_URL E2E_BACKOFFICE_URL E2E_BRANCH_CODE E2E_PRODUCT_SLUG \
+            E2E_CUSTOMER_PHONE E2E_CUSTOMER_PASSWORD E2E_STAFF_LOGIN E2E_STAFF_PASSWORD; do
+            [ -n "${!name}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing staging settings:$missing (see docs/e2e-staging.md)"
+            exit 1
+          fi
+
+      - run: pnpm --filter @hayi/customer-web exec playwright install --with-deps chromium
+
+      - name: Customer places a pickup order
+        env:
+          E2E_CUSTOMER_PHONE: ${{ secrets.E2E_CUSTOMER_PHONE }}
+          E2E_CUSTOMER_PASSWORD: ${{ secrets.E2E_CUSTOMER_PASSWORD }}
+        run: pnpm --filter @hayi/customer-web exec playwright test -c playwright.staging.config.ts
+
+      - name: Staff confirm it and open the payment queue
+        env:
+          E2E_STAFF_LOGIN: ${{ secrets.E2E_STAFF_LOGIN }}
+          E2E_STAFF_PASSWORD: ${{ secrets.E2E_STAFF_PASSWORD }}
+        run: pnpm --filter @hayi/backoffice-web exec playwright test -c playwright.staging.config.ts
+
+      # Public artifact (public repo): only the HTML report, which holds no account value (no trace; see
+      # e2e/staging/setup.ts). Screenshots of a failure are inside it.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: e2e-staging-report
+          path: apps/*/playwright-report-staging/
+          retention-days: 14
