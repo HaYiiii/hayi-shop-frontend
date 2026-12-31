@@ -7,7 +7,7 @@ import { FALLBACK_POLL_MS } from "../../order/hooks/use-branch-events";
 import { notificationsInfiniteQuery, unreadCountQuery } from "../api/notifications";
 import { badgeText, noticeTime } from "../notification-view";
 import { useNotificationActions } from "../use-notification-actions";
-import { useNotificationEvents } from "../use-notification-events";
+import { useNotificationStream } from "../use-notification-events";
 import { NotificationLink } from "./notification-link";
 
 const PANEL_SIZE = 5;
@@ -17,9 +17,9 @@ const PANEL_SIZE = 5;
  * toast), polled store-wide or while the stream is down. It opens a panel with the 5 newest, "Đánh dấu tất cả đã
  * đọc" and a link to the center. Esc or a click outside closes it.
  */
-export function NotificationBell({ branchId }: { branchId: string | null }) {
+export function NotificationBell() {
   const api = useApi();
-  const stream = useNotificationEvents(branchId);
+  const stream = useNotificationStream();
   const count = useQuery({ ...unreadCountQuery(api), refetchInterval: stream === "down" ? FALLBACK_POLL_MS : false });
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);

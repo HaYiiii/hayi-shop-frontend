@@ -27,7 +27,13 @@ const TABS: { id: NotificationTab; label: string; href: string }[] = [
 const GONE = "Thông báo này không còn. Danh sách đã được tải lại.";
 
 /** Only a path on this site opens: the deep link grants nothing and the page it opens checks again (§14.7). */
-const internalPath = (link: string | null) => (link && link.startsWith("/") && !link.startsWith("//") ? link : null);
+export function internalPath(link: string | null): string | null {
+  // Browsers read `\` as `/`, so `/\evil.example` is another site: let the URL parser decide (#198 review).
+  if (!link?.startsWith("/")) return null;
+  const base = "https://this.site";
+  const url = new URL(link, base);
+  return url.origin === base ? `${url.pathname}${url.search}${url.hash}` : null;
+}
 
 /**
  * D3m screens 10b–10c (FE #173, API 15 §1): the signed-in Customer's notifications, newest first, a cursor page at a
@@ -45,7 +51,7 @@ export function NotificationsScreen({ tab }: { tab: NotificationTab }) {
     enabled: signedIn,
     refetchInterval: stream === "down" ? FALLBACK_POLL_MS : false,
   });
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ title: string; body?: string } | null>(null);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(null), 5_000);
@@ -55,26 +61,27 @@ export function NotificationsScreen({ tab }: { tab: NotificationTab }) {
   const reload = () => queryClient.invalidateQueries({ queryKey: notificationsKey });
   const onFailed = (error: unknown) => {
     if (errorCode(error) === "NOTIFICATION_NOT_FOUND") {
-      setNotice(GONE);
+      setNotice({ title: GONE });
       void reload();
     } else {
-      setNotice("Chưa lưu được thay đổi. Thử lại sau.");
+      setNotice({ title: "Chưa lưu được thay đổi. Thử lại sau." });
     }
   };
   const read = useMutation({ mutationFn: (id: string) => readNotification(api, id), onSuccess: reload, onError: onFailed });
   const archive = useMutation({
     mutationFn: (id: string) => archiveNotification(api, id),
     onSuccess: () => {
-      setNotice("Đã lưu trữ thông báo");
+      // D3m screen 10c.
+      setNotice({ title: "Đã lưu trữ thông báo", body: "Tin này không hiện lại trong hộp thư." });
       return reload();
     },
     onError: onFailed,
   });
   const readAll = useMutation({ mutationFn: () => readAllNotifications(api), onSuccess: reload, onError: onFailed });
 
-  const unread = useUnreadCount(false);
+  // This screen's stream keeps the count live too; while it is down, the count polls with the list.
+  const unread = useUnreadCount(false, stream === "down");
   const items = list.data?.pages.flatMap((p) => p.items) ?? [];
-  const anyUnread = items.some((n) => n.state === "UNREAD");
 
   return (
     <main className="mx-auto grid w-full max-w-content content-start gap-3 px-4 pt-4 pb-24">
@@ -85,7 +92,7 @@ export function NotificationsScreen({ tab }: { tab: NotificationTab }) {
             variant="ghost"
             density="compact"
             className="ml-auto min-h-11"
-            disabled={!anyUnread || readAll.isPending}
+            disabled={!unread || readAll.isPending}
             onClick={() => readAll.mutate()}
           >
             Đánh dấu tất cả đã đọc
@@ -168,9 +175,14 @@ export function NotificationsScreen({ tab }: { tab: NotificationTab }) {
         </>
       )}
 
-      <p role="status" aria-live="polite" className={cn("fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 mx-auto max-w-content rounded-lg bg-ink px-4 py-3 text-body font-medium text-paper shadow-lg", !notice && "sr-only")}>
-        {notice}
-      </p>
+      <div role="status" aria-live="polite" className={cn("fixed inset-x-4 bottom-[calc(5rem+env(safe-area-inset-bottom))] z-20 mx-auto grid max-w-content gap-0.5 rounded-lg bg-ink px-4 py-3 text-paper shadow-lg", !notice && "sr-only")}>
+        {notice ? (
+          <>
+            <p className="text-body font-medium">{notice.title}</p>
+            {notice.body ? <p className="text-label opacity-90">{notice.body}</p> : null}
+          </>
+        ) : null}
+      </div>
     </main>
   );
 }

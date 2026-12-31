@@ -12,9 +12,10 @@ import { useNotificationEvents } from "../use-notification-events";
 
 /**
  * The signed-in Customer's unread count (API 15 §1), kept live by `notification.created` when `live`; polled while
- * the stream is down. `undefined` while signed out or loading.
+ * the stream is down. `poll` makes it poll too when another stream (the center's) is the one that is down.
+ * `undefined` while signed out or loading.
  */
-export function useUnreadCount(live: boolean): number | undefined {
+export function useUnreadCount(live: boolean, poll = false): number | undefined {
   const api = useCustomerApi();
   const me = useQuery(meQuery(api));
   const signedIn = Boolean(me.data);
@@ -22,7 +23,7 @@ export function useUnreadCount(live: boolean): number | undefined {
   const count = useQuery({
     ...unreadCountQuery(api),
     enabled: signedIn,
-    refetchInterval: live && stream === "down" ? FALLBACK_POLL_MS : false,
+    refetchInterval: poll || (live && stream === "down") ? FALLBACK_POLL_MS : false,
   });
   return signedIn ? count.data : undefined;
 }
