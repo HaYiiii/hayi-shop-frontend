@@ -52,13 +52,13 @@ describe("AppShell — branch switcher and menu by permission (Staff Operations 
   it("changes the menu with the chosen branch", async () => {
     const user = userEvent.setup();
     render(<Harness me={manager} />);
-    expect(menuLinks()).toEqual(["Bảng đơn", "Nhân sự"]);
+    expect(menuLinks()).toEqual(["Bảng đơn", "Thông báo", "Nhân sự"]);
 
     await user.click(screen.getByRole("button", { name: /Phạm vi: Quận 1 · Lê Lợi/ }));
     await user.click(screen.getByRole("menuitemradio", { name: /Quận 3 · Võ Văn Tần/ }));
 
     expect(screen.getByRole("button", { name: /Phạm vi: Quận 3 · Võ Văn Tần/ })).toBeInTheDocument();
-    expect(menuLinks()).toEqual(["Màn pha chế"]);
+    expect(menuLinks()).toEqual(["Màn pha chế", "Thông báo"]);
   });
 
   it("describes each branch by the user's roles there", async () => {
@@ -93,7 +93,7 @@ describe("AppShell — branch switcher and menu by permission (Staff Operations 
     const user = userEvent.setup();
     render(<Harness me={owner} />);
 
-    expect(menuLinks()).toEqual(["Nhân sự"]);
+    expect(menuLinks()).toEqual(["Thông báo", "Nhân sự"]);
     await user.click(screen.getByRole("button", { name: /Phạm vi: Toàn hệ thống/ }));
     expect(screen.getAllByRole("menuitemradio").map((i) => i.textContent)).toEqual([
       expect.stringContaining("Toàn hệ thống"),

@@ -7,6 +7,7 @@ export { Dialog } from "./components/dialog.js";
 export { EmptyState } from "./components/empty-state.js";
 export { Menu } from "./components/menu.js";
 export { Field } from "./components/field.js";
+export { Popover } from "./components/popover.js";
 export { Sheet } from "./components/sheet.js";
 export { Skeleton, SkeletonGroup } from "./components/skeleton.js";
 export { Summary } from "./components/summary.js";

@@ -102,7 +102,7 @@ describe("Signed-in layout — scope from the URL (SOURCE-STRUCTURE §3.1, Staff
     renderApp(manager, "/branches/b-q3/preparation");
 
     expect(await screen.findByRole("button", { name: /Phạm vi: Quận 3 · Võ Văn Tần/ })).toBeInTheDocument();
-    expect(nav().getAllByRole("link").map((a) => a.textContent)).toEqual(["Màn pha chế"]);
+    expect(nav().getAllByRole("link").map((a) => a.textContent)).toEqual(["Màn pha chế", "Thông báo"]);
   });
 
   it("keeps the screen and changes the branch in the URL when switching", async () => {
