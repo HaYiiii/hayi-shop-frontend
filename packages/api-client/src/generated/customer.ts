@@ -513,6 +513,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in Customer's notifications, newest first
+         * @description API 15 §1: only the caller's own notifications as a Customer (whose they are comes from the session). Newest
+         *     `createdAt` first, keyset-paged (API README §5): pass `page.nextCursor` back as `cursor`; `null` = no more. A
+         *     cursor this endpoint did not give → `400`. Without `state`: `UNREAD` and `READ` (archived ones are left out).
+         */
+        get: operations["listMyNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The badge, how many of the caller's notifications are UNREAD */
+        get: operations["getMyUnreadNotificationCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark every UNREAD notification of the caller READ
+         * @description Archived ones stay `ARCHIVED`. Requires `X-CSRF-Token`.
+         */
+        post: operations["readAllMyNotifications"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark one of the caller's notifications READ
+         * @description `UNREAD` → `READ`; `READ` and `ARCHIVED` stay as they are (repeating is safe). Another user's notification, or
+         *     an unknown id → `404 NOTIFICATION_NOT_FOUND`. Requires `X-CSRF-Token`.
+         */
+        post: operations["readMyNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/notifications/{notificationId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive one of the caller's notifications
+         * @description → `ARCHIVED` from any state (repeating is safe); it leaves the default list. Another user's notification, or
+         *     an unknown id → `404 NOTIFICATION_NOT_FOUND`. Requires `X-CSRF-Token`.
+         */
+        post: operations["archiveMyNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/events": {
         parameters: {
             query?: never;
@@ -523,7 +628,9 @@ export interface paths {
         /**
          * The signed-in Customer's Server-Sent Events stream
          * @description API 15 §4 (Decision G9), rules in "Quy tắc realtime (BE #140)": `order.changed` `{orderId, status, version}` of the
-         *     caller's own Orders only (whose they are comes from the session). Reload the Order over REST. `id` is the
+         *     caller's own Orders only (whose they are comes from the session). Reload the Order over REST.
+         *     `notification.created` `{notificationId, type}` when the caller gets a notification (BE #226): reload the
+         *     center and the badge. `id` is the
          *     outbox event id; send it back as `Last-Event-ID` to get the recent events missed. A comment line every 25 s keeps
          *     the stream open. Implemented by hand (SSE), not through the generated interface.
          */
@@ -1523,12 +1630,52 @@ export interface components {
         CartSummaryList: {
             items: components["schemas"]["CartSummary"][];
         };
+        /**
+         * @description The recipient's own state (Notification §14.7), apart from delivery.
+         * @enum {string}
+         */
+        NotificationState: "UNREAD" | "READ" | "ARCHIVED";
+        /**
+         * @description One notification of the signed-in user (API 15 §1). `title` and `body` are stored as rendered when it was
+         *     created (§14.8). `deepLink` grants nothing: the page it opens calls the API, which checks again (§14.7).
+         */
+        Notification: {
+            /** Format: uuid */
+            notificationId: string;
+            /** @description e.g. ORDER_READY */
+            type: string;
+            /** @enum {string} */
+            priorityClass: "SECURITY_CRITICAL" | "FINANCIAL_CRITICAL" | "ACTIVE_ORDER_CRITICAL" | "STANDARD" | "MARKETING";
+            title: string;
+            body: string;
+            deepLink: string | null;
+            state: components["schemas"]["NotificationState"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NotificationPage: {
+            items: components["schemas"]["Notification"][];
+            page: components["schemas"]["CursorPage"];
+        };
+        UnreadCount: {
+            /** Format: int64 */
+            count: number;
+        };
         CursorPage: {
             nextCursor?: string | null;
             limit: number;
         };
     };
     responses: {
+        /** @description `NOTIFICATION_NOT_FOUND`: unknown, or not the caller's (API 15 §5) */
+        NotificationNotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description `BRANCH_NOT_FOUND` (Decision W6) */
         BranchNotFound: {
             headers: {
@@ -1664,6 +1811,11 @@ export interface components {
         };
     };
     parameters: {
+        NotificationId: string;
+        /** @description Only notifications in these states, e.g. `state=UNREAD`; default `UNREAD,READ`. */
+        NotificationStateQuery: components["schemas"]["NotificationState"][];
+        NotificationCursor: string;
+        NotificationLimit: number;
         /** @description Opaque refresh token; missing or unknown → `401 AUTH_REQUIRED`. */
         RefreshTokenCookie: string;
         /**
@@ -2416,6 +2568,133 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    listMyNotifications: {
+        parameters: {
+            query?: {
+                /** @description Only notifications in these states, e.g. `state=UNREAD`; default `UNREAD,READ`. */
+                state?: components["parameters"]["NotificationStateQuery"];
+                cursor?: components["parameters"]["NotificationCursor"];
+                limit?: components["parameters"]["NotificationLimit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    getMyUnreadNotificationCount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The count. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UnreadCount"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    readAllMyNotifications: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Done; nothing was UNREAD is fine too. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    readMyNotification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotificationNotFound"];
+        };
+    };
+    archiveMyNotification: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                notificationId: components["parameters"]["NotificationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification now. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotificationNotFound"];
         };
     };
     getMyEvents: {
