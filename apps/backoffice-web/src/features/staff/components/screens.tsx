@@ -10,10 +10,13 @@ function OpenScreen({ item, branchId }: { item: NavItem; branchId: string | unde
   return null;
 }
 
-/** Home opens the first screen the scope permits. */
+/**
+ * Home opens the first work screen the scope permits. Screens open to everyone (Thông báo) are not a destination:
+ * without any permission the user is told so instead.
+ */
 export function HomeScreen() {
   const { branches, permissions, scope } = useWorkspace();
-  const first = navItems.find((item) => canOpen(item, scope, permissions));
+  const first = navItems.find((item) => item.permission !== null && canOpen(item, scope, permissions));
   if (first) return <OpenScreen item={first} branchId={scope.kind === "branch" ? scope.branchId : undefined} />;
   return (
     <>
@@ -30,17 +33,22 @@ export function ScreenPlaceholder({ id }: { id: NavItem["id"] }) {
   const { branches, scope } = useWorkspace();
   const item = navItems.find((i) => i.id === id);
   if (!item) throw new Error(`Unknown screen ${id}`);
+  const placeholder = (
+    <div className="grid min-h-[480px] flex-1 place-items-center rounded-lg border border-dashed border-line-strong bg-paper p-6 text-center text-body font-medium text-ink-subtle">
+      {`Nội dung ${item.label} có ở slice tiếp theo.`}
+    </div>
+  );
   return (
     <>
       <div className="flex flex-wrap items-baseline gap-3">
         <h1 className="font-display text-heading-lg">{item.label}</h1>
         <span className="text-body text-ink-muted">{scopeLabel(scope, branches)}</span>
       </div>
-      <PermissionGuard permission={item.permission}>
-        <div className="grid min-h-[480px] flex-1 place-items-center rounded-lg border border-dashed border-line-strong bg-paper p-6 text-center text-body font-medium text-ink-subtle">
-          {`Nội dung ${item.label} có ở slice tiếp theo.`}
-        </div>
-      </PermissionGuard>
+      {item.permission === null ? (
+        placeholder
+      ) : (
+        <PermissionGuard permission={item.permission}>{placeholder}</PermissionGuard>
+      )}
     </>
   );
 }

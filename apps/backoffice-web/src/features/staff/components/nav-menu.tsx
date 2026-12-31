@@ -44,7 +44,8 @@ export function NavMenu({ scope, permissions, renderLink }: NavMenuProps) {
       {groups.map((group) => (
         <NavSection key={group.label} group={group} renderLink={renderLink} />
       ))}
-      {groups.length === 0 ? (
+      {/* Thông báo is open to everyone: it alone still means no screen to work in. */}
+      {groups.every((g) => g.items.every((item) => item.permission === null)) ? (
         <p className="px-3 text-body text-ink-muted">
           Bạn chưa có quyền dùng màn nào ở phạm vi này. Chọn chi nhánh khác hoặc nhờ quản lý cấp quyền.
         </p>
