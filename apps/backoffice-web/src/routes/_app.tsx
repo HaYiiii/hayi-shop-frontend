@@ -128,6 +128,7 @@ function AppLayout() {
           <NavMenu
             scope={scope}
             permissions={permissions}
+            storePermissions={me.storePermissions}
             renderLink={(item) => {
               const content = (
                 <>

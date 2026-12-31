@@ -6,6 +6,8 @@ interface NavItemBase {
   label: string;
   /** Shown when the current scope grants this permission (01-security.md §7). */
   permission: string;
+  /** Only a store-wide grant counts, whatever Branch is chosen (Sổ chi, Decision BP2). */
+  storeGrantOnly?: true;
   icon: ReactNode;
 }
 
@@ -24,7 +26,7 @@ export interface BranchNavItem extends NavItemBase {
 /** A screen outside any one Branch. */
 export interface StoreNavItem extends NavItemBase {
   level: "store";
-  to: "/staff" | "/admin/branches" | "/admin/products" | "/admin/categories" | "/admin/options" | "/admin/collections";
+  to: "/staff" | "/admin/branches" | "/admin/products" | "/admin/categories" | "/admin/options" | "/admin/collections" | "/expenses";
 }
 
 export type NavItem = BranchNavItem | StoreNavItem;
@@ -231,11 +233,36 @@ export const navGroups: NavGroup[] = [
       },
     ],
   },
+  {
+    label: "Tài chính",
+    items: [
+      {
+        id: "expenses",
+        level: "store",
+        to: "/expenses",
+        label: "Sổ chi",
+        permission: "EXPENSE_VIEW",
+        storeGrantOnly: true,
+        icon: (
+          <Icon>
+            <path d="M5 3h10v14H5z" />
+            <path d="M8 7h4M8 10h4M8 13h2" />
+          </Icon>
+        ),
+      },
+    ],
+  },
 ];
 
 export const navItems: NavItem[] = navGroups.flatMap((g) => g.items);
 
 /** Branch screens need a Branch in scope; every screen needs its permission there. */
-export function canOpen(item: NavItem, scope: Scope, permissions: ReadonlySet<string>): boolean {
+export function canOpen(
+  item: NavItem,
+  scope: Scope,
+  permissions: ReadonlySet<string>,
+  storePermissions: readonly string[],
+): boolean {
+  if (item.storeGrantOnly) return storePermissions.includes(item.permission);
   return (item.level === "store" || scope.kind === "branch") && permissions.has(item.permission);
 }

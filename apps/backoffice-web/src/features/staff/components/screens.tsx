@@ -12,8 +12,8 @@ function OpenScreen({ item, branchId }: { item: NavItem; branchId: string | unde
 
 /** Home opens the first screen the scope permits. */
 export function HomeScreen() {
-  const { branches, permissions, scope } = useWorkspace();
-  const first = navItems.find((item) => canOpen(item, scope, permissions));
+  const { branches, me, permissions, scope } = useWorkspace();
+  const first = navItems.find((item) => canOpen(item, scope, permissions, me.storePermissions));
   if (first) return <OpenScreen item={first} branchId={scope.kind === "branch" ? scope.branchId : undefined} />;
   return (
     <>
