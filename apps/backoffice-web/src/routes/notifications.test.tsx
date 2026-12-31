@@ -196,6 +196,20 @@ describe("Thông báo center (D3m screen 49, FE #174, API 15 §1)", () => {
     expect(await screen.findByRole("link", { name: /HY261231Z/ })).toBeInTheDocument();
   });
 
+  it("polls while the Branch stream is down (#199 review)", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"], shouldAdvanceTime: true });
+    vi.setSystemTime(new Date("2026-12-31T08:43:00Z"));
+    const { lists } = renderApp("/notifications", [notice("a")]);
+    await screen.findByRole("table", { name: "Thông báo: Chưa đọc" });
+    await waitFor(() => expect(FakeSource.last?.url).toMatch(/branches\/b-q1\/events$/));
+    const before = lists.length;
+    act(() => FakeSource.last?.fail());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    await waitFor(() => expect(lists.length).toBeGreaterThan(before));
+  });
+
   it("an empty unread tab says all is read", async () => {
     renderApp("/notifications", [notice("a", { state: "READ" })]);
     expect(await screen.findByRole("heading", { name: "Bạn đã đọc hết thông báo" })).toBeInTheDocument();

@@ -7,6 +7,7 @@ import { branchesQuery } from "../features/branch/api/branches";
 import { branchDirectory } from "../features/branch/branch-directory";
 import { meQuery } from "../features/identity/api/session";
 import { NotificationBell } from "../features/notification/components/notification-bell";
+import { NotificationStream } from "../features/notification/use-notification-events";
 import { AccountMenu, AppShell, Brand } from "../features/staff/components/app-shell";
 import { NavMenu, navLinkClass } from "../features/staff/components/nav-menu";
 import { unwrap, useApi } from "../lib/api";
@@ -113,6 +114,7 @@ function AppLayout() {
 
   return (
     <WorkspaceProvider value={{ me, branches, scope, permissions }}>
+      <NotificationStream branchId={scope.kind === "branch" ? scope.branchId : null}>
       <AppShell
         brand={
           <Link
@@ -124,7 +126,7 @@ function AppLayout() {
           </Link>
         }
         scope={<BranchSwitcher me={me} branches={branches} scope={scope} onScopeChange={changeScope} />}
-        bell={<NotificationBell branchId={scope.kind === "branch" ? scope.branchId : null} />}
+        bell={<NotificationBell />}
         account={<AccountMenu name={me.displayName ?? me.email ?? "Tài khoản của bạn"} onLogout={() => void logout()} />}
         nav={
           <NavMenu
@@ -152,6 +154,7 @@ function AppLayout() {
       >
         <Outlet />
       </AppShell>
+      </NotificationStream>
     </WorkspaceProvider>
   );
 }
