@@ -1,7 +1,7 @@
 import { formatIsoDate, formatVnd } from "@hayi/domain-utils";
 import { Button, Dialog, Field, Skeleton, StatusBadge, Table, cn } from "@hayi/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import type { BranchNames } from "../../../lib/scope";
@@ -115,14 +115,8 @@ function Filters({ filters, branches, onFiltersChange }: FiltersProps) {
         className={cn("flex flex-wrap items-end gap-3 *:w-40 max-md:*:w-full", !open && "max-md:hidden")}
         onSubmit={(event) => event.preventDefault()}
       >
-        <Field.Root>
-          <Field.Label>Từ ngày</Field.Label>
-          <Field.Input type="date" name="from" max={filters.to} value={filters.from ?? ""} onChange={(e) => set({ from: e.target.value || undefined })} />
-        </Field.Root>
-        <Field.Root>
-          <Field.Label>Đến ngày</Field.Label>
-          <Field.Input type="date" name="to" min={filters.from} value={filters.to ?? ""} onChange={(e) => set({ to: e.target.value || undefined })} />
-        </Field.Root>
+        <DateFilter label="Từ ngày" name="from" max={filters.to} value={filters.from} onChange={(from) => set({ from })} />
+        <DateFilter label="Đến ngày" name="to" min={filters.from} value={filters.to} onChange={(to) => set({ to })} />
         <Field.Root>
           <Field.Label>Loại</Field.Label>
           <Field.Select name="category" value={filters.category ?? ""} onChange={(e) => set({ category: pick(categories, e.target.value) })}>
@@ -163,6 +157,43 @@ function Filters({ filters, branches, onFiltersChange }: FiltersProps) {
         ) : null}
       </form>
     </>
+  );
+}
+
+interface DateFilterProps {
+  label: string;
+  name: string;
+  value: string | undefined;
+  min?: string | undefined;
+  max?: string | undefined;
+  onChange: (value: string | undefined) => void;
+}
+
+/**
+ * Uncontrolled: the URL updates a render later, and writing the old value back would wipe the day, month and year
+ * segments being typed. The field is only rewritten when the filter in the URL changes.
+ */
+function DateFilter({ label, value, onChange, ...limits }: DateFilterProps) {
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (input.current && input.current.value !== (value ?? "")) input.current.value = value ?? "";
+  }, [value]);
+
+  return (
+    <Field.Root>
+      <Field.Label>{label}</Field.Label>
+      <Field.Input
+        {...limits}
+        ref={input}
+        type="date"
+        defaultValue={value ?? ""}
+        onChange={(e) => {
+          const next = e.target.value;
+          // While the year is typed the field reads 0002, 0020, 0202: not a date to filter by yet.
+          if (next === "" || next >= "1000") onChange(next || undefined);
+        }}
+      />
+    </Field.Root>
   );
 }
 

@@ -113,6 +113,22 @@ describe("Sổ chi list (D3n screen 51)", () => {
     await waitFor(() => expect(router.state.location.search).toEqual({}));
   });
 
+  it("leaves a date being typed alone and filters only once the year is complete", async () => {
+    const { router, user } = open();
+    await screen.findByRole("table");
+    const from = screen.getByLabelText("Từ ngày");
+
+    // What a date field reports while the year is typed digit by digit.
+    fireEvent.change(from, { target: { value: "0002-12-15" } });
+    expect(from).toHaveValue("0002-12-15");
+    expect(router.state.location.search).toEqual({});
+
+    fireEvent.change(from, { target: { value: "2026-12-15" } });
+    await waitFor(() => expect(router.state.location.search).toEqual({ from: "2026-12-15" }));
+    await user.click(screen.getByRole("button", { name: "Xoá bộ lọc" }));
+    await waitFor(() => expect(from).toHaveValue(""));
+  });
+
   it("pages through the list", async () => {
     const { queries, user } = open({
       "GET /expenses": (_body, request) => {
@@ -223,6 +239,17 @@ describe("Record an expense (D3n screen 53)", () => {
     expect(form.getByText("Nhập số tiền nguyên lớn hơn 0.")).toBeInTheDocument();
     expect(form.getByText("Chọn một loại chi.")).toBeInTheDocument();
     await waitFor(() => expect(form.getByLabelText("Ngày chi")).toHaveFocus());
+    expect(api.calls.some((c) => c.route === "POST /expenses")).toBe(false);
+  });
+
+  it.each(["1.5", "450.00", "45,000", "1.2345"])("refuses the amount %s instead of dropping its separators", async (text) => {
+    const { api, form, user } = await openForm();
+
+    await user.type(form.getByLabelText("Số tiền (₫)"), text);
+    await user.click(form.getByRole("radio", { name: "Khác" }));
+    await user.click(form.getByRole("button", { name: "Lưu khoản chi" }));
+
+    expect(form.getByText("Nhập số tiền nguyên lớn hơn 0.")).toBeInTheDocument();
     expect(api.calls.some((c) => c.route === "POST /expenses")).toBe(false);
   });
 

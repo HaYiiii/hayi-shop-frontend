@@ -103,6 +103,18 @@ test("Owner records an expense", async ({ page }) => {
   expect(sent).toEqual([expect.objectContaining({ category: "SUPPLIES", amount: 450_000, branchId: null })]);
 });
 
+test("a date filter can be typed from the keyboard", async ({ page }) => {
+  await page.goto("/expenses");
+  await expect(page.getByRole("table")).toContainText("Điện lực");
+
+  // 12/12/2026 reads the same whether the field asks for the day or the month first.
+  await page.getByLabel("Từ ngày").focus();
+  await page.keyboard.type("12122026", { delay: 80 });
+
+  await expect(page).toHaveURL(/from=2026-12-12/);
+  await expect(page.getByLabel("Từ ngày")).toHaveValue("2026-12-12");
+});
+
 test("the ledger reads as cards on a phone, with filters folded away", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/expenses");

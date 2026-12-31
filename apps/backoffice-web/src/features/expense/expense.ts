@@ -34,11 +34,12 @@ export type ExpenseErrors = Partial<Record<ExpenseField, string>>;
 const FUTURE_DATE = "Ngày chi không được ở tương lai.";
 const BAD_AMOUNT = "Nhập số tiền nguyên lớn hơn 0.";
 
-/** Whole VND as people type it: digits, optionally grouped with dots or spaces. */
+/** Whole VND as people type it: plain digits, or grouped in thousands by dots or spaces. */
 function parseAmount(text: string): number | null {
-  const compact = text.replace(/[.\s]/g, "");
-  if (!/^\d+$/.test(compact)) return null;
-  const amount = Number(compact);
+  const typed = text.trim();
+  // Anything else ("1.5", "450.00") is refused: dropping its separators would record another amount.
+  if (!/^(\d+|\d{1,3}([.\s]\d{3})+)$/.test(typed)) return null;
+  const amount = Number(typed.replace(/[.\s]/g, ""));
   return Number.isSafeInteger(amount) && amount > 0 ? amount : null;
 }
 
