@@ -86,6 +86,7 @@ describe("Coupon codes (D3o screen 63)", () => {
     expect(router.state.location.search).toEqual({ page: 1 });
 
     await user.selectOptions(screen.getByLabelText("Trạng thái"), "Đã tắt");
+    expect(screen.getByRole("option", { name: "Đang dùng được" })).toBeInTheDocument();
     await waitFor(() => expect(queries.at(-1)?.get("status")).toBe("DISABLED"));
     expect(queries.at(-1)?.get("page")).toBe("0");
     expect(router.state.location.search).toEqual({ status: "DISABLED" });
@@ -166,6 +167,24 @@ describe("Coupon codes (D3o screen 63)", () => {
     const dialog = await screen.findByRole("dialog", { name: "Sinh mã hàng loạt" });
     await user.click(within(dialog).getByRole("button", { name: "Sinh 100 mã" }));
     expect(await within(dialog).findByText("Có người khác đang thêm mã cùng lúc. Bấm lưu lại lần nữa.")).toBeInTheDocument();
+  });
+
+  it("says to send again when a code was taken by a request at the same time", async () => {
+    const { user } = open("/promotions/pr-1/coupons", {
+      "POST /promotions/pr-1/coupon-codes": () =>
+        new Response(
+          JSON.stringify({ type: "about:blank", title: "", status: 409, code: "COUPON_CODE_TAKEN", errors: [{ field: "codes", code: "TAKEN" }] }),
+          { status: 409, headers: { "Content-Type": "application/problem+json" } },
+        ),
+    });
+    await screen.findByRole("table");
+    await user.click(screen.getByRole("button", { name: "Thêm mã…" }));
+    const dialog = await screen.findByRole("dialog", { name: "Thêm mã coupon" });
+    const field = within(dialog).getByLabelText("Mã, mỗi dòng một mã");
+    await user.type(field, "BANMOI2");
+    await user.click(within(dialog).getByRole("button", { name: "Thêm mã" }));
+    expect(await within(dialog).findByText("Có mã vừa được thêm ở nơi khác cùng lúc. Bấm lưu lại lần nữa.")).toBeInTheDocument();
+    expect(field).toHaveAccessibleDescription("Tối đa 500 mã mỗi lần. Mã trùng với mã đã có sẽ bị báo lại.");
   });
 
   it("generates a batch and shows how many were created", async () => {

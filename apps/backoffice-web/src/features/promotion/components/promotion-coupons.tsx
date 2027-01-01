@@ -107,7 +107,7 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
             <option value="">Tất cả</option>
             {couponStatuses.map((s) => (
               <option key={s} value={s}>
-                {couponStatusLabel[s]}
+                {s === "ACTIVE" ? "Đang dùng được" : couponStatusLabel[s]}
               </option>
             ))}
           </Field.Select>
@@ -170,9 +170,7 @@ function CodeTable({ codes, canManage, onDisable }: { codes: CouponCode[]; canMa
             <Table.HeaderCell numeric>Đã dùng</Table.HeaderCell>
             <Table.HeaderCell>Trạng thái</Table.HeaderCell>
             {canManage ? (
-              <Table.HeaderCell className="text-right">
-                <span className="sr-only">Thao tác</span>
-              </Table.HeaderCell>
+              <Table.HeaderCell className="text-right">Thao tác</Table.HeaderCell>
             ) : null}
           </Table.Row>
         </Table.Head>
@@ -235,6 +233,9 @@ function addProblem(error: unknown): string {
   switch (errorCode(error)) {
     case "CONCURRENT_MODIFICATION":
       return "Có người khác đang thêm mã cùng lúc. Bấm lưu lại lần nữa.";
+    // Taken by a request that ran at the same time: the server names no code (`errors[] { field: "codes" }`).
+    case "COUPON_CODE_TAKEN":
+      return "Có mã vừa được thêm ở nơi khác cùng lúc. Bấm lưu lại lần nữa.";
     case "PROMOTION_INVALID_TRANSITION":
       return "Khuyến mãi đã lưu trữ nên không thêm mã được nữa.";
     case "PROMOTION_INVALID_CONFIG":
