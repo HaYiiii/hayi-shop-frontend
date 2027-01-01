@@ -9,6 +9,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import { errorCode, meKey, useCustomerApi } from "../../../lib/customer-api";
 import { DISPLAY_NAME_MAX, type VersionedProfile, profileKey, profileQuery, renameProfile } from "../api/profile";
 import { type CustomerMe, logOut, meQuery } from "../api/session";
+import { NotificationSettingsLink } from "../../notification/components/notification-settings-screen";
 import { DevicesCard } from "./devices-card";
 
 const SIGN_IN = `/login?next=${encodeURIComponent("/account")}`;
@@ -77,7 +78,9 @@ export function AccountScreen({ passwordChanged = false }: { passwordChanged?: b
         </p>
       ) : null}
       <ProfileCard />
-      <Card role="region" aria-label="Bảo mật" className="p-0">
+      {/* D3m screen 10e: "Cài đặt thông báo" sits above "Đổi mật khẩu" in one card. */}
+      <Card role="region" aria-label="Cài đặt" className="gap-0 p-0">
+        <NotificationSettingsLink />
         <Link
           href="/account/password"
           className={cn("flex min-h-14 items-center gap-3 rounded-lg px-4 text-body-lg font-medium text-ink no-underline hover:bg-sunken", focusRing)}
