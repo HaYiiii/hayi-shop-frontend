@@ -72,7 +72,7 @@ export function ExpenseCreateDialog({ branches, branchesFailed, onSaved }: Expen
           </FormAlert>
         ) : null}
         <ExpenseFields branches={branches} branchesFailed={branchesFailed} errors={errors} />
-        <ReceiptField receipt={receipt} serverError={errors.receipt} />
+        <ReceiptField receipt={receipt} serverError={errors.receipt} onChange={() => errors.receipt && create.reset()} />
 
         <Dialog.Actions>
           <Dialog.Close asChild>

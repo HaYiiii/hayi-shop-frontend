@@ -9,7 +9,7 @@ import { type ExpenseSummaryData, expenseSummaryQuery } from "../api/expenses";
 import { categories, categoryLabel } from "../expense";
 import { DateFilter } from "./date-filter";
 import { branchOptionsOf } from "./expense-fields";
-import { ExpenseTabs } from "./expense-tabs";
+import { ExpensePage } from "./expense-page";
 
 export interface SummaryFilters {
   /** `yyyy-MM`; left out for the shop's current month. */
@@ -30,14 +30,13 @@ export function ExpenseSummary({ filters, onFiltersChange }: ExpenseSummaryProps
   // No previous data as a placeholder: money of another month or Branch must never sit under the new filter.
   const { data, error, refetch, isFetching } = useQuery(expenseSummaryQuery(api, month, filters.branchId));
 
-  return (
-    <>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-heading-lg text-balance">Sổ chi</h1>
-        <span className="text-body text-ink-muted">Tiền quán đã chi</span>
-      </div>
-      <ExpenseTabs />
+  const branchOptions = branchOptionsOf(branches);
+  const { branchId } = filters;
+  // The URL's Branch stays chosen even when its name is not known, so the totals are never mistaken for all of them.
+  const unnamed = branchId !== undefined && !branchOptions.some((b) => b.branchId === branchId);
 
+  return (
+    <ExpensePage>
       <form aria-label="Chọn kỳ tổng hợp" className="flex flex-wrap items-end gap-3 *:w-48 max-md:*:w-full" onSubmit={(e) => e.preventDefault()}>
         <DateFilter type="month" label="Tháng" name="month" value={month} onChange={(next) => onFiltersChange({ ...filters, month: next })} />
         <Field.Root>
@@ -48,12 +47,14 @@ export function ExpenseSummary({ filters, onFiltersChange }: ExpenseSummaryProps
             onChange={(e) => onFiltersChange({ ...filters, branchId: e.target.value || undefined })}
           >
             <option value="">Tất cả</option>
-            {branchOptionsOf(branches).map((b) => (
+            {unnamed ? <option value={branchId}>Chi nhánh đã chọn</option> : null}
+            {branchOptions.map((b) => (
               <option key={b.branchId} value={b.branchId}>
                 {b.name}
               </option>
             ))}
           </Field.Select>
+          {branches === "failed" ? <Field.Hint>Chưa tải được danh sách chi nhánh.</Field.Hint> : null}
         </Field.Root>
       </form>
 
@@ -73,7 +74,7 @@ export function ExpenseSummary({ filters, onFiltersChange }: ExpenseSummaryProps
       ) : (
         <Totals summary={data} byBranch={filters.branchId !== undefined} />
       )}
-    </>
+    </ExpensePage>
   );
 }
 

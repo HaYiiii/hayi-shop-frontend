@@ -150,7 +150,7 @@ function EditContent({ initial, branches, branchesFailed, onClose, onCloseAutoFo
         ) : null}
 
         <ExpenseFields branches={branches} branchesFailed={branchesFailed} errors={errors} expense={expense} />
-        <ReceiptField receipt={receipt} serverError={errors.receipt} />
+        <ReceiptField receipt={receipt} serverError={errors.receipt} onChange={() => errors.receipt && save.reset()} />
 
         <Dialog.Actions>
           <Dialog.Close asChild>
