@@ -8,6 +8,7 @@ type Schemas = BackofficeComponents["schemas"];
 export type Expense = Schemas["Expense"];
 export type ExpenseCreateRequest = Schemas["ExpenseCreateRequest"];
 export type ExpensePatch = Schemas["ExpensePatch"];
+export type ExpenseSummaryData = Schemas["ExpenseSummary"];
 export type ExpenseCategory = Schemas["ExpenseCategory"];
 export type ExpenseStatus = Schemas["ExpenseStatus"];
 
@@ -17,6 +18,7 @@ export const expenseKeys = {
   all: ["expenses"] as const,
   list: (filters: ExpenseFilters) => [...expenseKeys.all, "list", filters] as const,
   detail: (expenseId: string) => [...expenseKeys.all, "detail", expenseId] as const,
+  summary: (month: string, branchId: string | undefined) => [...expenseKeys.all, "summary", month, branchId ?? null] as const,
 };
 
 /** One page of expenses, newest `paidOn` first (API 18 §1). */
@@ -65,4 +67,12 @@ export function updateExpense(api: BackofficeClient, expense: Expense, body: Exp
 
 export function voidExpense(api: BackofficeClient, expense: Expense, reason: string) {
   return unwrap(api.POST("/expenses/{expenseId}/void", { params: versionOf(expense), body: { reason } }));
+}
+
+/** Income, expense and what is left for one month (API 18 §2). */
+export function expenseSummaryQuery(api: BackofficeClient, month: string, branchId: string | undefined) {
+  return queryOptions({
+    queryKey: expenseKeys.summary(month, branchId),
+    queryFn: () => unwrap(api.GET("/expenses/summary", { params: { query: { month, ...(branchId ? { branchId } : {}) } } })),
+  });
 }
