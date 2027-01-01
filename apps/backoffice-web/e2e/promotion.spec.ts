@@ -139,7 +139,8 @@ async function mockApi(page: Page) {
     if (key === "GET /promotions/pr-1/coupon-codes") {
       const status = url.searchParams.get("status");
       const number = Number(url.searchParams.get("page") ?? 0);
-      const all = status ? coupons.filter((c) => c.status === status) : coupons;
+      const q = (url.searchParams.get("q") ?? "").toUpperCase();
+      const all = coupons.filter((c) => (!status || c.status === status) && c.code.startsWith(q));
       const shown = all.slice(number * 20, number * 20 + 20);
       const page = { number, size: 20, totalItems: all.length, totalPages: Math.ceil(all.length / 20) };
       return route.fulfill({ json: { items: shown, page } });
@@ -282,6 +283,17 @@ test("Owner adds, generates and disables coupon codes (FE #209)", async ({ page 
   await expect(page.getByText("Đã sinh 500 mã dạng HY + 8 ký tự. Mã mới nằm ở cuối danh sách.")).toBeVisible();
   await expect(page.getByText("1–20 trong 504 mã")).toBeVisible();
   await expect(page.getByRole("link", { name: /Mã coupon/ })).toContainText("504");
+
+  const search = page.getByRole("searchbox", { name: "Tìm mã" });
+  await search.fill("banmoi");
+  await expect(page.getByText("1–2 trong 2 mã")).toBeVisible();
+  await expect(page).toHaveURL(/q=banmoi/);
+  await shot(page, "220-search");
+  await search.fill("zzz");
+  await expect(page.getByText("Không có mã nào bắt đầu bằng “zzz”.")).toBeVisible();
+  await shot(page, "220-search-empty");
+  await page.getByRole("button", { name: "Xoá tìm kiếm" }).click();
+  await expect(page.getByText("1–20 trong 504 mã")).toBeVisible();
 
   await page.getByRole("button", { name: "Tắt mã BANMOI", exact: true }).click();
   const disable = page.getByRole("dialog", { name: "Tắt mã BANMOI?" });

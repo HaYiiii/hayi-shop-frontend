@@ -3,7 +3,7 @@ import { formatBranchDate, formatBranchTime } from "@hayi/domain-utils";
 import { Button, Dialog, Field, Skeleton, StatusBadge, Table } from "@hayi/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { useWorkspace } from "../../../lib/workspace";
@@ -94,6 +94,7 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
       {done ? <FormAlert tone="success">{done}</FormAlert> : null}
 
       <form aria-label="Lọc mã" className="flex flex-wrap items-end gap-3" onSubmit={(e) => e.preventDefault()}>
+        <Search value={filters.q ?? ""} onSearch={(q) => onFiltersChange({ status: filters.status, q: q || undefined, page: undefined })} />
         <Field.Root className="w-48">
           <Field.Label>Trạng thái</Field.Label>
           <Field.Select
@@ -101,7 +102,7 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
             value={filters.status ?? ""}
             onChange={(e) => {
               const status = couponStatuses.find((s) => s === e.target.value);
-              onFiltersChange({ status, page: undefined });
+              onFiltersChange({ status, q: filters.q, page: undefined });
             }}
           >
             <option value="">Tất cả</option>
@@ -124,6 +125,13 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
       ) : !data ? (
         <div role="status" aria-label="Đang tải mã coupon…">
           <Skeleton className="h-48 w-full" />
+        </div>
+      ) : data.items.length === 0 && filters.q ? (
+        <div role="status" className="grid justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-paper p-8 text-center">
+          <p className="text-body font-medium">{`Không có mã nào bắt đầu bằng “${filters.q}”.`}</p>
+          <Button variant="outline" density="compact" onClick={() => onFiltersChange({ status: filters.status })}>
+            Xoá tìm kiếm
+          </Button>
         </div>
       ) : data.items.length === 0 ? (
         <div className="grid justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-paper p-8 text-center">
@@ -156,6 +164,44 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
         ) : null}
       </Dialog.Root>
     </>
+  );
+}
+
+/** "Tìm mã": follows the URL, and sends what is typed once typing pauses, so each key does not load a page. */
+function Search({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
+  const [text, setText] = useState(value);
+  const [synced, setSynced] = useState(value);
+  // The URL changed elsewhere (cleared, back button): show its value.
+  if (value !== synced) {
+    setSynced(value);
+    setText(value);
+  }
+  const latest = useRef(onSearch);
+  useEffect(() => {
+    latest.current = onSearch;
+  });
+  useEffect(() => {
+    const q = text.trim().slice(0, 64);
+    if (q === value) return;
+    const timer = setTimeout(() => latest.current(q), 300);
+    return () => clearTimeout(timer);
+  }, [text, value]);
+
+  return (
+    <Field.Root className="w-64">
+      <Field.Label>Tìm mã</Field.Label>
+      <Field.Input
+        type="search"
+        name="q"
+        value={text}
+        maxLength={64}
+        autoComplete="off"
+        spellCheck={false}
+        translate="no"
+        placeholder="HY7K…"
+        onChange={(e) => setText(e.target.value)}
+      />
+    </Field.Root>
   );
 }
 
