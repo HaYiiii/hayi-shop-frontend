@@ -135,6 +135,23 @@ describe("Payment Review queue (D3j screen 33, API 05 §3.1)", () => {
     expect(screen.getByRole("row", { name: /HY261215T4W7E/ })).toBeInTheDocument();
   });
 
+  it("a transfer still reported on a cancelled Order has its label and filter (Decision BR2, FE #215)", async () => {
+    const late = aReviewItem({ paymentId: "p-7", orderCode: "HY261215L8T3V", labels: ["CANCELLED_TRANSFER_PENDING"], paymentDueAt: null, orderStatus: "CANCELLED" });
+    const fake = server({ queue: [...rows, late] });
+    const { user, router } = renderAdmin("/branches/b-q1/payments", fake.handlers, viewer);
+
+    const row = within(await screen.findByRole("row", { name: /HY261215L8T3V/ }));
+    expect(row.getByText("Chuyển khoản chờ xác minh (đơn đã huỷ)")).toBeInTheDocument();
+    expect(row.getByText("Đơn đã huỷ")).toBeInTheDocument();
+
+    const chips = within(screen.getByRole("group", { name: "Lọc theo nhãn" }));
+    await user.click(chips.getByRole("button", { name: "Chuyển khoản chờ xác minh (đơn đã huỷ)" }));
+    await waitFor(() => expect(router.state.location.search).toEqual({ label: "CANCELLED_TRANSFER_PENDING" }));
+    expect(fake.queries.at(-1)?.get("label")).toBe("CANCELLED_TRANSFER_PENDING");
+    await waitFor(() => expect(screen.queryByRole("row", { name: /HY261215K7Q2M/ })).not.toBeInTheDocument());
+    expect(screen.getByRole("row", { name: /HY261215L8T3V/ })).toBeInTheDocument();
+  });
+
   it("shows the oldest open refund in a 'Hoàn tiền' column (D3k screen 43, BE #231)", async () => {
     const cancelled = aReviewItem({
       paymentId: "p-9",

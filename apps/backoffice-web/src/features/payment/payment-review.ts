@@ -17,6 +17,8 @@ const labels: Record<PaymentReviewLabel, Label> = {
   UNDERPAYMENT: { label: "Chuyển thiếu", tone: "neutral" },
   OVERPAYMENT: { label: "Chuyển dư", tone: "neutral" },
   STAFF_HOLD: { label: "Đang giữ", tone: "info" },
+  // Decision BR2/BR5: a transfer still reported on a cancelled Order.
+  CANCELLED_TRANSFER_PENDING: { label: "Chuyển khoản chờ xác minh (đơn đã huỷ)", tone: "warning" },
   // BE #188 (BK3, D3k screen 43).
   REFUND_REQUESTED: { label: "Hoàn do huỷ đơn", tone: "warning" },
   REFUND_APPROVAL_REQUIRED: { label: "Chờ duyệt hoàn", tone: "warning" },
@@ -39,6 +41,7 @@ export const labelChips: { label: string; value: PaymentReviewLabel | undefined 
       "UNDERPAYMENT",
       "OVERPAYMENT",
       "STAFF_HOLD",
+      "CANCELLED_TRANSFER_PENDING",
       "REFUND_REQUESTED",
       "REFUND_APPROVAL_REQUIRED",
       "REFUND_PROCESSING",

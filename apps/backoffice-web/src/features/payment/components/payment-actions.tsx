@@ -9,7 +9,7 @@ import { useOrderCommand } from "../../order/components/order-commands";
 import { type CollectBody, type PaymentAction, type PaymentHold, usePaymentAction } from "../api/payment-actions";
 import type { BranchPayment, BranchPaymentTransaction } from "../api/payment-review";
 import { errorCode } from "../../../lib/api";
-import { type ActionFailure, actionFailure, branchInputToIso, canReject, canVerify, isOpen, isoToBranchInput } from "../payment-actions";
+import { type ActionFailure, actionFailure, branchInputToIso, canReject, canVerify, isLateTransfer, isOpen, isoToBranchInput } from "../payment-actions";
 import { outstandingDeposit } from "../payment-review";
 
 const dialogBox = "max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),480px)] overflow-y-auto overscroll-contain p-6";
@@ -25,6 +25,8 @@ interface Recorded {
   reference: string | null;
   eligible: boolean;
   missing: number;
+  /** A late verify on a cancelled Order (Decision BR3, BR5): the amount of the Refund the system requested, if shown. */
+  lateRefund?: number | null;
 }
 
 interface PanelProps {
@@ -66,7 +68,9 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
   const record = (txId: string | undefined, amount: number, reference: string | null) => (result: { payment: BranchPayment; orderEligibleForConfirmation?: boolean }) =>
     setRecorded({
       txId,
-      value: { amount, reference, eligible: Boolean(result.orderEligibleForConfirmation), missing: outstandingDeposit(result.payment) },
+      value: late
+        ? { amount, reference, eligible: false, missing: 0, lateRefund: systemRefund(result.payment) }
+        : { amount, reference, eligible: Boolean(result.orderEligibleForConfirmation), missing: outstandingDeposit(result.payment) },
     });
 
   const closeDialog = () => {
@@ -76,8 +80,9 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
 
   const shown = recorded && (recorded.txId === undefined || recorded.txId === tx?.transactionId) ? recorded.value : null;
   const open_ = isOpen(payment);
-  const verifiable = canAct && tx && canVerify(tx);
-  const rejectable = canAct && tx && canReject(tx);
+  const late = isLateTransfer(payment);
+  const verifiable = canAct && tx && canVerify(tx, payment);
+  const rejectable = canAct && tx && canReject(tx, payment);
   const collectAmount = outstandingDeposit(payment) || payment.outstandingAmount;
 
   if (!canAct && !canHold) return null;
@@ -150,11 +155,28 @@ export function PaymentActions({ branchId, payment, tx }: PanelProps) {
   );
 }
 
+/** The Refund the system requested for a late verify (G6, BR3): the newest open `ORDER_CANCELLED` one. */
+function systemRefund(payment: BranchPayment): number | null {
+  return payment.refunds.findLast((r) => r.reasonCode === "ORDER_CANCELLED" && r.requestedByUserId === null && r.status === "REQUESTED")?.amount ?? null;
+}
+
 function RecordedResult({ branchId, payment, recorded, onCollect }: { branchId: string; payment: BranchPayment; recorded: Recorded; onCollect: () => void }) {
   const { permissions } = useWorkspace();
   const confirm = useOrderCommand(branchId);
   const [outcome, setOutcome] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const head = `Đã ghi nhận ${formatVnd(recorded.amount)}`;
+  if (recorded.lateRefund !== undefined) {
+    return (
+      <div role="status" aria-label="Kết quả xác nhận tiền" className="grid gap-2.5 rounded-md bg-warning-soft p-3 text-label">
+        <strong className="tabular-nums">{`${head}${recorded.reference ? ` · ${recorded.reference}` : ""}`}</strong>
+        <span className="text-body">
+          {recorded.lateRefund === null
+            ? "Đơn đã huỷ nên không xác nhận đơn. Hệ thống tạo yêu cầu hoàn tiền, xem ở mục Hoàn tiền."
+            : `Đơn đã huỷ nên không xác nhận đơn. Hệ thống đã tạo yêu cầu hoàn ${formatVnd(recorded.lateRefund)}, xem ở mục Hoàn tiền.`}
+        </span>
+      </div>
+    );
+  }
   const title = recorded.eligible
     ? `${head}${recorded.reference ? ` · ${recorded.reference}` : ""}`
     : `${head} · thiếu ${formatVnd(recorded.missing)}`;

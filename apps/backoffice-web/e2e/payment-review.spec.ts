@@ -120,6 +120,22 @@ const queue = [
       openRefundCount: 2,
     },
   },
+  {
+    // BR1/BR2: the Order was cancelled while the customer's transfer was still reported (FE #215).
+    paymentId: "p-6",
+    orderId: "o-6",
+    orderCode: "HY251218L8T3V",
+    labels: ["CANCELLED_TRANSFER_PENDING"],
+    method: "MANUAL_QR_TRANSFER",
+    requiredPrepaymentAmount: 115000,
+    verifiedNetPaidAmount: 0,
+    reportedTransactions: [reported("t-1", "HYPAY7K2M9", 115000, 12, true)],
+    paymentDueAt: null,
+    orderStatus: "CANCELLED",
+    slotStart: "17:30",
+    requestedDate: today,
+    openRefund: null,
+  },
 ];
 
 const payment = {
@@ -162,6 +178,46 @@ const paid = {
   transactions: [
     payment.transactions[0],
     { ...payment.transactions[1], status: "SUCCEEDED", receivedAmount: 115000, verifiedAt: at(0), providerReference: "FT25284123456" },
+  ],
+  version: 4,
+};
+
+/** The same Payment once its Order was cancelled with the transfer still reported (Decision BR1, BR2). */
+const cancelledPayment = {
+  ...payment,
+  paymentId: "p-6",
+  orderId: "o-6",
+  orderCode: "HY251218L8T3V",
+  settlementStatus: "CANCELLED",
+  workflowState: "NONE",
+  paymentDueAt: null,
+  labels: ["CANCELLED_TRANSFER_PENDING"],
+};
+
+/** A late verify (BR3): the money is in, the Payment stays CANCELLED and the system requests a Refund of it. */
+const lateVerified = {
+  ...cancelledPayment,
+  paidAmount: 115000,
+  verifiedNetPaidAmount: 115000,
+  refundableAmount: 115000,
+  labels: ["REFUND_REQUESTED"],
+  transactions: paid.transactions,
+  refunds: [
+    {
+      refundId: "r-9",
+      refundCode: "HYRF9C4N2T",
+      amount: 115000,
+      status: "REQUESTED",
+      method: "MANUAL_BANK_TRANSFER",
+      reasonCode: "ORDER_CANCELLED",
+      reasonText: null,
+      providerReference: null,
+      requestedByUserId: null,
+      approvedByUserId: null,
+      createdAt: at(0),
+      approvedAt: null,
+      completedAt: null,
+    },
   ],
   version: 4,
 };
@@ -249,7 +305,8 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    const key = `${request.method()} ${url.pathname.replace(/.*\/api\/backoffice\/v1/, "")}`;
+    // The cancelled Order's Payment (p-6) is served by the same handlers as p-1.
+    const key = `${request.method()} ${url.pathname.replace(/.*\/api\/backoffice\/v1/, "").replace("/payments/p-6", "/payments/p-1")}`;
     if (request.method() === "POST") sent.set(key, { body: request.postDataJSON(), key: request.headers()["idempotency-key"] ?? null, ifMatch: request.headers()["if-match"] ?? null });
     if (key === "GET /auth/me") return route.fulfill({ json: meWith(permissions) });
     if (key === "GET /branches") return route.fulfill({ json: { items: [branch] } });
@@ -261,8 +318,9 @@ async function mockApi(page: Page, permissions = viewOnly, refuseConfirm = false
     }
     if (key === "GET /branches/q1/payments/p-1") return route.fulfill({ json: current });
     if (key === "POST /branches/q1/payments/p-1/transactions/t-1/verify") {
-      current = paid;
-      return route.fulfill({ json: { payment: paid, orderEligibleForConfirmation: true } });
+      const late = start === cancelledPayment;
+      current = late ? lateVerified : paid;
+      return route.fulfill({ json: { payment: current, orderEligibleForConfirmation: !late } });
     }
     if (key === "POST /branches/q1/payments/p-1/refunds") {
       const { amount } = request.postDataJSON() as { amount: number };
@@ -360,7 +418,7 @@ test("Cashier opens the payment queue, a payment and its transfer screenshot", a
   await mockApi(page);
   await page.goto("/branches/q1/payments");
   await expect(page.getByRole("heading", { level: 1, name: "Duyệt thanh toán" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Tất cả 5" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Tất cả 6" })).toHaveAttribute("aria-pressed", "true");
   const first = page.getByRole("row", { name: /HY251218K7Q2M/ });
   await expect(first).toContainText("Sắp hết hạn");
   await expect(first).toContainText("có ảnh");
@@ -558,4 +616,35 @@ test("Manager approves a refund, then processes it: start, and complete with the
   await expect(row.getByRole("link", { name: /Mở chứng từ/ })).toHaveAttribute("href", /refund\/r-1/);
   await page.mouse.move(0, 0);
   await shot(page, "41d-refund-completed");
+});
+
+test("A transfer still reported on a cancelled Order: label, filter, late verify with a system refund (FE #215)", async ({ page }) => {
+  await mockApi(page, cashier, false, cancelledPayment);
+  await page.goto("/branches/q1/payments");
+  await page.getByRole("button", { name: /^Chuyển khoản chờ xác minh \(đơn đã huỷ\)/ }).click();
+  await expect(page).toHaveURL(/label=CANCELLED_TRANSFER_PENDING/);
+  const row = page.getByRole("row", { name: /HY251218L8T3V/ });
+  await expect(row).toContainText("Chuyển khoản chờ xác minh (đơn đã huỷ)");
+  await expect(row).toContainText("Đơn đã huỷ");
+  await expect(page.getByRole("row", { name: /HY251218K7Q2M/ })).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await shot(page, "215-queue-cancelled-transfer");
+
+  await page.getByRole("link", { name: "HY251218L8T3V" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Thanh toán đơn HY251218L8T3V" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Không thấy tiền…" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Thu tại quầy…" })).toHaveCount(0);
+  const form = page.getByRole("form", { name: "Xác nhận tiền cho HYPAY7K2M9" });
+  await form.getByLabel("Mã giao dịch ngân hàng").fill("FT25284123456");
+  await page.mouse.move(0, 0);
+  await shot(page, "215-detail-cancelled-transfer");
+
+  await form.getByRole("button", { name: "Xác nhận đã nhận tiền" }).click();
+  const result = page.getByRole("status", { name: "Kết quả xác nhận tiền" });
+  await expect(result).toContainText(/Đơn đã huỷ nên không xác nhận đơn\. Hệ thống đã tạo yêu cầu hoàn 115\.000\s₫/);
+  await expect(result.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Hoàn tiền", exact: true }).getByRole("row", { name: /HYRF9C4N2T/ })).toBeVisible();
+  expect(sent.get("POST /branches/q1/payments/p-1/transactions/t-1/verify")!.body).toMatchObject({ receivedAmount: 115000 });
+  await page.mouse.move(0, 0);
+  await shot(page, "215-late-verify");
 });

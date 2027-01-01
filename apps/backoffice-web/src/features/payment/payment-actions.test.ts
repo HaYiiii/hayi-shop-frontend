@@ -20,8 +20,23 @@ describe("which transaction can be verified or rejected (Decision BI)", () => {
     ["FAILED", false, false],
     ["CANCELLED", false, false],
   ] as const)("%s: verify %s, reject %s", (status, verify, reject) => {
-    expect(canVerify(aTransaction({ status }))).toBe(verify);
-    expect(canReject(aTransaction({ status }))).toBe(reject);
+    expect(canVerify(aTransaction({ status }), aBranchPayment())).toBe(verify);
+    expect(canReject(aTransaction({ status }), aBranchPayment())).toBe(reject);
+  });
+
+  it("on a cancelled Order only a reported transfer, while CANCELLED_TRANSFER_PENDING is shown (Decision BR3, BR5)", () => {
+    for (const settlementStatus of ["CANCELLED", "REFUNDED"] as const) {
+      const late = aBranchPayment({ settlementStatus, labels: ["CANCELLED_TRANSFER_PENDING"] });
+      expect(canVerify(aTransaction({ status: "CUSTOMER_REPORTED" }), late)).toBe(true);
+      expect(canReject(aTransaction({ status: "CUSTOMER_REPORTED" }), late)).toBe(true);
+      for (const status of ["CREATED", "EXPIRED"] as const) {
+        expect(canVerify(aTransaction({ status }), late)).toBe(false);
+        expect(canReject(aTransaction({ status }), late)).toBe(false);
+      }
+      const closed = aBranchPayment({ settlementStatus, labels: [] });
+      expect(canVerify(aTransaction({ status: "CUSTOMER_REPORTED" }), closed)).toBe(false);
+      expect(canReject(aTransaction({ status: "CUSTOMER_REPORTED" }), closed)).toBe(false);
+    }
   });
 
   it("a Payment is open for actions until it is settled or cancelled", () => {
