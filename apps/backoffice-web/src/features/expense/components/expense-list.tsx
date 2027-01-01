@@ -11,9 +11,8 @@ import { type Expense, PAGE_SIZE, expensesQuery } from "../api/expenses";
 import { type ExpenseFilters, categories, categoryLabel, statusLabel, statuses } from "../expense";
 import { DateFilter } from "./date-filter";
 import { ExpenseChangeDialog, type ExpenseChange, canEdit, canVoid } from "./expense-change-dialog";
-import { ExpenseCreateDialog } from "./expense-create-dialog";
 import { branchName, type BranchOption, branchOptionsOf } from "./expense-fields";
-import { ExpenseTabs } from "./expense-tabs";
+import { ExpensePage } from "./expense-page";
 
 interface ExpenseListProps {
   /** From the URL. */
@@ -26,7 +25,6 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
   const api = useApi();
   const { me, branches } = useWorkspace();
   const canRecord = me.storePermissions.includes("EXPENSE_MANAGE");
-  const [recording, setRecording] = useState(false);
   const { data, error, refetch, isFetching } = useQuery({
     ...expensesQuery(api, filters),
     placeholderData: keepPreviousData,
@@ -37,21 +35,7 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
   const clear = () => onFiltersChange({});
 
   return (
-    <Dialog.Root open={recording} onOpenChange={setRecording}>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="font-display text-heading-lg text-balance">Sổ chi</h1>
-        <span className="text-body text-ink-muted">Tiền quán đã chi</span>
-        {canRecord ? (
-          <Dialog.Trigger asChild>
-            <Button className="ml-auto max-md:fixed max-md:inset-x-4 max-md:bottom-4 max-md:z-10 max-md:h-control-touch">
-              Thêm khoản chi
-            </Button>
-          </Dialog.Trigger>
-        ) : null}
-      </div>
-
-      <ExpenseTabs />
-
+    <ExpensePage>
       <Filters filters={filters} branches={branchOptions} onFiltersChange={onFiltersChange} />
 
       {errorCode(error) === "PERMISSION_DENIED" ? (
@@ -98,13 +82,10 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
         </>
       )}
 
-      {/* Keeps the last row clear of the fixed button on a phone. */}
-      {canRecord ? <div aria-hidden="true" className="h-12 md:hidden" /> : null}
       {change ? (
         <ExpenseChangeDialog change={change} branches={branchOptions} branchesFailed={branches === "failed"} onClose={() => setChange(null)} />
       ) : null}
-      {recording ? <ExpenseCreateDialog branches={branchOptions} branchesFailed={branches === "failed"} onSaved={() => setRecording(false)} /> : null}
-    </Dialog.Root>
+    </ExpensePage>
   );
 }
 
@@ -218,7 +199,7 @@ function ExpenseTable({ expenses, branches, canManage, onChange }: ExpenseTableP
                 {expense.note ? <span className="block text-label font-normal text-ink-muted">{expense.note}</span> : null}
               </Table.Cell>
               <Table.Cell className={cn(cell, "max-md:col-start-3 max-md:row-start-2")}>{branchName(expense.branchId, branches)}</Table.Cell>
-              <Table.Cell className={cn(cell, "max-md:col-start-3 max-md:row-start-3 max-md:text-right", !expense.receiptObjectId && "max-md:hidden")}>
+              <Table.Cell className={cn(cell, "max-md:col-start-3 max-md:row-start-3 max-md:self-center", !expense.receiptObjectId && "max-md:hidden")}>
                 {expense.receiptObjectId ? (
                   <Link to="/expenses/$expenseId" params={{ expenseId: expense.expenseId }} className="text-matcha-700 underline">
                     Xem{" "}

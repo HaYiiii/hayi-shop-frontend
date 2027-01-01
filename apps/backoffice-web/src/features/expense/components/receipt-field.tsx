@@ -45,16 +45,16 @@ export function useReceipt(storedId: string | null) {
     try {
       const stored = await upload(file, file.type as UploadMimeType);
       setPicked({ id: stored.storedObjectId, name: file.name });
-      setRemoved(false);
     } catch (failure) {
       setError(uploadText(failure, file.name));
     }
   }
 
+  /** Drops the file just picked; with none picked, removes the entry's own. */
   function remove() {
     setError(null);
-    setPicked(null);
-    setRemoved(storedId !== null);
+    if (picked) setPicked(null);
+    else setRemoved(storedId !== null);
   }
 
   const value = picked ? picked.id : removed ? null : undefined;
@@ -62,7 +62,14 @@ export function useReceipt(storedId: string | null) {
   return { value, name, uploading, error, pick, remove, cancel, reset };
 }
 
-export function ReceiptField({ receipt, serverError }: { receipt: ReturnType<typeof useReceipt>; serverError: string | undefined }) {
+interface ReceiptFieldProps {
+  receipt: ReturnType<typeof useReceipt>;
+  serverError: string | undefined;
+  /** Another file was picked or the file was removed: what the server said about the old one no longer holds. */
+  onChange: () => void;
+}
+
+export function ReceiptField({ receipt, serverError, onChange }: ReceiptFieldProps) {
   const inputId = useId();
   const { uploading, name } = receipt;
   const error = receipt.error ?? serverError;
@@ -91,7 +98,10 @@ export function ReceiptField({ receipt, serverError }: { receipt: ReturnType<typ
               <span translate="no" className="text-body break-all">
                 {name}
               </span>
-              <Button type="button" variant="ghost" density="compact" onClick={receipt.remove}>
+              <Button type="button" variant="ghost" density="compact" onClick={() => {
+                  onChange();
+                  receipt.remove();
+                }}>
                 Gỡ ảnh
               </Button>
             </div>
@@ -106,7 +116,9 @@ export function ReceiptField({ receipt, serverError }: { receipt: ReturnType<typ
               const file = event.target.files?.[0];
               // Picking the same file again must retry it.
               event.target.value = "";
-              if (file) void receipt.pick(file);
+              if (!file) return;
+              onChange();
+              void receipt.pick(file);
             }}
           />
           <label

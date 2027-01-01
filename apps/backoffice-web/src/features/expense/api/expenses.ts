@@ -40,6 +40,8 @@ export function expenseReceiptQuery(api: BackofficeClient, expenseId: string, re
     queryKey: [...expenseKeys.all, "receipt", expenseId, receiptObjectId],
     queryFn: () => unwrap(api.GET("/expenses/{expenseId}/receipt", { params: { path: { expenseId } } })),
     staleTime: 4 * 60_000,
+    // The link lives 5 minutes (API 18 §1): an open page gets the next one before it dies.
+    refetchInterval: 4 * 60_000,
     gcTime: 4 * 60_000,
     retry: false,
   });

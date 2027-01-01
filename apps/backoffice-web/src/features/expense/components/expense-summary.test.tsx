@@ -28,19 +28,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open(path = "/expenses/summary?month=2026-12", answer: () => Response | Promise<Response> = () => json(aSummary())) {
+function open(
+  path = "/expenses/summary?month=2026-12",
+  answer: () => Response | Promise<Response> = () => json(aSummary()),
+  { me = viewer, branches = () => json({ items: [aBranch()] }) }: { me?: Me; branches?: () => Response } = {},
+) {
   const queries: URLSearchParams[] = [];
   const app = renderAdmin(
     path,
     {
-      "GET /branches": () => json({ items: [aBranch()] }),
+      "GET /branches": branches,
       "GET /expenses": () => json({ items: [], page: { number: 0, size: 20, totalItems: 0, totalPages: 0 } }),
       "GET /expenses/summary": (_body, request) => {
         queries.push(new URL(request.url).searchParams);
         return answer();
       },
     },
-    viewer,
+    me,
   );
   return { ...app, queries };
 }
@@ -125,5 +129,47 @@ describe("Monthly summary (D3n screen 56)", () => {
     fail = false;
     await user.click(screen.getByRole("button", { name: "Thử lại" }));
     expect(await screen.findByRole("region", { name: "Thu" })).toBeInTheDocument();
+  });
+});
+
+describe("Summary fixes (FE #213)", () => {
+  const bookkeeper: Me = { ...owner, storePermissions: ["BRANCH_VIEW", "EXPENSE_VIEW", "EXPENSE_MANAGE"] };
+
+  it("records an expense from the summary tab (D3n screen 56)", async () => {
+    const { user } = open(undefined, undefined, { me: bookkeeper });
+
+    await user.click(await screen.findByRole("button", { name: "Thêm khoản chi" }));
+
+    expect(await screen.findByRole("dialog", { name: "Thêm khoản chi" })).toBeInTheDocument();
+  });
+
+  it("offers no such button without EXPENSE_MANAGE", async () => {
+    open();
+
+    await screen.findByRole("region", { name: "Thu" });
+    expect(screen.queryByRole("button", { name: "Thêm khoản chi" })).not.toBeInTheDocument();
+  });
+
+  it("explains the format where the browser has no month picker", async () => {
+    const type = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "type")!;
+    vi.spyOn(HTMLInputElement.prototype, "type", "get").mockImplementation(function (this: HTMLInputElement) {
+      return this.getAttribute("type") === "month" ? "text" : (type.get?.call(this) as string);
+    });
+    const { router } = open();
+
+    const month = await screen.findByLabelText("Tháng");
+    expect(screen.getByText("Nhập dạng năm-tháng, ví dụ 2027-01.")).toBeInTheDocument();
+    fireEvent.change(month, { target: { value: "" } });
+
+    expect(month).toHaveValue("");
+    expect(router.state.location.search).toEqual({ month: "2026-12" });
+    vi.restoreAllMocks();
+  });
+
+  it("says when the Branch list did not load, and keeps the Branch of the URL chosen", async () => {
+    open("/expenses/summary?month=2026-12&branchId=b-x", undefined, { branches: () => problem(500, "INTERNAL_ERROR") });
+
+    expect(await screen.findByText("Chưa tải được danh sách chi nhánh.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Chi nhánh")).toHaveValue("b-x");
   });
 });

@@ -223,3 +223,53 @@ describe("After the entry was voided elsewhere, and focus (#202 review)", () => 
     await waitFor(() => expect(edit).toHaveFocus());
   });
 });
+
+describe("Receipt fixes (FE #213)", () => {
+  const link = (url: string) => json({ url, expiresAt: "2099-01-01T00:00:00Z" });
+
+  it("asks for a new signed link before the 5 minutes are over", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let n = 0;
+      open("/expenses/e-1", { "GET /expenses/e-1/receipt": () => link(`https://storage.test/${++n}`) }, anExpense({ receiptObjectId: "o-1" }));
+      expect(await screen.findByRole("img", { name: /Ảnh hoá đơn/ })).toHaveAttribute("src", "https://storage.test/1");
+
+      await vi.advanceTimersByTimeAsync(4 * 60_000 + 1000);
+
+      await waitFor(() => expect(screen.getByRole("img", { name: /Ảnh hoá đơn/ })).toHaveAttribute("src", "https://storage.test/2"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("forgets that the server refused the receipt once it is removed", async () => {
+    const { form, user } = await openCreate({ ...uploadRoutes("o-1"), "POST /expenses": () => problem(404, "EXPENSE_RECEIPT_NOT_FOUND") });
+    await user.upload(fileInput(form), photo);
+    await user.click(form.getByRole("button", { name: "Lưu khoản chi" }));
+    expect(await form.findByText("Ảnh hoá đơn không còn dùng được. Gỡ rồi chọn lại.")).toBeInTheDocument();
+
+    await user.click(form.getByRole("button", { name: "Gỡ ảnh" }));
+
+    expect(form.queryByText(/không còn dùng được/)).not.toBeInTheDocument();
+  });
+
+  it("removing a replacement goes back to the saved image", async () => {
+    const stored = anExpense({ receiptObjectId: "o-old" });
+    const { api, user } = open(
+      "/expenses/e-1",
+      { ...uploadRoutes("o-new"), "PATCH /expenses/e-1": () => json(stored), "GET /expenses/e-1/receipt": () => link("https://storage.test/r") },
+      stored,
+    );
+    await user.click(await screen.findByRole("button", { name: "Sửa" }));
+    const form = within(await screen.findByRole("dialog", { name: "Sửa khoản chi" }));
+
+    await user.upload(form.getByLabelText("Đổi ảnh hoặc PDF"), photo);
+    await form.findByText("hoa-don.jpg");
+    await user.click(form.getByRole("button", { name: "Gỡ ảnh" }));
+
+    expect(form.getByText("Ảnh hoá đơn đang lưu")).toBeInTheDocument();
+    await user.click(form.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(api.bodyOf("PATCH /expenses/e-1")).not.toHaveProperty("receiptObjectId");
+  });
+});
