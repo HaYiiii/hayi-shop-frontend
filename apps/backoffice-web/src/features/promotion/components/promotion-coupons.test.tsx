@@ -92,6 +92,50 @@ describe("Coupon codes (D3o screen 63)", () => {
     expect(router.state.location.search).toEqual({ status: "DISABLED" });
   });
 
+  it("searches by the start of the code through `q` and the URL, back on the first page", async () => {
+    const { user, queries, router } = open("/promotions/pr-1/coupons?page=1&status=ACTIVE", {
+      "GET /promotions/pr-1/coupon-codes": (_, request) => {
+        const q = new URL(request.url).searchParams.get("q") ?? "";
+        const shown = codes.filter((c) => c.code.startsWith(q.toUpperCase()));
+        return codePage(shown, { totalItems: shown.length, totalPages: shown.length ? 1 : 0 });
+      },
+    });
+    const search = await screen.findByRole("searchbox", { name: "Tìm mã" });
+    await user.type(search, " hay");
+
+    await waitFor(() => expect(queries.at(-1)?.get("q")).toBe("hay"));
+    expect(queries.at(-1)?.get("status")).toBe("ACTIVE");
+    expect(queries.at(-1)?.get("page")).toBe("0");
+    expect(router.state.location.search).toEqual({ status: "ACTIVE", q: "hay" });
+    expect(await screen.findByText("1–1 trong 1 mã")).toBeInTheDocument();
+    expect(screen.getByRole("table")).toHaveTextContent("HAYI10");
+  });
+
+  it("keeps the search of the URL and offers to clear it when nothing matches", async () => {
+    const { user, router } = open("/promotions/pr-1/coupons?q=zzz", {
+      "GET /promotions/pr-1/coupon-codes": (_, request) =>
+        new URL(request.url).searchParams.get("q") ? codePage([]) : codePage(codes),
+    });
+    expect(await screen.findByRole("searchbox", { name: "Tìm mã" })).toHaveValue("zzz");
+    expect(await screen.findByText("Không có mã nào bắt đầu bằng “zzz”.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Xoá tìm kiếm" }));
+    expect(await screen.findByRole("table")).toHaveTextContent("FIRST10");
+    expect(screen.getByRole("searchbox", { name: "Tìm mã" })).toHaveValue("");
+    expect(router.state.location.search).toEqual({});
+  });
+
+  it("names the status in the no-match text when one is set, and clearing keeps it", async () => {
+    const { user, router } = open("/promotions/pr-1/coupons?status=DISABLED&q=HAY", {
+      "GET /promotions/pr-1/coupon-codes": (_, request) =>
+        new URL(request.url).searchParams.get("q") ? codePage([]) : codePage([{ ...codes[2]!, status: "DISABLED" }]),
+    });
+    expect(await screen.findByText("Không có mã nào bắt đầu bằng “HAY” ở trạng thái “Đã tắt”.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Xoá tìm kiếm" }));
+    expect(await screen.findByRole("table")).toHaveTextContent("BANMOI");
+    expect(router.state.location.search).toEqual({ status: "DISABLED" });
+  });
+
   it("adds typed codes in upper case, and shows the created count", async () => {
     const bodies: unknown[] = [];
     const keys: (string | null)[] = [];

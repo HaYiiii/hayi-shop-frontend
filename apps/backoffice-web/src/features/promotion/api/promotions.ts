@@ -89,6 +89,8 @@ export type CouponCodeCreateRequest = Schemas["CouponCodeCreateRequest"];
 /** The coupon codes tab, as it lives in the URL; `page` is 0-based and left out for the first page. */
 export interface CouponCodeFilters {
   status?: CouponCodeStatus | undefined;
+  /** Start of the code, case ignored (Decision BS1); trimmed, at most 64 characters. */
+  q?: string | undefined;
   page?: number | undefined;
 }
 
@@ -99,13 +101,13 @@ export const couponKeys = {
 
 /** One page of a Promotion's coupon codes, oldest first (API 11 §2). */
 export function couponCodesQuery(api: BackofficeClient, promotionId: string, filters: CouponCodeFilters) {
-  const { page = 0, status } = filters;
+  const { page = 0, status, q } = filters;
   return queryOptions({
     queryKey: couponKeys.list(promotionId, filters),
     queryFn: () =>
       unwrap(
         api.GET("/promotions/{promotionId}/coupon-codes", {
-          params: { path: { promotionId }, query: { ...(status ? { status } : {}), page, size: PAGE_SIZE } },
+          params: { path: { promotionId }, query: { ...(status ? { status } : {}), ...(q ? { q } : {}), page, size: PAGE_SIZE } },
         }),
       ),
   });

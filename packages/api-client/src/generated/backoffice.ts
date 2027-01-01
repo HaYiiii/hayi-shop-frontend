@@ -12138,6 +12138,11 @@ export interface operations {
         parameters: {
             query?: {
                 status?: components["schemas"]["CouponCodeStatus"];
+                /**
+                 * @description Matches the start of the code, case ignored, after trimming; empty = no filter (Decision BS1). `%` and `_`
+                 *     match literally. Combines with `status`; the paging counts follow the filter.
+                 */
+                q?: string;
                 /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
                 page?: number;
                 size?: number;
