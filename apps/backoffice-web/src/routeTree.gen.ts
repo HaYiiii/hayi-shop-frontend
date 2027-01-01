@@ -35,6 +35,7 @@ import { Route as AppBranchesBranchIdPreparationRouteImport } from './routes/_ap
 import { Route as AppBranchesBranchIdSlotsRouteImport } from './routes/_app/branches/$branchId/slots'
 import { Route as AppBranchesBranchIdSoldOutRouteImport } from './routes/_app/branches/$branchId/sold-out'
 import { Route as AppPromotionsPromotionIdIndexRouteImport } from './routes/_app/promotions/$promotionId/index'
+import { Route as AppPromotionsPromotionIdCouponsRouteImport } from './routes/_app/promotions/$promotionId/coupons'
 import { Route as AppPromotionsPromotionIdEditRouteImport } from './routes/_app/promotions/$promotionId/edit'
 import { Route as AppAdminBranchesIdIndexRouteImport } from './routes/_app/admin/branches/$id/index'
 import { Route as AppAdminBranchesIdHoursRouteImport } from './routes/_app/admin/branches/$id/hours'
@@ -184,6 +185,12 @@ const AppPromotionsPromotionIdIndexRoute =
     path: '/promotions/$promotionId/',
     getParentRoute: () => AppRoute,
   } as any)
+const AppPromotionsPromotionIdCouponsRoute =
+  AppPromotionsPromotionIdCouponsRouteImport.update({
+    id: '/promotions/$promotionId/coupons',
+    path: '/promotions/$promotionId/coupons',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppPromotionsPromotionIdEditRoute =
   AppPromotionsPromotionIdEditRouteImport.update({
     id: '/promotions/$promotionId/edit',
@@ -277,6 +284,7 @@ export interface FileRoutesByFullPath {
   '/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
   '/branches/$branchId/sold-out': typeof AppBranchesBranchIdSoldOutRoute
+  '/promotions/$promotionId/coupons': typeof AppPromotionsPromotionIdCouponsRoute
   '/promotions/$promotionId/edit': typeof AppPromotionsPromotionIdEditRoute
   '/admin/branches/': typeof AppAdminBranchesIndexRoute
   '/admin/products/': typeof AppAdminProductsIndexRoute
@@ -313,6 +321,7 @@ export interface FileRoutesByTo {
   '/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
   '/branches/$branchId/sold-out': typeof AppBranchesBranchIdSoldOutRoute
+  '/promotions/$promotionId/coupons': typeof AppPromotionsPromotionIdCouponsRoute
   '/promotions/$promotionId/edit': typeof AppPromotionsPromotionIdEditRoute
   '/admin/branches': typeof AppAdminBranchesIndexRoute
   '/admin/products': typeof AppAdminProductsIndexRoute
@@ -354,6 +363,7 @@ export interface FileRoutesById {
   '/_app/branches/$branchId/preparation': typeof AppBranchesBranchIdPreparationRoute
   '/_app/branches/$branchId/slots': typeof AppBranchesBranchIdSlotsRoute
   '/_app/branches/$branchId/sold-out': typeof AppBranchesBranchIdSoldOutRoute
+  '/_app/promotions/$promotionId/coupons': typeof AppPromotionsPromotionIdCouponsRoute
   '/_app/promotions/$promotionId/edit': typeof AppPromotionsPromotionIdEditRoute
   '/_app/admin/branches/': typeof AppAdminBranchesIndexRoute
   '/_app/admin/products/': typeof AppAdminProductsIndexRoute
@@ -395,6 +405,7 @@ export interface FileRouteTypes {
     | '/branches/$branchId/preparation'
     | '/branches/$branchId/slots'
     | '/branches/$branchId/sold-out'
+    | '/promotions/$promotionId/coupons'
     | '/promotions/$promotionId/edit'
     | '/admin/branches/'
     | '/admin/products/'
@@ -431,6 +442,7 @@ export interface FileRouteTypes {
     | '/branches/$branchId/preparation'
     | '/branches/$branchId/slots'
     | '/branches/$branchId/sold-out'
+    | '/promotions/$promotionId/coupons'
     | '/promotions/$promotionId/edit'
     | '/admin/branches'
     | '/admin/products'
@@ -471,6 +483,7 @@ export interface FileRouteTypes {
     | '/_app/branches/$branchId/preparation'
     | '/_app/branches/$branchId/slots'
     | '/_app/branches/$branchId/sold-out'
+    | '/_app/promotions/$promotionId/coupons'
     | '/_app/promotions/$promotionId/edit'
     | '/_app/admin/branches/'
     | '/_app/admin/products/'
@@ -677,6 +690,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPromotionsPromotionIdIndexRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/promotions/$promotionId/coupons': {
+      id: '/_app/promotions/$promotionId/coupons'
+      path: '/promotions/$promotionId/coupons'
+      fullPath: '/promotions/$promotionId/coupons'
+      preLoaderRoute: typeof AppPromotionsPromotionIdCouponsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/promotions/$promotionId/edit': {
       id: '/_app/promotions/$promotionId/edit'
       path: '/promotions/$promotionId/edit'
@@ -834,6 +854,7 @@ interface AppRouteChildren {
   AppBranchesBranchIdPreparationRoute: typeof AppBranchesBranchIdPreparationRoute
   AppBranchesBranchIdSlotsRoute: typeof AppBranchesBranchIdSlotsRoute
   AppBranchesBranchIdSoldOutRoute: typeof AppBranchesBranchIdSoldOutRoute
+  AppPromotionsPromotionIdCouponsRoute: typeof AppPromotionsPromotionIdCouponsRoute
   AppPromotionsPromotionIdEditRoute: typeof AppPromotionsPromotionIdEditRoute
   AppAdminBranchesIndexRoute: typeof AppAdminBranchesIndexRoute
   AppAdminProductsIndexRoute: typeof AppAdminProductsIndexRoute
@@ -867,6 +888,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBranchesBranchIdPreparationRoute: AppBranchesBranchIdPreparationRoute,
   AppBranchesBranchIdSlotsRoute: AppBranchesBranchIdSlotsRoute,
   AppBranchesBranchIdSoldOutRoute: AppBranchesBranchIdSoldOutRoute,
+  AppPromotionsPromotionIdCouponsRoute: AppPromotionsPromotionIdCouponsRoute,
   AppPromotionsPromotionIdEditRoute: AppPromotionsPromotionIdEditRoute,
   AppAdminBranchesIndexRoute: AppAdminBranchesIndexRoute,
   AppAdminProductsIndexRoute: AppAdminProductsIndexRoute,
