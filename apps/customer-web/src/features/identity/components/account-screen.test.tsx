@@ -55,6 +55,19 @@ describe("Account (D3f screen 11, FE #72)", () => {
     expect(calls.map((c) => c.route).slice(0, 2)).toEqual(["GET /auth/me", "POST /auth/refresh"]);
   });
 
+  it("opens the notification settings, showing the quiet hours (D3m screen 10e, FE #175)", async () => {
+    serve({
+      "GET /auth/me": me,
+      "GET /me/profile": profile("Ngọc Hà", 3),
+      "GET /me/notification-settings": () =>
+        Response.json({ locale: "vi-VN", quietHours: { start: "22:00", end: "07:00" }, preferences: [] }, { headers: { ETag: '"v2"' } }),
+    });
+    renderAccount();
+    const link = await screen.findByRole("link", { name: /^Cài đặt thông báo/ });
+    expect(link).toHaveAttribute("href", "/account/notifications");
+    await waitFor(() => expect(link).toHaveTextContent("Yên lặng 22:00–07:00"));
+  });
+
   it("shows the profile: name, masked phone, what the phone is for", async () => {
     serve({ "GET /auth/me": me, "GET /me/profile": profile("Ngọc Hà", 3) });
     renderAccount();

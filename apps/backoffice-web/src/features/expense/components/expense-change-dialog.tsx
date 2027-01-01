@@ -8,6 +8,7 @@ import { formText } from "../../../lib/form";
 import { type Expense, type ExpensePatch, expenseKeys, expenseQuery, updateExpense, voidExpense } from "../api/expenses";
 import { type ExpenseErrors, categoryLabel, readExpense, serverErrors } from "../expense";
 import { type BranchOption, ExpenseFields, useFocusFirstExpenseError } from "./expense-fields";
+import { ReceiptField, useReceipt } from "./receipt-field";
 
 export interface ExpenseChange {
   kind: "edit" | "void";
@@ -27,12 +28,26 @@ interface ExpenseChangeDialogProps {
 
 /** Edit (D3n screen 53) or void (screen 54) one entry, from the list or its detail. */
 export function ExpenseChangeDialog({ change, branches, branchesFailed, onClose }: ExpenseChangeDialogProps) {
+  // Opened without a `Dialog.Trigger`, so the focus is put back by hand: on the button, or the page if it is gone.
+  const [opener] = useState(() => document.activeElement);
+  const returnFocus = (event: Event) => {
+    event.preventDefault();
+    const target = opener instanceof HTMLElement && opener.isConnected ? opener : document.getElementById("main");
+    target?.focus();
+  };
+
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
       {change.kind === "edit" ? (
-        <EditContent initial={change.expense} branches={branches} branchesFailed={branchesFailed} onClose={onClose} />
+        <EditContent
+          initial={change.expense}
+          branches={branches}
+          branchesFailed={branchesFailed}
+          onClose={onClose}
+          onCloseAutoFocus={returnFocus}
+        />
       ) : (
-        <VoidContent initial={change.expense} onClose={onClose} />
+        <VoidContent initial={change.expense} onClose={onClose} onCloseAutoFocus={returnFocus} />
       )}
     </Dialog.Root>
   );
@@ -52,7 +67,9 @@ function useLatest(initial: Expense) {
   return { expense, reload, refresh };
 }
 
-function EditContent({ initial, branches, branchesFailed, onClose }: Omit<ExpenseChangeDialogProps, "change"> & { initial: Expense }) {
+type EditContentProps = Omit<ExpenseChangeDialogProps, "change"> & { initial: Expense; onCloseAutoFocus: (event: Event) => void };
+
+function EditContent({ initial, branches, branchesFailed, onClose, onCloseAutoFocus }: EditContentProps) {
   const api = useApi();
   const { expense, reload, refresh } = useLatest(initial);
   const formRef = useRef<HTMLFormElement>(null);
@@ -70,14 +87,21 @@ function EditContent({ initial, branches, branchesFailed, onClose }: Omit<Expens
       if (errorCode(error) === "EXPENSE_VOIDED" || errorCode(error) === "EXPENSE_NOT_EDITABLE") void refresh();
     },
   });
-  const latest = useMutation({ mutationFn: reload, onSuccess: () => save.reset() });
+  const receipt = useReceipt(expense.receiptObjectId);
+  const latest = useMutation({
+    mutationFn: reload,
+    onSuccess: () => {
+      save.reset();
+      receipt.reset();
+    },
+  });
 
   const code = errorCode(save.error);
   const fromServer = serverErrors(save.error);
   const errors = { ...fromServer, ...localErrors };
   useFocusFirstExpenseError(formRef, errors, attempt);
   const blocked =
-    code === "EXPENSE_VOIDED"
+    code === "EXPENSE_VOIDED" || expense.status === "VOIDED"
       ? "Khoản chi này đã bị huỷ nên không sửa được."
       : code === "EXPENSE_NOT_EDITABLE"
         ? "Khoản tự tạo từ phiếu nhập không sửa được. Nhập sai thì huỷ rồi ghi khoản mới."
@@ -92,7 +116,7 @@ function EditContent({ initial, branches, branchesFailed, onClose }: Omit<Expens
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (save.isPending) return;
+    if (save.isPending || receipt.uploading || blocked) return;
     const read = readExpense(event.currentTarget);
     setAttempt((n) => n + 1);
     save.reset();
@@ -101,11 +125,12 @@ function EditContent({ initial, branches, branchesFailed, onClose }: Omit<Expens
       return;
     }
     setLocalErrors({});
-    save.mutate(read.body);
+    save.mutate(receipt.value === undefined ? read.body : { ...read.body, receiptObjectId: receipt.value });
   }
 
   return (
     <Dialog.Content
+      onCloseAutoFocus={onCloseAutoFocus}
       aria-describedby={undefined}
       className="max-h-[calc(100dvh-32px)] w-[min(calc(100%-32px),640px)] overflow-y-auto overscroll-contain p-6"
     >
@@ -125,6 +150,7 @@ function EditContent({ initial, branches, branchesFailed, onClose }: Omit<Expens
         ) : null}
 
         <ExpenseFields branches={branches} branchesFailed={branchesFailed} errors={errors} expense={expense} />
+        <ReceiptField receipt={receipt} serverError={errors.receipt} />
 
         <Dialog.Actions>
           <Dialog.Close asChild>
@@ -132,7 +158,11 @@ function EditContent({ initial, branches, branchesFailed, onClose }: Omit<Expens
               Đóng
             </Button>
           </Dialog.Close>
-          {blocked ? null : (
+          {blocked ? null : receipt.uploading ? (
+            <Button type="submit" aria-disabled="true">
+              Đợi tải xong ảnh…
+            </Button>
+          ) : (
             <Button type="submit" busy={save.isPending}>
               Lưu thay đổi
             </Button>
@@ -143,7 +173,13 @@ function EditContent({ initial, branches, branchesFailed, onClose }: Omit<Expens
   );
 }
 
-function VoidContent({ initial, onClose }: { initial: Expense; onClose: () => void }) {
+interface VoidContentProps {
+  initial: Expense;
+  onClose: () => void;
+  onCloseAutoFocus: (event: Event) => void;
+}
+
+function VoidContent({ initial, onClose, onCloseAutoFocus }: VoidContentProps) {
   const api = useApi();
   const { expense, reload, refresh } = useLatest(initial);
   const [missing, setMissing] = useState(false);
@@ -162,11 +198,12 @@ function VoidContent({ initial, onClose }: { initial: Expense; onClose: () => vo
   });
 
   const code = errorCode(remove.error);
-  const gone = code === "EXPENSE_VOIDED";
-  const message = !remove.isError
-    ? null
-    : gone
-      ? "Khoản chi này đã bị huỷ trước đó."
+  // The server checks `If-Match` first, so an entry voided elsewhere answers 412: the reloaded status tells.
+  const gone = code === "EXPENSE_VOIDED" || expense.status === "VOIDED";
+  const message = gone
+    ? "Khoản chi này đã bị huỷ trước đó."
+    : !remove.isError
+      ? null
       : code === "VERSION_CONFLICT"
         ? "Khoản chi vừa được sửa. Kiểm tra lại số tiền rồi huỷ."
         : code === "PERMISSION_DENIED"
@@ -175,7 +212,7 @@ function VoidContent({ initial, onClose }: { initial: Expense; onClose: () => vo
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (remove.isPending) return;
+    if (remove.isPending || gone) return;
     const form = event.currentTarget;
     const reason = formText(form, "reason").trim();
     remove.reset();
@@ -188,7 +225,7 @@ function VoidContent({ initial, onClose }: { initial: Expense; onClose: () => vo
   }
 
   return (
-    <Dialog.Content className="w-[min(calc(100%-32px),480px)] overscroll-contain p-6">
+    <Dialog.Content onCloseAutoFocus={onCloseAutoFocus} className="w-[min(calc(100%-32px),480px)] overscroll-contain p-6">
       <Dialog.Title>Huỷ khoản chi {formatVnd(expense.amount)}?</Dialog.Title>
       <Dialog.Description>
         {[categoryLabel[expense.category], expense.vendorName, formatIsoDate(expense.paidOn)].filter(Boolean).join(" · ")}. Khoản đã

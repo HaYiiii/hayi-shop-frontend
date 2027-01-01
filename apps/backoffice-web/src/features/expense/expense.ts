@@ -28,7 +28,7 @@ export interface ExpenseFilters {
   page?: number | undefined;
 }
 
-export type ExpenseField = "paidOn" | "amount" | "category" | "branchId" | "vendorName" | "note";
+export type ExpenseField = "paidOn" | "amount" | "category" | "branchId" | "vendorName" | "note" | "receipt";
 export type ExpenseErrors = Partial<Record<ExpenseField, string>>;
 
 const FUTURE_DATE = "Ngày chi không được ở tương lai.";
@@ -71,6 +71,7 @@ export function readExpense(form: HTMLFormElement): { body: ExpenseCreateRequest
 export function serverErrors(error: unknown): ExpenseErrors {
   if (errorCode(error) === "EXPENSE_AMOUNT_INVALID") return { amount: BAD_AMOUNT };
   if (errorCode(error) === "BRANCH_NOT_FOUND") return { branchId: "Chi nhánh này không còn. Chọn lại." };
+  if (errorCode(error) === "EXPENSE_RECEIPT_NOT_FOUND") return { receipt: "Ảnh hoá đơn không còn dùng được. Gỡ rồi chọn lại." };
   if (!(error instanceof ApiError) || error.code !== "VALIDATION_FAILED") return {};
   const errors: ExpenseErrors = {};
   for (const e of error.problem.errors ?? []) {

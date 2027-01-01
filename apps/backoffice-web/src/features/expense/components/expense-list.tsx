@@ -193,6 +193,7 @@ function ExpenseTable({ expenses, branches, canManage, onChange }: ExpenseTableP
           <Table.HeaderCell>Loại</Table.HeaderCell>
           <Table.HeaderCell>Nơi mua / người nhận</Table.HeaderCell>
           <Table.HeaderCell>Chi nhánh</Table.HeaderCell>
+          <Table.HeaderCell>Hoá đơn</Table.HeaderCell>
           <Table.HeaderCell numeric>Số tiền</Table.HeaderCell>
           <Table.HeaderCell>
             <span className="sr-only">Thao tác</span>
@@ -217,10 +218,22 @@ function ExpenseTable({ expenses, branches, canManage, onChange }: ExpenseTableP
                 {expense.note ? <span className="block text-label font-normal text-ink-muted">{expense.note}</span> : null}
               </Table.Cell>
               <Table.Cell className={cn(cell, "max-md:col-start-3 max-md:row-start-2")}>{branchName(expense.branchId, branches)}</Table.Cell>
+              <Table.Cell className={cn(cell, "max-md:col-start-3 max-md:row-start-3 max-md:text-right", !expense.receiptObjectId && "max-md:hidden")}>
+                {expense.receiptObjectId ? (
+                  <Link to="/expenses/$expenseId" params={{ expenseId: expense.expenseId }} className="text-matcha-700 underline">
+                    Xem{" "}
+                    <span className="sr-only">
+                      hoá đơn khoản {formatVnd(expense.amount)}, {expense.vendorName ?? categoryLabel[expense.category]}
+                    </span>
+                  </Link>
+                ) : (
+                  "—"
+                )}
+              </Table.Cell>
               <Table.Cell numeric className={cn(cell, "whitespace-nowrap font-semibold max-md:col-start-3 max-md:row-start-1", voided && "line-through")}>
                 {formatVnd(expense.amount)}
               </Table.Cell>
-              <Table.Cell className={cn(cell, "whitespace-nowrap text-right max-md:col-span-3 max-md:row-start-3 max-md:text-left")}>
+              <Table.Cell className={cn(cell, "whitespace-nowrap text-right max-md:col-span-2 max-md:col-start-1 max-md:row-start-3 max-md:text-left")}>
                 <RowActions expense={expense} canManage={canManage} onChange={onChange} />
               </Table.Cell>
             </Table.Row>

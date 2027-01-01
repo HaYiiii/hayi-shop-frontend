@@ -90,7 +90,11 @@ export function ExpenseFields({ branches, branchesFailed, errors, expense }: Exp
           {errors.branchId ? (
             <Field.Error>{errors.branchId}</Field.Error>
           ) : branchesFailed ? (
-            <Field.Hint>Chưa tải được danh sách chi nhánh, chỉ ghi được chi chung.</Field.Hint>
+            <Field.Hint>
+              {expense
+                ? "Chưa tải được danh sách chi nhánh nên không đổi sang chi nhánh khác được."
+                : "Chưa tải được danh sách chi nhánh, chỉ ghi được chi chung."}
+            </Field.Hint>
           ) : null}
         </Field.Root>
         <Field.Root>

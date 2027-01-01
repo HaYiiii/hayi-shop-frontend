@@ -34,6 +34,17 @@ export function createExpense(api: BackofficeClient, body: ExpenseCreateRequest,
   return unwrap(api.POST("/expenses", { params: { header: { "Idempotency-Key": idempotencyKey } }, body }));
 }
 
+/** A signed link valid 5 minutes; asked again for a new file or after it may have expired. */
+export function expenseReceiptQuery(api: BackofficeClient, expenseId: string, receiptObjectId: string | null) {
+  return queryOptions({
+    queryKey: [...expenseKeys.all, "receipt", expenseId, receiptObjectId],
+    queryFn: () => unwrap(api.GET("/expenses/{expenseId}/receipt", { params: { path: { expenseId } } })),
+    staleTime: 4 * 60_000,
+    gcTime: 4 * 60_000,
+    retry: false,
+  });
+}
+
 export function expenseQuery(api: BackofficeClient, expenseId: string) {
   return queryOptions({
     queryKey: expenseKeys.detail(expenseId),
