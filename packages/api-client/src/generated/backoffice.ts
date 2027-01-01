@@ -3229,6 +3229,169 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/promotions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Promotions, newest first
+         * @description `PROMOTION_VIEW` (API 11 §1). Offset paging (API README §5). `status` is the one seen now: `EXPIRED` and the
+         *     `ACTIVE` of a `SCHEDULED` Promotion whose `startsAt` has come are derived from the window. `branchId` keeps the
+         *     Promotions that apply there, those for every Branch included. `activeAt` keeps those running at that instant
+         *     (`SCHEDULED` or `ACTIVE`, inside the window; `PAUSED` is not running).
+         */
+        get: operations["listPromotions"];
+        put?: never;
+        /**
+         * Create a DRAFT Promotion
+         * @description `PROMOTION_MANAGE` (API 11 §1). The payload of API 11 §2. What the engine cannot run, or does not run yet, is
+         *     `422 PROMOTION_INVALID_CONFIG` with `errors[] { field, code }`: S11 runs `benefit.type` `PERCENTAGE` (1–10000
+         *     basis points) or `FIXED_AMOUNT` (1–1,000,000,000 VND; the same cap for `maxDiscountAmount` and
+         *     `minEligibleSubtotal`) with `scope.type` `ORDER` and no `targets`; other types, a
+         *     `limits.perBranch` or a `riskPolicy` other than `NONE` are `NOT_SUPPORTED` (S19). `endsAt` not after `startsAt`
+         *     → `MUST_BE_AFTER_STARTS_AT`; `compatibleGroups` only and always with `STACKABLE_WITH_SELECTED_GROUPS`; a limit
+         *     < 1, a weekday outside 1–7 (ISO, 1 = Monday) → `OUT_OF_RANGE`; a time window whose `end` is not after its
+         *     `start` → `MUST_BE_AFTER_START`. A list sent as `null` or with a `null` item → `400 VALIDATION_FAILED`
+         *     (`NOT_NULL`, e.g. `eligibility.weekdays[0]`); repeated weekdays, fulfillment and order types are kept once.
+         *     `code` already used (case ignored) → `409 PROMOTION_CODE_TAKEN`; an unknown
+         *     `eligibility.branchIds` entry → `404 BRANCH_NOT_FOUND`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["createPromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/promotions/{promotionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * One Promotion with its usage
+         * @description `PROMOTION_VIEW` (API 11 §1). Unknown → `404 PROMOTION_NOT_FOUND`.
+         */
+        get: operations["getPromotion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Edit a DRAFT, SCHEDULED or PAUSED Promotion
+         * @description `PROMOTION_MANAGE` (API 11 §1). JSON Merge Patch with the rules of create; the nested objects (`benefit`,
+         *     `scope`, `stacking`, `eligibility`, `limits`) are replaced as a whole. `ACTIVE`, `EXPIRED` or `ARCHIVED` → `409
+         *     PROMOTION_INVALID_TRANSITION`. Once used (`usage.lockedByUsage`), only `name`, `description` and a later
+         *     `endsAt` may change; anything else → `409 PROMOTION_LOCKED_BY_USAGE`. Outside `DRAFT`, an `endsAt` that has
+         *     passed → `422 PROMOTION_INVALID_CONFIG` (`endsAt`, `ALREADY_ENDED`). Requires `If-Match: "v{n}"` (missing →
+         *     `428`, stale → `412`). Changed fields are audited with old and new values; a patch that changes nothing keeps
+         *     the version. Requires `X-CSRF-Token`.
+         */
+        patch: operations["updatePromotion"];
+        trace?: never;
+    };
+    "/promotions/{promotionId}/schedule": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Schedule a DRAFT
+         * @description `PROMOTION_MANAGE` (API 11 §1). `DRAFT → SCHEDULED`, or `ACTIVE` at once when `startsAt` is empty or has come.
+         *     Not `DRAFT` → `409 PROMOTION_INVALID_TRANSITION`; `endsAt` already passed → `422 PROMOTION_INVALID_CONFIG`
+         *     (`endsAt`, `ALREADY_ENDED`). Requires `If-Match: "v{n}"`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["schedulePromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/promotions/{promotionId}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause an ACTIVE Promotion
+         * @description `PROMOTION_MANAGE` (API 11 §1). `ACTIVE → PAUSED`; otherwise `409 PROMOTION_INVALID_TRANSITION`. Requires
+         *     `If-Match: "v{n}"`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["pausePromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/promotions/{promotionId}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume a PAUSED Promotion
+         * @description `PROMOTION_MANAGE` (API 11 §1). `PAUSED → ACTIVE`, or `SCHEDULED` when an edit while paused moved `startsAt`
+         *     into the future; otherwise, an expired one included, `409
+         *     PROMOTION_INVALID_TRANSITION`. Requires `If-Match: "v{n}"`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["resumePromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/promotions/{promotionId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Archive a Promotion for good
+         * @description `PROMOTION_MANAGE` (API 11 §1). Any status but `ARCHIVED` → `ARCHIVED`; already archived → `409
+         *     PROMOTION_INVALID_TRANSITION`. Requires `If-Match: "v{n}"`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["archivePromotion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4737,6 +4900,185 @@ export interface components {
             page: components["schemas"]["OffsetPage"];
         };
         /**
+         * @description Promotion §10.3. `EXPIRED` is derived from `endsAt`, never set by an action.
+         * @enum {string}
+         */
+        PromotionStatus: "DRAFT" | "SCHEDULED" | "ACTIVE" | "PAUSED" | "EXPIRED" | "ARCHIVED";
+        /** @enum {string} */
+        PromotionActivationType: "AUTOMATIC" | "COUPON";
+        /** @enum {string} */
+        PromotionStackingGroup: "PRODUCT_DISCOUNT" | "ORDER_DISCOUNT" | "DELIVERY_DISCOUNT" | "LOYALTY_REWARD";
+        PromotionBenefit: {
+            /** @enum {string} */
+            type: "PERCENTAGE" | "FIXED_AMOUNT" | "FREE_DELIVERY" | "FIXED_DELIVERY_DISCOUNT";
+            /**
+             * Format: int64
+             * @description `PERCENTAGE`: basis points (1000 = 10%); otherwise VND.
+             */
+            value: number;
+            /**
+             * Format: int64
+             * @description VND cap.
+             */
+            maxDiscountAmount?: number | null;
+        };
+        PromotionTarget: {
+            /** @enum {string} */
+            type: "PRODUCT" | "VARIANT" | "CATEGORY" | "COLLECTION";
+            /** Format: uuid */
+            id: string;
+            /** @default false */
+            excluded: boolean;
+        };
+        PromotionScope: {
+            /** @enum {string} */
+            type: "ORDER" | "PRODUCT" | "VARIANT" | "CATEGORY" | "COLLECTION" | "DELIVERY_FEE";
+            targets?: components["schemas"]["PromotionTarget"][];
+        };
+        PromotionStacking: {
+            /** @enum {string} */
+            mode: "EXCLUSIVE" | "STACKABLE" | "STACKABLE_WITH_SELECTED_GROUPS";
+            group: components["schemas"]["PromotionStackingGroup"];
+            compatibleGroups?: components["schemas"]["PromotionStackingGroup"][];
+        };
+        /** @description Local time in `Asia/Ho_Chi_Minh`; `start` inclusive, `end` exclusive and after `start`. */
+        PromotionTimeWindow: {
+            /** @example 07:00 */
+            start: string;
+            /** @example 11:00 */
+            end: string;
+        };
+        /** @description An empty list does not restrict; `branchIds` empty = every Branch (API 11 §2). */
+        PromotionEligibility: {
+            branchIds?: string[];
+            fulfillmentTypes?: ("PICKUP" | "DELIVERY")[];
+            orderTypes?: ("INDIVIDUAL" | "GROUP")[];
+            /** @description ISO, 1 = Monday. */
+            weekdays?: number[];
+            timeWindows?: components["schemas"]["PromotionTimeWindow"][];
+            /**
+             * Format: int64
+             * @description VND, eligible Gross Product Subtotal before discounts, delivery excluded (Promotion §10.6).
+             */
+            minEligibleSubtotal?: number | null;
+            /** @default false */
+            firstOrderOnly: boolean;
+        };
+        /** @description `null` = no limit. */
+        PromotionLimits: {
+            /** Format: int32 */
+            total?: number | null;
+            /** Format: int32 */
+            perCustomer?: number | null;
+            /** Format: int32 */
+            daily?: number | null;
+            /**
+             * Format: int32
+             * @description Not supported before S19.
+             */
+            perBranch?: number | null;
+        };
+        PromotionCreateRequest: {
+            /** @description Internal code, unique with case ignored. */
+            code: string;
+            name: string;
+            description?: string | null;
+            activationType: components["schemas"]["PromotionActivationType"];
+            /**
+             * Format: int32
+             * @default 0
+             */
+            priority: number;
+            /** Format: date-time */
+            startsAt?: string | null;
+            /** Format: date-time */
+            endsAt?: string | null;
+            benefit: components["schemas"]["PromotionBenefit"];
+            scope: components["schemas"]["PromotionScope"];
+            stacking: components["schemas"]["PromotionStacking"];
+            eligibility?: components["schemas"]["PromotionEligibility"];
+            limits?: components["schemas"]["PromotionLimits"];
+            /**
+             * @default RESTORE_USAGE
+             * @enum {string}
+             */
+            cancellationUsagePolicy: "RESTORE_USAGE" | "KEEP_USAGE";
+            /**
+             * @default NONE
+             * @enum {string}
+             */
+            riskPolicy: "NONE" | "REQUIRE_VERIFICATION" | "REVIEW_REQUIRED";
+        };
+        /**
+         * @description JSON Merge Patch of a Promotion. Missing key = unchanged. `null` clears `description`, `startsAt` and
+         *     `endsAt`; the other keys cannot be `null`. A nested object replaces the current one as a whole.
+         */
+        PromotionPatch: {
+            code?: string;
+            name?: string;
+            description?: string | null;
+            activationType?: components["schemas"]["PromotionActivationType"];
+            /** Format: int32 */
+            priority?: number;
+            /** Format: date-time */
+            startsAt?: string | null;
+            /** Format: date-time */
+            endsAt?: string | null;
+            benefit?: components["schemas"]["PromotionBenefit"];
+            scope?: components["schemas"]["PromotionScope"];
+            stacking?: components["schemas"]["PromotionStacking"];
+            eligibility?: components["schemas"]["PromotionEligibility"];
+            limits?: components["schemas"]["PromotionLimits"];
+            /** @enum {string} */
+            cancellationUsagePolicy?: "RESTORE_USAGE" | "KEEP_USAGE";
+            /** @enum {string} */
+            riskPolicy?: "NONE" | "REQUIRE_VERIFICATION" | "REVIEW_REQUIRED";
+        };
+        PromotionUsage: {
+            /**
+             * Format: int64
+             * @description Orders that consumed it, less the restored ones.
+             */
+            usedCount: number;
+            /** @description Consumed at least once; only name, description and a later `endsAt` can still change. */
+            lockedByUsage: boolean;
+        };
+        Promotion: {
+            /** Format: uuid */
+            promotionId: string;
+            code: string;
+            name: string;
+            description: string | null;
+            activationType: components["schemas"]["PromotionActivationType"];
+            status: components["schemas"]["PromotionStatus"];
+            /** Format: int32 */
+            priority: number;
+            /** Format: date-time */
+            startsAt: string | null;
+            /** Format: date-time */
+            endsAt: string | null;
+            benefit: components["schemas"]["PromotionBenefit"];
+            scope: components["schemas"]["PromotionScope"];
+            stacking: components["schemas"]["PromotionStacking"];
+            eligibility: components["schemas"]["PromotionEligibility"];
+            limits: components["schemas"]["PromotionLimits"];
+            /** @enum {string} */
+            cancellationUsagePolicy: "RESTORE_USAGE" | "KEEP_USAGE";
+            /** @enum {string} */
+            riskPolicy: "NONE" | "REQUIRE_VERIFICATION" | "REVIEW_REQUIRED";
+            usage: components["schemas"]["PromotionUsage"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: int64 */
+            version: number;
+        };
+        PromotionPage: {
+            items: components["schemas"]["Promotion"][];
+            page: components["schemas"]["OffsetPage"];
+        };
+        /**
          * @description MVP uses only these two (Decision W5).
          * @enum {string}
          */
@@ -5894,6 +6236,34 @@ export interface components {
             };
             content: {
                 "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `PROMOTION_CODE_TAKEN`, `PROMOTION_INVALID_TRANSITION` or `PROMOTION_LOCKED_BY_USAGE` */
+        PromotionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `PROMOTION_INVALID_CONFIG` with `errors[] { field, code }` (API 11 §2) */
+        PromotionConfigInvalid: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The Promotion after the action. */
+        PromotionMoved: {
+            headers: {
+                ETag: components["headers"]["ETag"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Promotion"];
             };
         };
         /** @description `AUTH_PASSWORD_POLICY_VIOLATION` */
@@ -11393,6 +11763,263 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPromotions: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["PromotionStatus"];
+                activationType?: components["schemas"]["PromotionActivationType"];
+                branchId?: string;
+                activeAt?: string;
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of Promotions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionPage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createPromotion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The new DRAFT. */
+            201: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    /** @description URL of the new Promotion. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            422: components["responses"]["PromotionConfigInvalid"];
+        };
+    };
+    getPromotion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Promotion. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updatePromotion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["PromotionPatch"];
+            };
+        };
+        responses: {
+            /** @description The Promotion after the edit. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Promotion"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            412: components["responses"]["VersionConflict"];
+            422: components["responses"]["PromotionConfigInvalid"];
+            428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    schedulePromotion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PromotionMoved"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            412: components["responses"]["VersionConflict"];
+            422: components["responses"]["PromotionConfigInvalid"];
+            428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    pausePromotion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PromotionMoved"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            412: components["responses"]["VersionConflict"];
+            428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    resumePromotion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PromotionMoved"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            412: components["responses"]["VersionConflict"];
+            428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    archivePromotion: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PromotionMoved"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            412: components["responses"]["VersionConflict"];
+            428: components["responses"]["PreconditionRequired"];
         };
     };
 }

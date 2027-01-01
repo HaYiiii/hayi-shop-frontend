@@ -26,7 +26,7 @@ export interface BranchNavItem extends NavItemBase {
 /** A screen outside any one Branch. */
 export interface StoreNavItem extends NavItemBase {
   level: "store";
-  to: "/notifications" | "/staff" | "/admin/branches" | "/admin/products" | "/admin/categories" | "/admin/options" | "/admin/collections" | "/expenses";
+  to: "/notifications" | "/staff" | "/admin/branches" | "/admin/products" | "/admin/categories" | "/admin/options" | "/admin/collections" | "/promotions" | "/expenses";
 }
 
 export type NavItem = BranchNavItem | StoreNavItem;
@@ -241,6 +241,25 @@ export const navGroups: NavGroup[] = [
           <Icon>
             <path d="M3.5 5.5h7l6 6-5 5-6-6v-5Z" />
             <circle cx="7" cy="9" r="1" />
+          </Icon>
+        ),
+      },
+    ],
+  },
+  {
+    // D3o screen 60: between Quản trị and Tài chính.
+    label: "Bán hàng",
+    items: [
+      {
+        id: "promotions",
+        level: "store",
+        to: "/promotions",
+        label: "Khuyến mãi",
+        permission: "PROMOTION_VIEW",
+        icon: (
+          <Icon>
+            <path d="M3 8.5V4h4.5l9.5 9.5-4.5 4.5L3 8.5Z" />
+            <circle cx="6.5" cy="7" r="1" />
           </Icon>
         ),
       },
