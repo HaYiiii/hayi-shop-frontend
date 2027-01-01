@@ -74,7 +74,7 @@ async function mockApi(page: Page) {
       const saved = one[3]
         ? { ...found, status: "VOIDED", voidReason: body.reason as string, voidedAt: "2026-10-02T02:00:00Z", version: found.version + 1 }
         : { ...found, ...body, version: found.version + 1 };
-      items = items.map((e) => (e.expenseId === saved.expenseId ? saved : e));
+      items = items.map((e) => (e.expenseId === found.expenseId ? (saved as typeof found) : e));
       return route.fulfill({ json: saved });
     }
     return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
