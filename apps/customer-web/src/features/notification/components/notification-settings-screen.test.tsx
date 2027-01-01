@@ -179,6 +179,29 @@ describe("Cài đặt thông báo (D3m screens 10d–10e, FE #175, API 15 §2)",
     await waitFor(() => expect(screen.getByRole("switch", { name: "Khuyến mãi và ưu đãi" })).toBeChecked());
   });
 
+  it("shows the server's quiet-hours refusal at the times, by its code and field (#204 review)", async () => {
+    serve({
+      reads: [settings({ quietHours: { start: "22:00", end: "07:00" } })],
+      put: () =>
+        Response.json(
+          { status: 400, code: "VALIDATION_FAILED", errors: [{ field: "quietHours", code: "START_EQUALS_END_OR_MISSING" }] },
+          { status: 400, headers: { "Content-Type": "application/problem+json" } },
+        ),
+    });
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Lưu cài đặt" }));
+    await waitFor(() => expect(screen.getByLabelText("Đến")).toHaveAccessibleDescription("Giờ bắt đầu và giờ kết thúc phải khác nhau."));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("another 400 is not blamed on the quiet hours", async () => {
+    serve({ reads: [settings({ quietHours: { start: "22:00", end: "07:00" } })], put: () => problem(400, "VALIDATION_FAILED") });
+    renderScreen();
+    await userEvent.click(await screen.findByRole("button", { name: "Lưu cài đặt" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Chưa lưu được cài đặt.");
+    expect(screen.getByLabelText("Đến")).not.toHaveAttribute("aria-invalid");
+  });
+
   it("says so when the save fails for another reason, and keeps the changes", async () => {
     serve({ put: () => problem(503, "SERVICE_UNAVAILABLE") });
     renderScreen();
