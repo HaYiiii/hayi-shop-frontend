@@ -2,16 +2,18 @@ import { formatIsoDate, formatVnd } from "@hayi/domain-utils";
 import { Button, Dialog, Field, Skeleton, StatusBadge, Table, cn } from "@hayi/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import type { BranchNames } from "../../../lib/scope";
 import { useWorkspace } from "../../../lib/workspace";
 import { type Expense, PAGE_SIZE, expensesQuery } from "../api/expenses";
 import { type ExpenseFilters, categories, categoryLabel, statusLabel, statuses } from "../expense";
+import { DateFilter } from "./date-filter";
 import { ExpenseChangeDialog, type ExpenseChange, canEdit, canVoid } from "./expense-change-dialog";
 import { ExpenseCreateDialog } from "./expense-create-dialog";
 import { branchName, type BranchOption, branchOptionsOf } from "./expense-fields";
+import { ExpenseTabs } from "./expense-tabs";
 
 interface ExpenseListProps {
   /** From the URL. */
@@ -47,6 +49,8 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
           </Dialog.Trigger>
         ) : null}
       </div>
+
+      <ExpenseTabs />
 
       <Filters filters={filters} branches={branchOptions} onFiltersChange={onFiltersChange} />
 
@@ -169,43 +173,6 @@ function Filters({ filters, branches, onFiltersChange }: FiltersProps) {
         ) : null}
       </form>
     </>
-  );
-}
-
-interface DateFilterProps {
-  label: string;
-  name: string;
-  value: string | undefined;
-  min?: string | undefined;
-  max?: string | undefined;
-  onChange: (value: string | undefined) => void;
-}
-
-/**
- * Uncontrolled: the URL updates a render later, and writing the old value back would wipe the day, month and year
- * segments being typed. The field is only rewritten when the filter in the URL changes.
- */
-function DateFilter({ label, value, onChange, ...limits }: DateFilterProps) {
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    if (input.current && input.current.value !== (value ?? "")) input.current.value = value ?? "";
-  }, [value]);
-
-  return (
-    <Field.Root>
-      <Field.Label>{label}</Field.Label>
-      <Field.Input
-        {...limits}
-        ref={input}
-        type="date"
-        defaultValue={value ?? ""}
-        onChange={(e) => {
-          const next = e.target.value;
-          // While the year is typed the field reads 0002, 0020, 0202: not a date to filter by yet.
-          if (next === "" || next >= "1000") onChange(next || undefined);
-        }}
-      />
-    </Field.Root>
   );
 }
 

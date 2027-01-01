@@ -19,6 +19,7 @@ import { Route as AppAdminCollectionsRouteImport } from './routes/_app/admin/col
 import { Route as AppAdminOptionsRouteImport } from './routes/_app/admin/options'
 import { Route as AppExpensesIndexRouteImport } from './routes/_app/expenses/index'
 import { Route as AppExpensesExpenseIdRouteImport } from './routes/_app/expenses/$expenseId'
+import { Route as AppExpensesSummaryRouteImport } from './routes/_app/expenses/summary'
 import { Route as AppAdminBranchesIndexRouteImport } from './routes/_app/admin/branches/index'
 import { Route as AppAdminBranchesIdRouteImport } from './routes/_app/admin/branches/$id'
 import { Route as AppAdminBranchesNewRouteImport } from './routes/_app/admin/branches/new'
@@ -90,6 +91,11 @@ const AppExpensesIndexRoute = AppExpensesIndexRouteImport.update({
 const AppExpensesExpenseIdRoute = AppExpensesExpenseIdRouteImport.update({
   id: '/expenses/$expenseId',
   path: '/expenses/$expenseId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppExpensesSummaryRoute = AppExpensesSummaryRouteImport.update({
+  id: '/expenses/summary',
+  path: '/expenses/summary',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAdminBranchesIndexRoute = AppAdminBranchesIndexRouteImport.update({
@@ -231,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/admin/collections': typeof AppAdminCollectionsRoute
   '/admin/options': typeof AppAdminOptionsRoute
   '/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
+  '/expenses/summary': typeof AppExpensesSummaryRoute
   '/expenses/': typeof AppExpensesIndexRoute
   '/admin/branches/$id': typeof AppAdminBranchesIdRouteWithChildren
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
@@ -265,6 +272,7 @@ export interface FileRoutesByTo {
   '/admin/collections': typeof AppAdminCollectionsRoute
   '/admin/options': typeof AppAdminOptionsRoute
   '/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
+  '/expenses/summary': typeof AppExpensesSummaryRoute
   '/expenses': typeof AppExpensesIndexRoute
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
   '/admin/products/new': typeof AppAdminProductsNewRoute
@@ -298,6 +306,7 @@ export interface FileRoutesById {
   '/_app/admin/collections': typeof AppAdminCollectionsRoute
   '/_app/admin/options': typeof AppAdminOptionsRoute
   '/_app/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
+  '/_app/expenses/summary': typeof AppExpensesSummaryRoute
   '/_app/expenses/': typeof AppExpensesIndexRoute
   '/_app/admin/branches/$id': typeof AppAdminBranchesIdRouteWithChildren
   '/_app/admin/branches/new': typeof AppAdminBranchesNewRoute
@@ -334,6 +343,7 @@ export interface FileRouteTypes {
     | '/admin/collections'
     | '/admin/options'
     | '/expenses/$expenseId'
+    | '/expenses/summary'
     | '/expenses/'
     | '/admin/branches/$id'
     | '/admin/branches/new'
@@ -368,6 +378,7 @@ export interface FileRouteTypes {
     | '/admin/collections'
     | '/admin/options'
     | '/expenses/$expenseId'
+    | '/expenses/summary'
     | '/expenses'
     | '/admin/branches/new'
     | '/admin/products/new'
@@ -400,6 +411,7 @@ export interface FileRouteTypes {
     | '/_app/admin/collections'
     | '/_app/admin/options'
     | '/_app/expenses/$expenseId'
+    | '/_app/expenses/summary'
     | '/_app/expenses/'
     | '/_app/admin/branches/$id'
     | '/_app/admin/branches/new'
@@ -501,6 +513,13 @@ declare module '@tanstack/react-router' {
       path: '/expenses/$expenseId'
       fullPath: '/expenses/$expenseId'
       preLoaderRoute: typeof AppExpensesExpenseIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/expenses/summary': {
+      id: '/_app/expenses/summary'
+      path: '/expenses/summary'
+      fullPath: '/expenses/summary'
+      preLoaderRoute: typeof AppExpensesSummaryRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/admin/branches/': {
@@ -723,6 +742,7 @@ interface AppRouteChildren {
   AppAdminCollectionsRoute: typeof AppAdminCollectionsRoute
   AppAdminOptionsRoute: typeof AppAdminOptionsRoute
   AppExpensesExpenseIdRoute: typeof AppExpensesExpenseIdRoute
+  AppExpensesSummaryRoute: typeof AppExpensesSummaryRoute
   AppExpensesIndexRoute: typeof AppExpensesIndexRoute
   AppAdminBranchesIdRoute: typeof AppAdminBranchesIdRouteWithChildren
   AppAdminBranchesNewRoute: typeof AppAdminBranchesNewRoute
@@ -749,6 +769,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminCollectionsRoute: AppAdminCollectionsRoute,
   AppAdminOptionsRoute: AppAdminOptionsRoute,
   AppExpensesExpenseIdRoute: AppExpensesExpenseIdRoute,
+  AppExpensesSummaryRoute: AppExpensesSummaryRoute,
   AppExpensesIndexRoute: AppExpensesIndexRoute,
   AppAdminBranchesIdRoute: AppAdminBranchesIdRouteWithChildren,
   AppAdminBranchesNewRoute: AppAdminBranchesNewRoute,

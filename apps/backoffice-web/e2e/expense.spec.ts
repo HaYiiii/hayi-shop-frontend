@@ -58,6 +58,22 @@ async function mockApi(page: Page) {
     if (key === "GET /expenses") {
       return route.fulfill({ json: { items, page: { number: 0, size: 20, totalItems: items.length, totalPages: 1 } } });
     }
+    if (key === "GET /expenses/summary") {
+      return route.fulfill({
+        json: {
+          month: new URL(request.url()).searchParams.get("month"),
+          cashCollected: 48_650_000,
+          refunded: 150_000,
+          income: 48_500_000,
+          expenseTotal: 21_375_000,
+          byCategory: [
+            { category: "INGREDIENT", amount: 7_230_000 },
+            { category: "SERVICE", amount: 14_145_000 },
+          ],
+          net: 27_125_000,
+        },
+      });
+    }
     if (key === "POST /expenses") {
       const body = request.postDataJSON() as Record<string, unknown>;
       sent.push(body);
@@ -140,6 +156,21 @@ test("Owner edits an expense from its detail, then voids it", async ({ page }) =
     expect.objectContaining({ ifMatch: '"v0"' }),
     expect.objectContaining({ ifMatch: '"v1"', body: { reason: "Nhập trùng" } }),
   ]);
+});
+
+test("Owner reads the month's summary, on a desk and on a phone", async ({ page }) => {
+  await page.goto("/expenses");
+  await page.getByRole("link", { name: "Tổng hợp tháng" }).click();
+  await expect(page.getByRole("region", { name: "Còn lại" })).toContainText("27.125.000");
+  await shot(page, "expense-summary");
+
+  await page.getByLabel("Chi nhánh").selectOption({ label: "Quận 1 · Lê Lợi" });
+  await expect(page.getByText("khoản chi chung toàn quán không được tính")).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.getByRole("region", { name: "Thu" }).scrollIntoViewIfNeeded();
+  await shot(page, "expense-summary-mobile");
 });
 
 test("a date filter can be typed from the keyboard", async ({ page }) => {
