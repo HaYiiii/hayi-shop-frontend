@@ -6,6 +6,7 @@ import { FormAlert } from "../../../lib/form-alert";
 import { type ExpenseCreateRequest, createExpense, expenseKeys } from "../api/expenses";
 import { type ExpenseErrors, readExpense, serverErrors } from "../expense";
 import { type BranchOption, ExpenseFields, useFocusFirstExpenseError } from "./expense-fields";
+import { ReceiptField, useReceipt } from "./receipt-field";
 
 interface ExpenseCreateDialogProps {
   branches: BranchOption[];
@@ -36,10 +37,11 @@ export function ExpenseCreateDialog({ branches, branchesFailed, onSaved }: Expen
   const refused = errorCode(create.error) === "PERMISSION_DENIED";
 
   useFocusFirstExpenseError(formRef, errors, attempt);
+  const receipt = useReceipt(null);
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (create.isPending) return;
+    if (create.isPending || receipt.uploading) return;
     const read = readExpense(event.currentTarget);
     setAttempt((n) => n + 1);
     create.reset();
@@ -48,10 +50,11 @@ export function ExpenseCreateDialog({ branches, branchesFailed, onSaved }: Expen
       return;
     }
     setLocalErrors({});
-    const id = JSON.stringify(read.body);
+    const body = receipt.value ? { ...read.body, receiptObjectId: receipt.value } : read.body;
+    const id = JSON.stringify(body);
     const key = keys.current.get(id) ?? crypto.randomUUID();
     keys.current.set(id, key);
-    create.mutate({ body: read.body, key });
+    create.mutate({ body, key });
   }
 
   return (
@@ -69,6 +72,7 @@ export function ExpenseCreateDialog({ branches, branchesFailed, onSaved }: Expen
           </FormAlert>
         ) : null}
         <ExpenseFields branches={branches} branchesFailed={branchesFailed} errors={errors} />
+        <ReceiptField receipt={receipt} serverError={errors.receipt} />
 
         <Dialog.Actions>
           <Dialog.Close asChild>
@@ -76,9 +80,16 @@ export function ExpenseCreateDialog({ branches, branchesFailed, onSaved }: Expen
               Đóng
             </Button>
           </Dialog.Close>
-          <Button type="submit" busy={create.isPending}>
-            Lưu khoản chi
-          </Button>
+          {receipt.uploading ? (
+            // Kept focusable and announced, unlike `disabled`; submit ignores it while the upload runs.
+            <Button type="submit" aria-disabled="true">
+              Đợi tải xong ảnh…
+            </Button>
+          ) : (
+            <Button type="submit" busy={create.isPending}>
+              Lưu khoản chi
+            </Button>
+          )}
         </Dialog.Actions>
       </form>
     </Dialog.Content>
