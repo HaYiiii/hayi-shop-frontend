@@ -90,17 +90,19 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
     },
     onError: (error) => {
       // It was used meanwhile: show it as it is now, with the locked fields read-only.
-      if (errorCode(error) === "PROMOTION_LOCKED_BY_USAGE") void reload.mutate();
+      if (errorCode(error) === "PROMOTION_LOCKED_BY_USAGE") reload.mutate({ keepNotice: true });
     },
   });
 
+  // `keepNotice`: the reload follows a save error that should stay on screen to say why the fields locked.
   const reload = useMutation({
-    mutationFn: () => queryClient.fetchQuery({ ...promotionQuery(api, initial!.promotionId), staleTime: 0 }),
-    onSuccess: (latest) => {
+    mutationFn: (_: { keepNotice: boolean }) =>
+      queryClient.fetchQuery({ ...promotionQuery(api, initial!.promotionId), staleTime: 0 }),
+    onSuccess: (latest, { keepNotice }) => {
       setPromotion(latest);
       setRules(latest);
       setLocalErrors({});
-      if (errorCode(save.error) !== "PROMOTION_LOCKED_BY_USAGE") save.reset();
+      if (!keepNotice) save.reset();
     },
   });
 
@@ -174,7 +176,7 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
         <div className="grid justify-items-start gap-2">
           <FormAlert tone="danger">{notice}</FormAlert>
           {code === "VERSION_CONFLICT" ? (
-            <Button variant="outline" busy={reload.isPending} onClick={() => reload.mutate()}>
+            <Button variant="outline" busy={reload.isPending} onClick={() => reload.mutate({ keepNotice: false })}>
               Tải bản mới
             </Button>
           ) : null}
@@ -208,7 +210,7 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
           <Limits start={start} locked={locked} errors={errors} />
           <Stacking start={start} locked={locked} errors={errors} />
           <div className="flex flex-wrap justify-end gap-2">
-            <Button asChild variant="ghost">
+            <Button asChild variant="outline">
               {promotion ? (
                 <Link to="/promotions/$promotionId" params={{ promotionId: promotion.promotionId }}>
                   Huỷ
@@ -444,11 +446,24 @@ function Eligibility({ start, locked, errors, branches }: Part & { branches: Ret
         </Field.Root>
         <Field.Root>
           <Field.Label>Kết thúc (tuỳ chọn)</Field.Label>
-          <Field.Input type="datetime-local" name="endsAt" data-field="endsAt" defaultValue={toLocalInput(start.endsAt ?? null)} />
+          {/* Once used, an end can only move later; with none stored it cannot be set (API 11 §1). */}
+          <Field.Input
+            type="datetime-local"
+            name="endsAt"
+            data-field="endsAt"
+            disabled={locked && !start.endsAt}
+            defaultValue={toLocalInput(start.endsAt ?? null)}
+          />
           {errors.endsAt ? (
             <Field.Error>{errors.endsAt}</Field.Error>
           ) : (
-            <Field.Hint>{locked ? "Chỉ kéo dài được, không rút ngắn." : "Giờ của quán (GMT+7)."}</Field.Hint>
+            <Field.Hint>
+              {locked
+                ? start.endsAt
+                  ? "Chỉ được kéo dài, không rút ngắn."
+                  : "Không có ngày kết thúc: chạy tới khi tạm dừng hoặc lưu trữ."
+                : "Để trống là chạy tới khi tạm dừng hoặc lưu trữ."}
+            </Field.Hint>
           )}
         </Field.Root>
       </Field.Group>
@@ -497,7 +512,7 @@ function Eligibility({ start, locked, errors, branches }: Part & { branches: Ret
             disabled={locked}
             defaultValue={e?.minEligibleSubtotal?.toLocaleString("vi-VN") ?? ""}
           />
-          {errors.minEligibleSubtotal ? <Field.Error>{errors.minEligibleSubtotal}</Field.Error> : <Field.Hint>Tính trên tiền món, trước giảm giá.</Field.Hint>}
+          {errors.minEligibleSubtotal ? <Field.Error>{errors.minEligibleSubtotal}</Field.Error> : <Field.Hint>Tính trên tiền món trước giảm</Field.Hint>}
         </Field.Root>
       </Field.Group>
 

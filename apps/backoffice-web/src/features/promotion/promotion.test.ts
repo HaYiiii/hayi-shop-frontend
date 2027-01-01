@@ -135,6 +135,12 @@ describe("readPromotion (D3o screen 61)", () => {
     });
   });
 
+  it("takes a minimum of 0, as the server does", () => {
+    const { body, errors } = readPromotion(formOf({ ...filled, minEligibleSubtotal: "0" }));
+    expect(errors).toEqual({});
+    expect(body.eligibility?.minEligibleSubtotal).toBe(0);
+  });
+
   it("takes percentages with up to two decimals", () => {
     expect(parsePercent("12,5")).toBe(1250);
     expect(parsePercent("0,01")).toBe(1);
@@ -167,6 +173,13 @@ describe("patchOf", () => {
 
     const earlier = patchOf(used, formOf({ ...filled, endsAt: "2027-01-10T23:59" }, locked));
     expect(earlier.errors).toEqual({ endsAt: "Chỉ kéo dài được ngày kết thúc." });
+
+    // No end stored: none can be set once used (BE `requireFreeAfterUse`).
+    const endless = aPromotion({ usage: { usedCount: 3, lockedByUsage: true }, endsAt: null });
+    expect(patchOf(endless, formOf({ ...filled, endsAt: "" }, locked))).toEqual({ body: { name: "Giảm 10% đơn đầu", description: null }, errors: {} });
+    expect(patchOf(endless, formOf(filled, locked)).errors).toEqual({
+      endsAt: "Khuyến mãi đã có lượt dùng nên không đặt thêm ngày kết thúc được.",
+    });
   });
 });
 
@@ -207,7 +220,7 @@ describe("describing a Promotion", () => {
   it("says the benefit, the window and the days", () => {
     expect(benefitText(aPromotion())).toBe(vnd("10%, tối đa 30.000 ₫"));
     expect(benefitText(aPromotion({ benefit: { type: "FIXED_AMOUNT", value: 20000 } }))).toBe(vnd("20.000 ₫"));
-    expect(periodText(aPromotion())).toBe("15/12/2026 – 31/01/2027");
+    expect(periodText(aPromotion())).toBe("15/12 – 31/01");
     expect(periodText(aPromotion({ startsAt: null, endsAt: null }))).toBe("Chưa đặt");
     expect(weekdaysText([1, 2, 3, 4, 5])).toBe("T2–T6");
     expect(weekdaysText([6, 7])).toBe("T7, CN");

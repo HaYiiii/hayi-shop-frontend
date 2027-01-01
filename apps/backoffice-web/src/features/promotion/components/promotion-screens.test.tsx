@@ -64,7 +64,7 @@ describe("Promotion list (D3o screen 60)", () => {
     expect(first).toHaveTextContent("FIRST10");
     expect(first).toHaveTextContent("Mã coupon");
     expect(first).toHaveTextContent(/10%, tối đa 30\.000\s₫/);
-    expect(first).toHaveTextContent("15/12/2026 – 31/01/2027");
+    expect(first).toHaveTextContent("15/12 – 31/01");
     expect(first).toHaveTextContent("128 / 1.000");
     expect(first).toHaveTextContent("Đang chạy");
     expect(second).toHaveTextContent("Tự động");
@@ -284,6 +284,29 @@ describe("Promotion editor (D3o screen 61)", () => {
         endsAt: "2027-02-28T16:59:00.000Z",
       }),
     );
+  });
+
+  it("leaves the end locked on a used Promotion that has none", async () => {
+    open("/promotions/pr-1/edit", {
+      "GET /promotions/pr-1": () => promotionResponse(aPromotion({ status: "PAUSED", endsAt: null, usage: { usedCount: 3, lockedByUsage: true } })),
+    });
+    const end = await screen.findByLabelText("Kết thúc (tuỳ chọn)");
+    expect(end).toBeDisabled();
+    expect(end).toHaveAccessibleDescription("Không có ngày kết thúc: chạy tới khi tạm dừng hoặc lưu trữ.");
+  });
+
+  it("reloads into the locked state when it was used meanwhile (`409 PROMOTION_LOCKED_BY_USAGE`)", async () => {
+    let stored = aPromotion({ status: "PAUSED" });
+    const { user } = open("/promotions/pr-1/edit", {
+      "GET /promotions/pr-1": () => promotionResponse(stored),
+      "PATCH /promotions/pr-1": () => problem(409, "PROMOTION_LOCKED_BY_USAGE"),
+    });
+    await screen.findByLabelText("Mức giảm (%)");
+    stored = aPromotion({ status: "PAUSED", usage: { usedCount: 1, lockedByUsage: true }, version: 4 });
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+
+    expect(await screen.findByText("Khuyến mãi vừa có lượt dùng nên chỉ còn sửa được tên, mô tả và kéo dài ngày kết thúc.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText("Mức giảm (%)")).toBeDisabled());
   });
 
   it("asks to load the new version when someone else changed it (412)", async () => {

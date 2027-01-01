@@ -1,5 +1,5 @@
 import { ApiError } from "@hayi/api-client";
-import { branchInstant, formatBranchDate, formatBranchTime, formatVnd, todayInBranch } from "@hayi/domain-utils";
+import { branchInstant, formatBranchDate, formatBranchDayMonth, formatBranchTime, formatVnd, todayInBranch } from "@hayi/domain-utils";
 import type { StatusBadgeTone } from "@hayi/ui";
 import { errorCode } from "../../lib/api";
 import type {
@@ -169,7 +169,9 @@ export function readPromotion(form: HTMLFormElement): { body: PromotionCreateReq
   }
   const amountOrNull = (field: "maxDiscountAmount" | "minEligibleSubtotal") => {
     const amount = parseWhole(text(data, field));
-    if (amount === "invalid" || (amount !== null && (amount < 1 || amount > MAX_VND))) {
+    // A minimum of 0 is taken (no minimum); a cap has to be at least 1 ₫.
+    const least = field === "minEligibleSubtotal" ? 0 : 1;
+    if (amount === "invalid" || (amount !== null && (amount < least || amount > MAX_VND))) {
       errors[field] = messages.amount;
       return null;
     }
@@ -265,6 +267,8 @@ export function patchOf(
   const typed = time(endsAt);
   if (stored !== null && typed !== null && typed < stored) errors.endsAt = "Chỉ kéo dài được ngày kết thúc.";
   if (stored !== null && typed === null) errors.endsAt = "Chọn ngày kết thúc, muộn hơn ngày hiện tại.";
+  // With no end stored, none can be set once used (BE `requireFreeAfterUse`); the field is disabled too.
+  if (stored === null && typed !== null) errors.endsAt = "Khuyến mãi đã có lượt dùng nên không đặt thêm ngày kết thúc được.";
   const body: PromotionPatch = { name: read.body.name, description: read.body.description ?? null };
   if (typed !== stored) body.endsAt = endsAt;
   return { body, errors };
@@ -362,13 +366,13 @@ export function weekdaysText(weekdays: readonly number[] | undefined): string {
 
 const at = (instant: string) => `${formatBranchDate(instant)} ${formatBranchTime(instant)}`;
 
-/** Short window for the list: "15/12/2026 – 31/01/2027", "Chưa đặt" when neither end is set. */
+/** Short window for the list (D3o screen 60): "15/12 – 31/01", "Chưa đặt" when neither end is set. */
 export function periodText(rules: Pick<Rules, "startsAt" | "endsAt">): string {
   const { startsAt, endsAt } = rules;
   if (!startsAt && !endsAt) return "Chưa đặt";
-  if (!endsAt) return `Từ ${formatBranchDate(startsAt!)}`;
-  if (!startsAt) return `Đến ${formatBranchDate(endsAt)}`;
-  return `${formatBranchDate(startsAt)} – ${formatBranchDate(endsAt)}`;
+  if (!endsAt) return `Từ ${formatBranchDayMonth(startsAt!)}`;
+  if (!startsAt) return `Đến ${formatBranchDayMonth(endsAt)}`;
+  return `${formatBranchDayMonth(startsAt)} – ${formatBranchDayMonth(endsAt)}`;
 }
 
 export function usedText(p: Pick<Promotion, "usage" | "limits">): string {
