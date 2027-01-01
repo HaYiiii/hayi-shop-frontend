@@ -65,6 +65,18 @@ async function mockApi(page: Page) {
       items = [saved, ...items];
       return route.fulfill({ status: 201, json: saved });
     }
+    const one = /^(GET|PATCH|POST) \/expenses\/([^/]+)(\/void)?$/.exec(key);
+    const found = items.find((e) => e.expenseId === one?.[2]);
+    if (one && found) {
+      if (one[1] === "GET") return route.fulfill({ json: found });
+      const body = request.postDataJSON() as Record<string, unknown>;
+      sent.push({ ifMatch: request.headers()["if-match"], body });
+      const saved = one[3]
+        ? { ...found, status: "VOIDED", voidReason: body.reason as string, voidedAt: "2026-10-02T02:00:00Z", version: found.version + 1 }
+        : { ...found, ...body, version: found.version + 1 };
+      items = items.map((e) => (e.expenseId === found.expenseId ? (saved as typeof found) : e));
+      return route.fulfill({ json: saved });
+    }
     return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
   });
 }
@@ -101,6 +113,33 @@ test("Owner records an expense", async ({ page }) => {
   await expect(form).toBeHidden();
   await expect(page.getByRole("table")).toContainText("Cửa hàng bao bì A");
   expect(sent).toEqual([expect.objectContaining({ category: "SUPPLIES", amount: 450_000, branchId: null })]);
+});
+
+test("Owner edits an expense from its detail, then voids it", async ({ page }) => {
+  await page.goto("/expenses");
+  await page.getByRole("link", { name: /^Chi tiết khoản 1\.280\.000/ }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /1\.280\.000/ })).toBeVisible();
+  await shot(page, "expense-detail");
+
+  await page.getByRole("button", { name: "Sửa" }).click();
+  const edit = page.getByRole("dialog", { name: "Sửa khoản chi" });
+  await edit.getByLabel("Số tiền (₫)").fill("1.300.000");
+  await shot(page, "expense-edit");
+  await edit.getByRole("button", { name: "Lưu thay đổi" }).click();
+  await expect(page.getByRole("heading", { level: 2, name: /1\.300\.000/ })).toBeVisible();
+
+  await page.getByRole("button", { name: "Huỷ khoản chi" }).click();
+  const confirm = page.getByRole("dialog", { name: /^Huỷ khoản chi 1\.300\.000/ });
+  await confirm.getByLabel("Lý do huỷ (bắt buộc)").fill("Nhập trùng");
+  await shot(page, "expense-void");
+  await confirm.getByRole("button", { name: "Huỷ khoản chi" }).click();
+  await expect(page.getByText(/Lý do: “Nhập trùng”/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sửa" })).toHaveCount(0);
+  await shot(page, "expense-voided");
+  expect(sent).toEqual([
+    expect.objectContaining({ ifMatch: '"v0"' }),
+    expect.objectContaining({ ifMatch: '"v1"', body: { reason: "Nhập trùng" } }),
+  ]);
 });
 
 test("a date filter can be typed from the keyboard", async ({ page }) => {

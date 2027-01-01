@@ -1739,11 +1739,12 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Ask for a pre-signed URL to upload one image or refund evidence
-         * @description The permission follows the purpose (API 06 §1.1, BE #186), at any Branch: `PRODUCT_IMAGE` /
-         *     `CATEGORY_IMAGE` → `CATALOG_MANAGE`; `REFUND_EVIDENCE` (private, for a Refund's `complete`) →
-         *     `REFUND_PROCESS`; holding neither, or not the one the purpose needs → `403 PERMISSION_DENIED`. A declared
-         *     type outside the purpose's list (images: jpeg/png/webp; refund evidence: also pdf → else `contentType`
+         * Ask for a pre-signed URL to upload one image, refund evidence or expense receipt
+         * @description The permission follows the purpose (API 06 §1.1): `PRODUCT_IMAGE` / `CATEGORY_IMAGE` → `CATALOG_MANAGE` and
+         *     `REFUND_EVIDENCE` (private, for a Refund's `complete`) → `REFUND_PROCESS`, both at any Branch (BE #186);
+         *     `EXPENSE_RECEIPT` (private, for an expense) → `EXPENSE_MANAGE` store-wide (Decision BP2, BE #242). Not holding
+         *     the one the purpose needs → `403 PERMISSION_DENIED`. A declared
+         *     type outside the purpose's list (images: jpeg/png/webp; evidence and receipts: also pdf → else `contentType`
          *     `NOT_ALLOWED`), more than 5 MB or a malformed checksum → `400` (Decision AF1). Returns the `PUT` to send the bytes to, valid 10
          *     minutes, with the headers it was signed with, then call `finalize`. Requires `X-CSRF-Token`.
          */
@@ -1767,8 +1768,8 @@ export interface paths {
         put?: never;
         /**
          * Check the uploaded bytes and make the file usable
-         * @description `CATALOG_MANAGE` or `REFUND_PROCESS`; only the user who asked for the upload (else `403`). A PDF (refund
-         *     evidence) has no `width` / `height`. The server reads the object (Decision
+         * @description `CATALOG_MANAGE`, `REFUND_PROCESS` or `EXPENSE_MANAGE`; only the user who asked for the upload (else `403`), and
+         *     an `EXPENSE_RECEIPT` needs `EXPENSE_MANAGE` store-wide again. A PDF has no `width` / `height`. The server reads the object (Decision
          *     AF2): missing → `422 UPLOAD_NOT_FOUND_IN_STORAGE` (upload, then finalize again); over 5 MB →
          *     `422 UPLOAD_TOO_LARGE`; real type not jpeg/png/webp or not the declared one → `422 UPLOAD_MIME_MISMATCH`;
          *     SHA-256 differs → `422 UPLOAD_CHECKSUM_MISMATCH` (these three end the intent). Readable size → `ACTIVE` with
@@ -3141,6 +3142,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/expenses/{expenseId}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * A short-lived link to the receipt of an expense
+         * @description `EXPENSE_VIEW`, store-wide (Decision BP2, API 06 §2). A signed `GET` of the private `EXPENSE_RECEIPT` object,
+         *     valid 5 minutes; ask again for a new one. A voided expense keeps its receipt. Unknown expense → `404
+         *     EXPENSE_NOT_FOUND`; no receipt, or it is no longer usable → `404 EXPENSE_RECEIPT_NOT_FOUND`.
+         *     `Cache-Control: no-store`.
+         */
+        get: operations["getExpenseReceipt"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4117,12 +4143,13 @@ export interface components {
             version: number;
         };
         /**
-         * @description What the file is for (Decision AF1; `REFUND_EVIDENCE` since BE
+         * @description What the file is for (Decision AF1; `REFUND_EVIDENCE` since BE #186 and `EXPENSE_RECEIPT` since BE #242, both
+         *     private).
          * @enum {string}
          */
-        UploadPurpose: "PRODUCT_IMAGE" | "CATEGORY_IMAGE" | "REFUND_EVIDENCE";
+        UploadPurpose: "PRODUCT_IMAGE" | "CATEGORY_IMAGE" | "REFUND_EVIDENCE" | "EXPENSE_RECEIPT";
         /**
-         * @description `application/pdf` only for `REFUND_EVIDENCE` (API 06 §1).
+         * @description `application/pdf` only for `REFUND_EVIDENCE` and `EXPENSE_RECEIPT` (API 06 §1).
          * @enum {string}
          */
         UploadMimeType: "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
@@ -11123,6 +11150,31 @@ export interface operations {
             409: components["responses"]["ExpenseConflict"];
             412: components["responses"]["VersionConflict"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    getExpenseReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DownloadLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

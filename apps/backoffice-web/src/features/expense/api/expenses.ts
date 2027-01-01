@@ -7,6 +7,7 @@ type Schemas = BackofficeComponents["schemas"];
 
 export type Expense = Schemas["Expense"];
 export type ExpenseCreateRequest = Schemas["ExpenseCreateRequest"];
+export type ExpensePatch = Schemas["ExpensePatch"];
 export type ExpenseCategory = Schemas["ExpenseCategory"];
 export type ExpenseStatus = Schemas["ExpenseStatus"];
 
@@ -15,6 +16,7 @@ export const PAGE_SIZE = 20;
 export const expenseKeys = {
   all: ["expenses"] as const,
   list: (filters: ExpenseFilters) => [...expenseKeys.all, "list", filters] as const,
+  detail: (expenseId: string) => [...expenseKeys.all, "detail", expenseId] as const,
 };
 
 /** One page of expenses, newest `paidOn` first (API 18 §1). */
@@ -28,4 +30,28 @@ export function expensesQuery(api: BackofficeClient, filters: ExpenseFilters) {
 
 export function createExpense(api: BackofficeClient, body: ExpenseCreateRequest, idempotencyKey: string) {
   return unwrap(api.POST("/expenses", { params: { header: { "Idempotency-Key": idempotencyKey } }, body }));
+}
+
+export function expenseQuery(api: BackofficeClient, expenseId: string) {
+  return queryOptions({
+    queryKey: expenseKeys.detail(expenseId),
+    queryFn: () => unwrap(api.GET("/expenses/{expenseId}", { params: { path: { expenseId } } })),
+  });
+}
+
+/** `If-Match: "v{version}"` of the entry the user is looking at (API README §8). */
+const versionOf = (expense: Expense) => ({ path: { expenseId: expense.expenseId }, header: { "If-Match": `"v${expense.version}"` } });
+
+export function updateExpense(api: BackofficeClient, expense: Expense, body: ExpensePatch) {
+  return unwrap(
+    api.PATCH("/expenses/{expenseId}", {
+      params: versionOf(expense),
+      body,
+      headers: { "Content-Type": "application/merge-patch+json" },
+    }),
+  );
+}
+
+export function voidExpense(api: BackofficeClient, expense: Expense, reason: string) {
+  return unwrap(api.POST("/expenses/{expenseId}/void", { params: versionOf(expense), body: { reason } }));
 }
