@@ -1,6 +1,6 @@
 import { formatVnd, todayInBranch } from "@hayi/domain-utils";
 import { Button, Field, Skeleton, cn } from "@hayi/ui";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useId } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
@@ -27,10 +27,8 @@ export function ExpenseSummary({ filters, onFiltersChange }: ExpenseSummaryProps
   const api = useApi();
   const { branches } = useWorkspace();
   const month = filters.month ?? todayInBranch().slice(0, 7);
-  const { data, error, refetch, isFetching } = useQuery({
-    ...expenseSummaryQuery(api, month, filters.branchId),
-    placeholderData: keepPreviousData,
-  });
+  // No previous data as a placeholder: money of another month or Branch must never sit under the new filter.
+  const { data, error, refetch, isFetching } = useQuery(expenseSummaryQuery(api, month, filters.branchId));
 
   return (
     <>

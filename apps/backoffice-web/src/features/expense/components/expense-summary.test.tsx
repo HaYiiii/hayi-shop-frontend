@@ -28,7 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function open(path = "/expenses/summary?month=2026-12", answer: () => Response = () => json(aSummary())) {
+function open(path = "/expenses/summary?month=2026-12", answer: () => Response | Promise<Response> = () => json(aSummary())) {
   const queries: URLSearchParams[] = [];
   const app = renderAdmin(
     path,
@@ -90,6 +90,18 @@ describe("Monthly summary (D3n screen 56)", () => {
     await waitFor(() => expect(Object.fromEntries(queries.at(-1) ?? [])).toEqual({ month: "2026-11", branchId: "b-q1" }));
     expect(router.state.location.search).toEqual({ month: "2026-11", branchId: "b-q1" });
     expect(await screen.findByText(/khoản chi chung toàn quán không được tính hay phân bổ/)).toBeInTheDocument();
+  });
+
+  it("never shows the previous numbers under a new filter while they load", async () => {
+    let hold = false;
+    const { user } = open(undefined, () => (hold ? new Promise<Response>(() => {}) : json(aSummary())));
+    await screen.findByRole("region", { name: "Thu" });
+
+    hold = true;
+    await user.selectOptions(screen.getByLabelText("Chi nhánh"), "Quận 1 · Lê Lợi");
+
+    expect(await screen.findByRole("status", { name: "Đang tính tổng hợp…" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Thu" })).not.toBeInTheDocument();
   });
 
   it("spells out a month that spent more than it took", async () => {
