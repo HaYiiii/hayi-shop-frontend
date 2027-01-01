@@ -34,7 +34,7 @@ function Harness({ me, onLogout = () => {} }: { me: Me; onLogout?: () => void })
       scope={<BranchSwitcher me={me} branches={directory} scope={scope} onScopeChange={setScope} />}
       account={<AccountMenu name="owner@hayi.vn" onLogout={onLogout} />}
       nav={
-        <NavMenu scope={scope} permissions={permissionsIn(me, scope)} renderLink={(item) => <a href={item.to}>{item.label}</a>} />
+        <NavMenu scope={scope} permissions={permissionsIn(me, scope)} storePermissions={me.storePermissions} renderLink={(item) => <a href={item.to}>{item.label}</a>} />
       }
     >
       <h1>Nội dung</h1>

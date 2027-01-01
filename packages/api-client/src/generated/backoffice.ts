@@ -3106,6 +3106,38 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * Edit a MANUAL, ACTIVE expense
+         * @description `EXPENSE_MANAGE`, store-wide (Decision BP2). JSON Merge Patch with the rules of create (`paidOn` not after
+         *     today, `amount` > 0). Voided → `409 EXPENSE_VOIDED`; created from a stock receipt → `409
+         *     EXPENSE_NOT_EDITABLE` (Expense §16B.5). Requires `If-Match: "v{n}"` (missing → `428`, stale → `412`). Changed
+         *     fields are audited with old and new values; a patch that changes nothing keeps the version. Requires
+         *     `X-CSRF-Token`.
+         */
+        patch: operations["updateExpense"];
+        trace?: never;
+    };
+    "/expenses/{expenseId}/void": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Void an expense for good
+         * @description `EXPENSE_MANAGE`, store-wide (Decision BP2). `ACTIVE → VOIDED` with a reason; the entry stays, out of the
+         *     totals, and nothing is deleted (Expense §16B.4). Already voided → `409 EXPENSE_VOIDED`. Requires `If-Match:
+         *     "v{n}"` (missing → `428`, stale → `412`). Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["voidExpense"];
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -4497,6 +4529,26 @@ export interface components {
             /** Format: uuid */
             receiptObjectId?: string | null;
         };
+        /**
+         * @description JSON Merge Patch of an expense. Missing key = unchanged; `null` clears `vendorName`, `note`,
+         *     `receiptObjectId` and makes the cost shop-wide for `branchId`; `paidOn`, `category`, `amount` cannot be `null`.
+         */
+        ExpensePatch: {
+            /** Format: date */
+            paidOn?: string;
+            category?: components["schemas"]["ExpenseCategory"];
+            /** Format: int64 */
+            amount?: number;
+            /** Format: uuid */
+            branchId?: string | null;
+            vendorName?: string | null;
+            note?: string | null;
+            /** Format: uuid */
+            receiptObjectId?: string | null;
+        };
+        ExpenseVoidRequest: {
+            reason: string;
+        };
         Expense: {
             /** Format: uuid */
             expenseId: string;
@@ -5662,6 +5714,15 @@ export interface components {
         };
         /** @description `ROLE_REQUIRES_ASSIGNMENT`, `ROLE_SCOPE_MISMATCH`, `ASSIGNMENT_PRIMARY_CONFLICT`, `ASSIGNMENT_DUPLICATE_ACTIVE` or `STAFF_INVITATION_UNAVAILABLE` (Decision AQ) */
         StaffRuleViolated: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `EXPENSE_VOIDED` or `EXPENSE_NOT_EDITABLE` */
+        ExpenseConflict: {
             headers: {
                 [name: string]: unknown;
             };
@@ -7241,6 +7302,7 @@ export interface operations {
     listProducts: {
         parameters: {
             query?: {
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
                 page?: number;
                 size?: number;
                 /** @description Only Products in these statuses, e.g. `status=DRAFT,ACTIVE`. */
@@ -7924,6 +7986,7 @@ export interface operations {
     listBranchListings: {
         parameters: {
             query?: {
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
                 page?: number;
                 size?: number;
                 q?: string;
@@ -9788,6 +9851,7 @@ export interface operations {
                 /** @description Only Orders whose Payment is in these settlement statuses. Accepted only together with `requestedDate` (user decision 2026-12-14), else `400 VALIDATION_FAILED` (`requestedDate` `REQUIRED`). */
                 paymentState?: components["schemas"]["SettlementStatus"][];
                 q?: string;
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
                 page?: number;
                 size?: number;
             };
@@ -9900,6 +9964,7 @@ export interface operations {
                 label?: components["schemas"]["PaymentReviewLabel"];
                 /** @description API 05 §3.1, the only order (BE */
                 sort?: string;
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
                 page?: number;
                 size?: number;
             };
@@ -10881,6 +10946,7 @@ export interface operations {
                 /** @description Only expenses of this Branch; shop-wide expenses are left out. */
                 branchId?: string;
                 status?: components["schemas"]["ExpenseStatus"];
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
                 page?: number;
                 size?: number;
             };
@@ -10972,6 +11038,91 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    updateExpense: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/merge-patch+json": components["schemas"]["ExpensePatch"];
+            };
+        };
+        responses: {
+            /** @description The expense after the edit. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ExpenseConflict"];
+            412: components["responses"]["VersionConflict"];
+            422: components["responses"]["ExpenseRuleViolated"];
+            428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    voidExpense: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description `"v{version}"` from the last `ETag` (API README §8). Required by the server on config edits: missing →
+                 *     `428 PRECONDITION_REQUIRED`; any other version, weak tag or `*` → `412 VERSION_CONFLICT`.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                expenseId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExpenseVoidRequest"];
+            };
+        };
+        responses: {
+            /** @description The voided expense. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Expense"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ExpenseConflict"];
+            412: components["responses"]["VersionConflict"];
+            428: components["responses"]["PreconditionRequired"];
         };
     };
 }

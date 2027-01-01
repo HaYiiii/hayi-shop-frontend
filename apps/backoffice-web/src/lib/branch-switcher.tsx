@@ -41,7 +41,7 @@ export function BranchSwitcher({ me, branches, scope, onScopeChange }: BranchSwi
     return (
       <p className="flex h-control-default items-center gap-2.5 px-3 text-body font-medium">
         {HomeIcon}
-        <span className="text-ink-muted">Phạm vi:</span>
+        <span className="text-ink-muted max-md:sr-only">Phạm vi:</span>
         <span className="max-w-[28ch] truncate">{scopeLabel(scope, branches)}</span>
       </p>
     );
@@ -51,7 +51,7 @@ export function BranchSwitcher({ me, branches, scope, onScopeChange }: BranchSwi
       <Menu.Trigger>
         {HomeIcon}
         <span className="max-w-[36ch] min-w-0 truncate">
-          <span className="text-ink-muted">Phạm vi:</span> {scopeLabel(scope, branches)}
+          <span className="text-ink-muted max-md:sr-only">Phạm vi:</span> {scopeLabel(scope, branches)}
         </span>
       </Menu.Trigger>
       <Menu.Content>

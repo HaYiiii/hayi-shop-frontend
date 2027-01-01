@@ -406,7 +406,7 @@ describe("Pickup schedule — special days", () => {
         [`POST ${BASE}/PICKUP/overrides`]: () =>
           s.changeOverrides([
             ...s.schedule.overrides,
-            { overrideId: "o-9", date: "2026-12-31", isClosed: false, start: "08:00", end: "11:00", maxOrders: 5, maxItems: null, reason: "Tất niên" },
+            { overrideId: "o-9", date: "2099-12-31", isClosed: false, start: "08:00", end: "11:00", maxOrders: 5, maxItems: null, reason: "Tất niên" },
           ]),
       },
       manager,
@@ -414,7 +414,7 @@ describe("Pickup schedule — special days", () => {
 
     await user.click(await screen.findByRole("tab", { name: /Ngày đặc biệt/ }));
     const form = within(screen.getByRole("form", { name: "Thêm ngày đặc biệt" }));
-    await user.type(form.getByLabelText("Ngày"), "2026-12-31");
+    await user.type(form.getByLabelText("Ngày"), "2099-12-31");
     await user.clear(form.getByLabelText("Khung 1 bắt đầu"));
     await user.type(form.getByLabelText("Khung 1 bắt đầu"), "08:00");
     await user.clear(form.getByLabelText("Khung 1 kết thúc"));
@@ -423,9 +423,9 @@ describe("Pickup schedule — special days", () => {
     await user.type(form.getByLabelText("Lý do"), "Tất niên");
     await user.click(form.getByRole("button", { name: "Lưu ngày đặc biệt" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("Đã lưu ngày đặc biệt 31/12/2026.");
+    expect(await screen.findByRole("status")).toHaveTextContent("Đã lưu ngày đặc biệt 31/12/2099.");
     expect(api.bodyOf(`POST ${BASE}/PICKUP/overrides`)).toEqual({
-      date: "2026-12-31",
+      date: "2099-12-31",
       isClosed: false,
       intervals: [{ start: "08:00", end: "11:00" }],
       maxOrders: 5,

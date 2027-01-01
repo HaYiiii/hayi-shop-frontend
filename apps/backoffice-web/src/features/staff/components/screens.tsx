@@ -15,8 +15,8 @@ function OpenScreen({ item, branchId }: { item: NavItem; branchId: string | unde
  * without any permission the user is told so instead.
  */
 export function HomeScreen() {
-  const { branches, permissions, scope } = useWorkspace();
-  const first = navItems.find((item) => item.permission !== null && canOpen(item, scope, permissions));
+  const { branches, me, permissions, scope } = useWorkspace();
+  const first = navItems.find((item) => item.permission !== null && canOpen(item, scope, permissions, me.storePermissions));
   if (first) return <OpenScreen item={first} branchId={scope.kind === "branch" ? scope.branchId : undefined} />;
   return (
     <>

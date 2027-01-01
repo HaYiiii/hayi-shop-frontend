@@ -6,6 +6,7 @@ import { Route as Options } from "./_app/admin/options";
 import { Route as ProductDetail } from "./_app/admin/products/$id";
 import { Route as Products } from "./_app/admin/products/index";
 import { Route as Listings } from "./_app/branches/$branchId/listings";
+import { Route as Expenses } from "./_app/expenses";
 
 /**
  * TanStack Router merges the raw search under what `validateSearch` returns, so a key left out keeps its unchecked
@@ -28,6 +29,13 @@ const cases = [
   { name: "collections", route: Collections, invalid: { c: "" }, valid: { c: "col-1" }, kept: { c: "col-1" } },
   { name: "branches", route: Branches, invalid: { status: "toString" }, valid: { status: "ACTIVE" }, kept: { status: "ACTIVE" } },
   { name: "listings", route: Listings, invalid: { q: 3, page: "-1" }, valid: { q: "tra", page: 3 }, kept: { q: "tra", page: 3 } },
+  {
+    name: "expenses",
+    route: Expenses,
+    invalid: { from: "1/12", to: 3, category: "toString", branchId: "", status: "x", page: "-1" },
+    valid: { from: "2026-12-01", to: "2026-12-31", category: "LABOR", branchId: "b-q1", status: "VOIDED", page: "1" },
+    kept: { from: "2026-12-01", to: "2026-12-31", category: "LABOR", branchId: "b-q1", status: "VOIDED", page: 1 },
+  },
 ] as const;
 
 describe("admin routes' validateSearch", () => {

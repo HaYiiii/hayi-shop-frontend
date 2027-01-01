@@ -1,0 +1,128 @@
+import { type Page, expect, test } from "@playwright/test";
+
+/**
+ * Sổ chi (D3n screens 51, 53, 57; FE #194) happy path against a mocked API (no backend): the Owner reads the
+ * ledger and records an expense.
+ * Set SHOTS_DIR to save the screenshots used in the PR.
+ */
+
+const me = {
+  userId: "u-o",
+  email: "owner@hayi.vn",
+  displayName: "Ngọc Hà",
+  mfaEnrolled: true,
+  storeRoles: ["OWNER"],
+  storePermissions: ["BRANCH_VIEW", "EXPENSE_VIEW", "EXPENSE_MANAGE"],
+  branches: [],
+};
+
+const branch = { branchId: "q1", branchCode: "Q1-LELOI", name: "Quận 1 · Lê Lợi", status: "ACTIVE", timezone: "Asia/Ho_Chi_Minh" };
+
+function expense(overrides: Record<string, unknown>) {
+  return {
+    expenseId: "e-1",
+    paidOn: "2026-10-01",
+    category: "INGREDIENT",
+    amount: 1_280_000,
+    branchId: "q1",
+    vendorName: "Đại lý sữa Minh Phát",
+    note: "Sữa tươi 40 hộp",
+    receiptObjectId: null,
+    source: "MANUAL",
+    status: "ACTIVE",
+    voidReason: null,
+    voidedAt: null,
+    createdAt: "2026-10-01T03:00:00Z",
+    updatedAt: "2026-10-01T03:00:00Z",
+    version: 0,
+    ...overrides,
+  };
+}
+
+let items: ReturnType<typeof expense>[];
+let sent: unknown[];
+
+async function mockApi(page: Page) {
+  items = [
+    expense({}),
+    expense({ expenseId: "e-2", category: "SERVICE", amount: 2_145_000, vendorName: "Điện lực", note: "Tiền điện" }),
+    expense({ expenseId: "e-3", amount: 185_000, vendorName: "Chợ Bà Chiểu", note: "Chanh, tắc", status: "VOIDED" }),
+  ];
+  sent = [];
+  await page.route("**/api/backoffice/v1/**", async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/.*\/api\/backoffice\/v1/, "");
+    const key = `${request.method()} ${path}`;
+    if (key === "GET /auth/me") return route.fulfill({ json: me });
+    if (key === "GET /branches") return route.fulfill({ json: { items: [branch] } });
+    if (key === "GET /expenses") {
+      return route.fulfill({ json: { items, page: { number: 0, size: 20, totalItems: items.length, totalPages: 1 } } });
+    }
+    if (key === "POST /expenses") {
+      const body = request.postDataJSON() as Record<string, unknown>;
+      sent.push(body);
+      const saved = expense({ ...body, expenseId: "e-new" });
+      items = [saved, ...items];
+      return route.fulfill({ status: 201, json: saved });
+    }
+    return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
+  });
+}
+
+async function shot(page: Page, name: string) {
+  if (!process.env.SHOTS_DIR) return;
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${process.env.SHOTS_DIR}/${name}.png` });
+}
+
+test.beforeEach(async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockApi(page);
+});
+
+test("Owner records an expense", async ({ page }) => {
+  await page.goto("/expenses");
+  await expect(page.getByRole("heading", { level: 1, name: "Sổ chi" })).toBeVisible();
+  await expect(page.getByRole("table")).toContainText("Đại lý sữa Minh Phát");
+  await shot(page, "expense-list");
+
+  await page.getByRole("button", { name: "Thêm khoản chi" }).click();
+  const form = page.getByRole("dialog", { name: "Thêm khoản chi" });
+  await form.getByRole("button", { name: "Lưu khoản chi" }).click();
+  await expect(form.getByText("Chọn một loại chi.")).toBeVisible();
+  await shot(page, "expense-form-errors");
+
+  await form.getByLabel("Số tiền (₫)").fill("450.000");
+  await form.getByRole("radio", { name: "Vật dụng" }).check();
+  await form.getByLabel("Nơi mua / người nhận (tuỳ chọn)").fill("Cửa hàng bao bì A");
+  await shot(page, "expense-form");
+  await form.getByRole("button", { name: "Lưu khoản chi" }).click();
+
+  await expect(form).toBeHidden();
+  await expect(page.getByRole("table")).toContainText("Cửa hàng bao bì A");
+  expect(sent).toEqual([expect.objectContaining({ category: "SUPPLIES", amount: 450_000, branchId: null })]);
+});
+
+test("a date filter can be typed from the keyboard", async ({ page }) => {
+  await page.goto("/expenses");
+  await expect(page.getByRole("table")).toContainText("Điện lực");
+
+  // 12/12/2026 reads the same whether the field asks for the day or the month first.
+  await page.getByLabel("Từ ngày").focus();
+  await page.keyboard.type("12122026", { delay: 80 });
+
+  await expect(page).toHaveURL(/from=2026-12-12/);
+  await expect(page.getByLabel("Từ ngày")).toHaveValue("2026-12-12");
+});
+
+test("the ledger reads as cards on a phone, with filters folded away", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/expenses");
+  await expect(page.getByRole("table")).toContainText("Điện lực");
+  await expect(page.getByLabel("Từ ngày")).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await shot(page, "expense-list-mobile");
+
+  await page.getByRole("button", { name: "Bộ lọc" }).click();
+  await expect(page.getByLabel("Từ ngày")).toBeVisible();
+});

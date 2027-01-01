@@ -6,7 +6,7 @@ import { NavMenu } from "./nav-menu";
 const branch: Scope = { kind: "branch", branchId: "b-q1" };
 
 function renderMenu(scope: Scope, permissions: string[]) {
-  render(<NavMenu scope={scope} permissions={new Set(permissions)} renderLink={(item) => <a href={item.to}>{item.label}</a>} />);
+  render(<NavMenu scope={scope} permissions={new Set(permissions)} storePermissions={[]} renderLink={(item) => <a href={item.to}>{item.label}</a>} />);
 }
 
 function links() {

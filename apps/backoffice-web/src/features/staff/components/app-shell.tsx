@@ -5,8 +5,8 @@ import type { ReactNode } from "react";
 export function Brand() {
   return (
     <span className="flex items-center gap-2 text-ink">
-      <img src="/logo.webp" width={48} height={48} alt="" />
-      <span className="text-body-lg font-semibold">Backoffice</span>
+      <img src="/logo.webp" width={48} height={48} alt="" className="shrink-0 max-md:size-10" />
+      <span className="text-body-lg font-semibold max-md:sr-only">Backoffice</span>
     </span>
   );
 }
@@ -23,7 +23,7 @@ export function AccountMenu({ name, onLogout }: { name: string; onLogout: () => 
         <span aria-hidden="true" className="grid size-8 place-items-center rounded-pill bg-houjicha-100 text-label font-semibold text-houjicha-700">
           {initials(name)}
         </span>
-        <span className="max-w-[24ch] truncate" translate="no">
+        <span className="max-w-[24ch] truncate max-md:sr-only" translate="no">
           {name}
         </span>
       </Menu.Trigger>
@@ -56,10 +56,10 @@ export function AppShell({ brand, scope, bell, account, nav, children }: AppShel
       >
         Bỏ qua đến nội dung chính
       </a>
-      <header className="flex items-center gap-4 border-b border-line bg-paper px-4 md:px-6">
+      <header className="flex items-center gap-2 border-b border-line bg-paper px-3 md:gap-4 md:px-6">
         {brand}
-        <div className="md:ml-6">{scope}</div>
-        <div className="ml-auto flex items-center gap-3">
+        <div className="min-w-0 *:max-w-full md:ml-6">{scope}</div>
+        <div className="ml-auto flex shrink-0 items-center gap-2 md:gap-3">
           {bell}
           {account}
         </div>

@@ -12,6 +12,8 @@ interface NavMenuProps {
   scope: Scope;
   /** Permissions in force for the scope. Hiding is UX only; the API enforces (403). */
   permissions: ReadonlySet<string>;
+  /** `me.storePermissions`, for the screens only a store-wide grant opens. */
+  storePermissions: readonly string[];
   renderLink: (item: NavItem) => ReactNode;
 }
 
@@ -34,9 +36,9 @@ function NavSection({ group, renderLink }: { group: NavGroup; renderLink: NavMen
   );
 }
 
-export function NavMenu({ scope, permissions, renderLink }: NavMenuProps) {
+export function NavMenu({ scope, permissions, storePermissions, renderLink }: NavMenuProps) {
   const groups = navGroups
-    .map((g) => ({ ...g, items: g.items.filter((item) => canOpen(item, scope, permissions)) }))
+    .map((g) => ({ ...g, items: g.items.filter((item) => canOpen(item, scope, permissions, storePermissions)) }))
     .filter((g) => g.items.length > 0);
 
   return (
