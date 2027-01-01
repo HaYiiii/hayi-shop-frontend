@@ -128,7 +128,9 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
         </div>
       ) : data.items.length === 0 && filters.q ? (
         <div role="status" className="grid justify-items-center gap-2 rounded-lg border border-dashed border-line-strong bg-paper p-8 text-center">
-          <p className="text-body font-medium">{`Không có mã nào bắt đầu bằng “${filters.q}”.`}</p>
+          <p className="text-body font-medium">
+            {`Không có mã nào bắt đầu bằng “${filters.q}”${filters.status ? ` ở trạng thái “${couponStatusLabel[filters.status]}”` : ""}.`}
+          </p>
           <Button variant="outline" density="compact" onClick={() => onFiltersChange({ status: filters.status })}>
             Xoá tìm kiếm
           </Button>
@@ -171,10 +173,11 @@ function Codes({ promotion, filters, onFiltersChange }: { promotion: Promotion }
 function Search({ value, onSearch }: { value: string; onSearch: (q: string) => void }) {
   const [text, setText] = useState(value);
   const [synced, setSynced] = useState(value);
-  // The URL changed elsewhere (cleared, back button): show its value.
+  // The URL changed elsewhere (cleared, back button): show its value. When it only caught up with this field,
+  // keep the text, so keys typed meanwhile are not lost.
   if (value !== synced) {
     setSynced(value);
-    setText(value);
+    if (text.trim().slice(0, 64) !== value) setText(value);
   }
   const latest = useRef(onSearch);
   useEffect(() => {

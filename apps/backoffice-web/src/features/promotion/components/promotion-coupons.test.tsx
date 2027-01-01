@@ -125,6 +125,17 @@ describe("Coupon codes (D3o screen 63)", () => {
     expect(router.state.location.search).toEqual({});
   });
 
+  it("names the status in the no-match text when one is set, and clearing keeps it", async () => {
+    const { user, router } = open("/promotions/pr-1/coupons?status=DISABLED&q=HAY", {
+      "GET /promotions/pr-1/coupon-codes": (_, request) =>
+        new URL(request.url).searchParams.get("q") ? codePage([]) : codePage([{ ...codes[2]!, status: "DISABLED" }]),
+    });
+    expect(await screen.findByText("Không có mã nào bắt đầu bằng “HAY” ở trạng thái “Đã tắt”.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Xoá tìm kiếm" }));
+    expect(await screen.findByRole("table")).toHaveTextContent("BANMOI");
+    expect(router.state.location.search).toEqual({ status: "DISABLED" });
+  });
+
   it("adds typed codes in upper case, and shows the created count", async () => {
     const bodies: unknown[] = [];
     const keys: (string | null)[] = [];
