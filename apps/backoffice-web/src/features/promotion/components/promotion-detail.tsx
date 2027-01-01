@@ -1,12 +1,13 @@
-import { Button, Dialog, Skeleton, StatusBadge } from "@hayi/ui";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, Dialog } from "@hayi/ui";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
 import { useWorkspace } from "../../../lib/workspace";
-import { type LifecycleCommand, type Promotion, changeLifecycle, promotionKeys, promotionQuery } from "../api/promotions";
-import { canEdit, describeRules, statusLabel, statusTone } from "../promotion";
+import { type LifecycleCommand, type Promotion, changeLifecycle, promotionKeys } from "../api/promotions";
+import { canEdit, describeRules } from "../promotion";
+import { PromotionHeader, PromotionLoader } from "./promotion-header";
 
 const verb: Record<LifecycleCommand, string> = {
   schedule: "lên lịch",
@@ -17,37 +18,7 @@ const verb: Record<LifecycleCommand, string> = {
 
 /** D3o screen 62: the rules, the usage and the lifecycle of one Promotion. */
 export function PromotionDetail({ promotionId }: { promotionId: string }) {
-  const api = useApi();
-  const { data: promotion, error, refetch, isFetching } = useQuery(promotionQuery(api, promotionId));
-
-  if (errorCode(error) === "PROMOTION_NOT_FOUND" || errorCode(error) === "NOT_FOUND") {
-    return (
-      <div role="status" className="grid justify-items-center gap-3 rounded-lg border border-dashed border-line-strong bg-paper p-8 text-center">
-        <h1 className="font-display text-heading-md">Không tìm thấy khuyến mãi</h1>
-        <Link to="/promotions" className="text-body font-medium text-matcha-700 underline">
-          Về danh sách khuyến mãi
-        </Link>
-      </div>
-    );
-  }
-  if (error) {
-    return (
-      <div className="grid justify-items-start gap-2">
-        <FormAlert tone="danger">Chưa tải được khuyến mãi. Kiểm tra mạng rồi thử lại.</FormAlert>
-        <Button variant="outline" busy={isFetching} onClick={() => void refetch()}>
-          Thử lại
-        </Button>
-      </div>
-    );
-  }
-  if (!promotion) {
-    return (
-      <div role="status" aria-label="Đang tải khuyến mãi…">
-        <Skeleton className="h-80 w-full" />
-      </div>
-    );
-  }
-  return <Loaded promotion={promotion} />;
+  return <PromotionLoader promotionId={promotionId}>{(promotion) => <Loaded promotion={promotion} />}</PromotionLoader>;
 }
 
 function Loaded({ promotion }: { promotion: Promotion }) {
@@ -111,17 +82,7 @@ function Loaded({ promotion }: { promotion: Promotion }) {
 
   return (
     <div className="grid gap-4">
-      <Link to="/promotions" className="justify-self-start text-body text-matcha-700 underline">
-        ← Khuyến mãi
-      </Link>
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="min-w-0 font-display text-heading-lg text-balance break-words">{promotion.name}</h1>
-        <span translate="no" className="font-mono text-body text-ink-muted">
-          {promotion.code}
-        </span>
-        <StatusBadge tone={statusTone[status]} dot>
-          {statusLabel[status]}
-        </StatusBadge>
+      <PromotionHeader promotion={promotion} current="overview">
         {canManage ? (
           <div className="ml-auto flex flex-wrap gap-2">
             {canEdit(promotion) ? (
@@ -145,7 +106,7 @@ function Loaded({ promotion }: { promotion: Promotion }) {
             ) : null}
           </div>
         ) : null}
-      </div>
+      </PromotionHeader>
 
       {problem ? <FormAlert tone="danger">{problem}</FormAlert> : null}
       {done ? <FormAlert tone="success">{done}</FormAlert> : null}

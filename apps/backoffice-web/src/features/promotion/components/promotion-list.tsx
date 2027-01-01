@@ -96,6 +96,7 @@ export function PromotionList({ filters, onFiltersChange }: PromotionListProps) 
         <>
           <PromotionTable promotions={data.items} />
           <Pages
+            noun="khuyến mãi"
             shown={data.items.length}
             page={data.page.number}
             totalItems={data.page.totalItems}
@@ -213,6 +214,8 @@ function PromotionTable({ promotions }: { promotions: Promotion[] }) {
 }
 
 interface PagesProps {
+  /** What is counted: "khuyến mãi", "mã". */
+  noun: string;
   shown: number;
   page: number;
   totalItems: number;
@@ -220,12 +223,12 @@ interface PagesProps {
   onPage: (page: number) => void;
 }
 
-function Pages({ shown, page, totalItems, totalPages, onPage }: PagesProps) {
+export function Pages({ noun, shown, page, totalItems, totalPages, onPage }: PagesProps) {
   const first = page * PAGE_SIZE + 1;
   return (
     <nav aria-label="Phân trang" className="flex flex-wrap items-center justify-end gap-3">
       <span className="text-label font-normal text-ink-muted tabular-nums">
-        {shown ? `${first}–${first + shown - 1} trong ${totalItems} khuyến mãi` : `${totalItems} khuyến mãi`}
+        {shown ? `${first}–${first + shown - 1} trong ${totalItems} ${noun}` : `${totalItems} ${noun}`}
       </span>
       <Button variant="outline" density="compact" disabled={page === 0} onClick={() => onPage(page - 1)}>
         Trang trước

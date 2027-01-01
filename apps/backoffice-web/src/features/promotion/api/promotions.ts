@@ -81,3 +81,50 @@ export function changeLifecycle(api: BackofficeClient, promotion: Promotion, com
       return unwrap(api.POST("/promotions/{promotionId}/archive", params));
   }
 }
+
+export type CouponCode = Schemas["CouponCode"];
+export type CouponCodeStatus = Schemas["CouponCodeStatus"];
+export type CouponCodeCreateRequest = Schemas["CouponCodeCreateRequest"];
+
+/** The coupon codes tab, as it lives in the URL; `page` is 0-based and left out for the first page. */
+export interface CouponCodeFilters {
+  status?: CouponCodeStatus | undefined;
+  page?: number | undefined;
+}
+
+export const couponKeys = {
+  all: (promotionId: string) => [...promotionKeys.all, "coupons", promotionId] as const,
+  list: (promotionId: string, filters: CouponCodeFilters) => [...couponKeys.all(promotionId), filters] as const,
+};
+
+/** One page of a Promotion's coupon codes, oldest first (API 11 §2). */
+export function couponCodesQuery(api: BackofficeClient, promotionId: string, filters: CouponCodeFilters) {
+  const { page = 0, status } = filters;
+  return queryOptions({
+    queryKey: couponKeys.list(promotionId, filters),
+    queryFn: () =>
+      unwrap(
+        api.GET("/promotions/{promotionId}/coupon-codes", {
+          params: { path: { promotionId }, query: { ...(status ? { status } : {}), page, size: PAGE_SIZE } },
+        }),
+      ),
+  });
+}
+
+/** Typed codes or a generated batch; the same `Idempotency-Key` returns the first answer (API 11 §2). */
+export function createCouponCodes(api: BackofficeClient, promotionId: string, body: CouponCodeCreateRequest, idempotencyKey: string) {
+  return unwrap(
+    api.POST("/promotions/{promotionId}/coupon-codes", {
+      params: { path: { promotionId }, header: { "Idempotency-Key": idempotencyKey } },
+      body,
+    }),
+  );
+}
+
+export function disableCouponCode(api: BackofficeClient, code: CouponCode) {
+  return unwrap(
+    api.POST("/promotions/{promotionId}/coupon-codes/{codeId}/disable", {
+      params: { path: { promotionId: code.promotionId, codeId: code.codeId } },
+    }),
+  );
+}

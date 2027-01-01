@@ -1,5 +1,5 @@
 import { json } from "../../../test/fake-api";
-import type { Promotion } from "../api/promotions";
+import type { CouponCode, Promotion } from "../api/promotions";
 
 /** "Giảm 10% đơn đầu" of the D3o mockups. */
 export function aPromotion(overrides: Partial<Promotion> = {}): Promotion {
@@ -33,4 +33,25 @@ export function promotionResponse(promotion: Promotion, status = 200) {
   const response = json(promotion, status);
   response.headers.set("ETag", `"v${promotion.version}"`);
   return response;
+}
+
+/** A typed code of "Giảm 10% đơn đầu" (D3o screen 63). */
+export function aCouponCode(overrides: Partial<CouponCode> = {}): CouponCode {
+  return {
+    codeId: "cc-1",
+    promotionId: "pr-1",
+    code: "FIRST10",
+    status: "ACTIVE",
+    assignedCustomerId: null,
+    maxRedemptions: null,
+    redeemedCount: 121,
+    validUntil: null,
+    createdAt: "2026-12-15T02:12:00Z",
+    updatedAt: "2026-12-15T02:12:00Z",
+    ...overrides,
+  };
+}
+
+export function codePage(items: CouponCode[], { number = 0, totalItems = items.length, totalPages = items.length ? 1 : 0 } = {}) {
+  return json({ items, page: { number, size: 20, totalItems, totalPages } });
 }

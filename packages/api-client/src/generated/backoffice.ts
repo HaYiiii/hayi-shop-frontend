@@ -3392,6 +3392,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/promotions/{promotionId}/coupon-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The coupon codes of a Promotion, oldest first
+         * @description `PROMOTION_VIEW` (API 11 §1). Offset paging (API README §5). Unknown Promotion → `404 PROMOTION_NOT_FOUND`.
+         */
+        get: operations["listCouponCodes"];
+        put?: never;
+        /**
+         * Add coupon codes, typed in or generated
+         * @description `PROMOTION_MANAGE` (API 11 §1). Exactly one of `codes` and `generate` (both or neither → `400
+         *     VALIDATION_FAILED`). Codes are stored in upper case and are unique across every Promotion with case ignored:
+         *     a typed code already used → `409 COUPON_CODE_TAKEN` with `errors[] { field: "codes[i]", code: TAKEN }` and
+         *     nothing is added; the same code twice in `codes` → `400` (`DUPLICATE`). `generate` draws `count` distinct
+         *     codes of `prefix` + `length` characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789` (no `0 O 1 I L`), avoiding codes
+         *     already used. Only a `COUPON` Promotion has codes (`422 PROMOTION_INVALID_CONFIG`, `activationType`,
+         *     `NOT_COUPON`); an `ARCHIVED` one → `409 PROMOTION_INVALID_TRANSITION`. Requests adding the same codes at once:
+         *     one wins, the other sees them as taken (`COUPON_CODE_TAKEN`); only if they keep colliding → `409
+         *     CONCURRENT_MODIFICATION`, safe to retry. With the same `Idempotency-Key` a
+         *     repeat returns the first answer and adds nothing. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["createCouponCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/promotions/{promotionId}/coupon-codes/{codeId}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+                codeId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Disable a coupon code
+         * @description `PROMOTION_MANAGE` (API 11 §1). The code no longer activates the Promotion. Idempotent: disabling a disabled
+         *     code returns it unchanged and is not audited again. A code of another Promotion, or unknown → `404
+         *     PROMOTION_NOT_FOUND`. Audited. Requires `X-CSRF-Token`.
+         */
+        post: operations["disableCouponCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -5078,6 +5138,55 @@ export interface components {
             items: components["schemas"]["Promotion"][];
             page: components["schemas"]["OffsetPage"];
         };
+        /** @enum {string} */
+        CouponCodeStatus: "ACTIVE" | "DISABLED" | "EXHAUSTED";
+        CouponCodeGenerate: {
+            /** Format: int32 */
+            count: number;
+            /** @default  */
+            prefix: string;
+            /**
+             * Format: int32
+             * @description Random characters after the prefix.
+             */
+            length: number;
+        };
+        /** @description Exactly one of `codes` (not empty) and `generate`. */
+        CouponCodeCreateRequest: {
+            codes?: string[];
+            generate?: components["schemas"]["CouponCodeGenerate"];
+        };
+        CouponCode: {
+            /** Format: uuid */
+            codeId: string;
+            /** Format: uuid */
+            promotionId: string;
+            /** @description Upper case. */
+            code: string;
+            status: components["schemas"]["CouponCodeStatus"];
+            /**
+             * Format: uuid
+             * @description A personal voucher (Loyalty, S16).
+             */
+            assignedCustomerId: string | null;
+            /** Format: int32 */
+            maxRedemptions: number | null;
+            /** Format: int32 */
+            redeemedCount: number;
+            /** Format: date-time */
+            validUntil: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CouponCodeBatch: {
+            items: components["schemas"]["CouponCode"][];
+        };
+        CouponCodePage: {
+            items: components["schemas"]["CouponCode"][];
+            page: components["schemas"]["OffsetPage"];
+        };
         /**
          * @description MVP uses only these two (Decision W5).
          * @enum {string}
@@ -6238,7 +6347,10 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description `PROMOTION_CODE_TAKEN`, `PROMOTION_INVALID_TRANSITION` or `PROMOTION_LOCKED_BY_USAGE` */
+        /**
+         * @description `PROMOTION_CODE_TAKEN`, `COUPON_CODE_TAKEN` (with `errors[]`), `PROMOTION_INVALID_TRANSITION` or
+         *     `PROMOTION_LOCKED_BY_USAGE`
+         */
         PromotionConflict: {
             headers: {
                 [name: string]: unknown;
@@ -12020,6 +12132,109 @@ export interface operations {
             409: components["responses"]["PromotionConflict"];
             412: components["responses"]["VersionConflict"];
             428: components["responses"]["PreconditionRequired"];
+        };
+    };
+    listCouponCodes: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["CouponCodeStatus"];
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of codes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponCodePage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    createCouponCodes: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+                /**
+                 * @description Optional (API README §7, Decision AY): a UUID (else `400 VALIDATION_FAILED`). The same key with the same
+                 *     request within 24 h replays the first `2xx` status, headers and body with `Idempotent-Replayed: true`, without
+                 *     running the command again; with a different request → `409 IDEMPOTENCY_KEY_REUSED`; while the first is still
+                 *     running → `409 IDEMPOTENCY_IN_PROGRESS` + `Retry-After: 1`. An error response is not kept: the same key runs
+                 *     again (e.g. after `403 STEP_UP_REQUIRED`).
+                 */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKeyOptional"];
+            };
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CouponCodeCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description The codes added. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponCodeBatch"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PromotionConflict"];
+            422: components["responses"]["PromotionConfigInvalid"];
+        };
+    };
+    disableCouponCode: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+                codeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The disabled code. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CouponCode"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
         };
     };
 }

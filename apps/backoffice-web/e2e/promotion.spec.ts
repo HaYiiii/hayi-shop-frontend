@@ -49,6 +49,25 @@ function promotion(overrides: Record<string, unknown>) {
 
 type Promo = ReturnType<typeof promotion>;
 let items: Promo[];
+
+function coupon(code: string, overrides: Record<string, unknown> = {}) {
+  return {
+    codeId: `cc-${code}`,
+    promotionId: "pr-1",
+    code,
+    status: "ACTIVE",
+    assignedCustomerId: null,
+    maxRedemptions: null,
+    redeemedCount: 0,
+    validUntil: null,
+    createdAt: "2026-12-15T02:12:00Z",
+    updatedAt: "2026-12-15T02:12:00Z",
+    ...overrides,
+  };
+}
+type Coupon = ReturnType<typeof coupon>;
+let coupons: Coupon[];
+const GENERATED = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 let sent: { key: string; ifMatch?: string; body?: unknown }[];
 
 const next: Record<string, string> = { schedule: "SCHEDULED", pause: "PAUSED", resume: "ACTIVE", archive: "ARCHIVED" };
@@ -91,6 +110,11 @@ async function mockApi(page: Page) {
       usage: { usedCount: 410, lockedByUsage: true },
     }),
   ];
+  coupons = [
+    coupon("FIRST10", { redeemedCount: 121 }),
+    coupon("HAYI10", { redeemedCount: 7 }),
+    coupon("BANMOI", { createdAt: "2026-12-18T07:30:00Z" }),
+  ];
   sent = [];
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
@@ -111,6 +135,39 @@ async function mockApi(page: Page) {
       const saved = promotion({ ...body, promotionId: "pr-new", status: "DRAFT", usage: { usedCount: 0, lockedByUsage: false }, version: 0 });
       items = [saved, ...items];
       return route.fulfill({ status: 201, json: saved, headers: etag(saved) });
+    }
+    if (key === "GET /promotions/pr-1/coupon-codes") {
+      const status = url.searchParams.get("status");
+      const number = Number(url.searchParams.get("page") ?? 0);
+      const all = status ? coupons.filter((c) => c.status === status) : coupons;
+      const shown = all.slice(number * 20, number * 20 + 20);
+      const page = { number, size: 20, totalItems: all.length, totalPages: Math.ceil(all.length / 20) };
+      return route.fulfill({ json: { items: shown, page } });
+    }
+    if (key === "POST /promotions/pr-1/coupon-codes") {
+      const body = request.postDataJSON() as { codes?: string[]; generate?: { count: number; prefix: string; length: number } };
+      sent.push({ key, body });
+      const index = body.codes?.findIndex((c) => coupons.some((k) => k.code === c)) ?? -1;
+      if (index >= 0) {
+        return route.fulfill({
+          status: 409,
+          json: { status: 409, code: "COUPON_CODE_TAKEN", title: "Taken", errors: [{ field: `codes[${index}]`, code: "TAKEN" }] },
+        });
+      }
+      const made = body.codes
+        ? body.codes.map((c) => coupon(c, { createdAt: "2027-01-01T03:05:00Z" }))
+        : Array.from({ length: body.generate!.count }, (_, i) => {
+            const tail = Array.from({ length: body.generate!.length }, (_, j) => GENERATED[(i * 7 + j * 13) % GENERATED.length]).join("");
+            return coupon(`${body.generate!.prefix}${tail}`, { codeId: `g-${i}`, createdAt: "2027-01-01T03:05:00Z" });
+          });
+      coupons = [...coupons, ...made];
+      return route.fulfill({ status: 201, json: { items: made } });
+    }
+    const off = /^POST \/promotions\/pr-1\/coupon-codes\/([^/]+)\/disable$/.exec(key);
+    if (off) {
+      sent.push({ key });
+      coupons = coupons.map((c) => (c.codeId === off[1] ? { ...c, status: "DISABLED" } : c));
+      return route.fulfill({ json: coupons.find((c) => c.codeId === off[1]) });
     }
     const one = /^(GET|PATCH|POST) \/promotions\/([^/]+)(?:\/(schedule|pause|resume|archive))?$/.exec(key);
     const found = items.find((p) => p.promotionId === one?.[2]);
@@ -139,7 +196,7 @@ test.beforeEach(async ({ page }) => {
 
 test("Owner creates a DRAFT, schedules it, and pauses a running one (FE #208)", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("link", { name: "Khuyến mãi" }).click();
+  await page.getByRole("link", { name: "Khuyến mãi", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Khuyến mãi" })).toBeVisible();
   await expect(page.getByRole("table")).toContainText("Trà sữa sáng −15%");
   await shot(page, "208-list");
@@ -196,4 +253,48 @@ test("Owner creates a DRAFT, schedules it, and pauses a running one (FE #208)", 
     ifMatch: '"v3"',
     body: { name: "Giảm 10% đơn đầu", description: null, endsAt: "2027-02-28T16:59:00.000Z" },
   });
+});
+
+test("Owner adds, generates and disables coupon codes (FE #209)", async ({ page }) => {
+  await page.goto("/promotions/pr-1");
+  await page.getByRole("link", { name: /Mã coupon/ }).click();
+  await expect(page.getByRole("table", { name: "Mã coupon của khuyến mãi, cũ nhất trước" })).toBeVisible();
+  await expect(page.getByText("1–3 trong 3 mã")).toBeVisible();
+  await shot(page, "209-codes");
+
+  await page.getByRole("button", { name: "Thêm mã…" }).click();
+  const add = page.getByRole("dialog", { name: "Thêm mã coupon" });
+  await add.getByLabel("Mã, mỗi dòng một mã").fill("banmoi2\nHAYI10");
+  await add.getByRole("button", { name: "Thêm mã" }).click();
+  await expect(add.getByText("Mã HAYI10 đã có (ở khuyến mãi này hoặc khuyến mãi khác). Bỏ mã đó rồi lưu lại.")).toBeVisible();
+  await shot(page, "209-add-taken");
+  await add.getByLabel("Mã, mỗi dòng một mã").fill("banmoi2");
+  await add.getByRole("button", { name: "Thêm mã" }).click();
+  await expect(page.getByText("Đã thêm 1 mã. Mã mới nằm ở cuối danh sách.")).toBeVisible();
+
+  await page.getByRole("button", { name: "Sinh hàng loạt…" }).click();
+  const generate = page.getByRole("dialog", { name: "Sinh mã hàng loạt" });
+  await generate.getByLabel("Số lượng").fill("500");
+  await generate.getByLabel("Tiền tố (tuỳ chọn)").fill("HY");
+  await expect(generate.getByText("HY7K2M9QXA")).toBeVisible();
+  await shot(page, "209-generate");
+  await generate.getByRole("button", { name: "Sinh 500 mã" }).click();
+  await expect(page.getByText("Đã sinh 500 mã dạng HY + 8 ký tự. Mã mới nằm ở cuối danh sách.")).toBeVisible();
+  await expect(page.getByText("1–20 trong 504 mã")).toBeVisible();
+  await expect(page.getByRole("link", { name: /Mã coupon/ })).toContainText("504");
+
+  await page.getByRole("button", { name: "Tắt mã BANMOI", exact: true }).click();
+  const disable = page.getByRole("dialog", { name: "Tắt mã BANMOI?" });
+  await shot(page, "209-disable");
+  await disable.getByRole("button", { name: "Tắt mã" }).click();
+  await expect(page.getByText("Đã tắt mã BANMOI. Khách nhập mã này sẽ thấy “Mã không hợp lệ”.")).toBeVisible();
+  await expect(page.getByRole("row", { name: /BANMOI\b.*Đã tắt/ })).toBeVisible();
+  await shot(page, "209-disabled");
+
+  expect(sent.map((s) => [s.key, s.body])).toEqual([
+    ["POST /promotions/pr-1/coupon-codes", { codes: ["BANMOI2", "HAYI10"] }],
+    ["POST /promotions/pr-1/coupon-codes", { codes: ["BANMOI2"] }],
+    ["POST /promotions/pr-1/coupon-codes", { generate: { count: 500, prefix: "HY", length: 8 } }],
+    ["POST /promotions/pr-1/coupon-codes/cc-BANMOI/disable", undefined],
+  ]);
 });
