@@ -177,7 +177,7 @@ function SettingsForm({
       } else if (code === "NOTIFICATION_PREFERENCE_MANDATORY") {
         onReset();
         onNotice({ tone: "danger", text: "Không tắt được loại thông báo bắt buộc. Cài đặt đã trở về như cũ." });
-      } else if (error instanceof ApiError && error.status === 400 && quietOn) {
+      } else if (code === "VALIDATION_FAILED" && error instanceof ApiError && error.problem.errors?.some((e) => e.field === "quietHours")) {
         setTimeError(SAME_TIME);
       } else {
         onNotice({ tone: "danger", text: "Chưa lưu được cài đặt. Bạn kiểm tra mạng rồi thử lại nhé." });
@@ -334,8 +334,9 @@ export function NotificationSettingsLink() {
       className={cn("flex min-h-14 items-center gap-3 rounded-lg px-4 text-body-lg font-medium text-ink no-underline hover:bg-sunken", focusRing)}
     >
       Cài đặt thông báo
-      {quiet ? <span className="text-body font-normal text-ink-muted tabular-nums">{`Yên lặng ${quiet.start}–${quiet.end}`}</span> : null}
-      <svg aria-hidden="true" viewBox="0 0 16 16" className="ml-auto size-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      {/* D3m screen 10e: the quiet hours sit on the right, just before the chevron. */}
+      {quiet ? <span className="ml-auto text-body font-normal text-ink-muted tabular-nums">{`Yên lặng ${quiet.start}–${quiet.end}`}</span> : null}
+      <svg aria-hidden="true" viewBox="0 0 16 16" className={cn("size-4 flex-none", !quiet && "ml-auto")} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
         <path d="m6 3.5 4.5 4.5L6 12.5" />
       </svg>
     </Link>
