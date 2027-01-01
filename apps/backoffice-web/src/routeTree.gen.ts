@@ -12,12 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
-import { Route as AppExpensesRouteImport } from './routes/_app/expenses'
 import { Route as AppNotificationsRouteImport } from './routes/_app/notifications'
 import { Route as AppStaffRouteImport } from './routes/_app/staff'
 import { Route as AppAdminCategoriesRouteImport } from './routes/_app/admin/categories'
 import { Route as AppAdminCollectionsRouteImport } from './routes/_app/admin/collections'
 import { Route as AppAdminOptionsRouteImport } from './routes/_app/admin/options'
+import { Route as AppExpensesIndexRouteImport } from './routes/_app/expenses/index'
+import { Route as AppExpensesExpenseIdRouteImport } from './routes/_app/expenses/$expenseId'
 import { Route as AppAdminBranchesIndexRouteImport } from './routes/_app/admin/branches/index'
 import { Route as AppAdminBranchesIdRouteImport } from './routes/_app/admin/branches/$id'
 import { Route as AppAdminBranchesNewRouteImport } from './routes/_app/admin/branches/new'
@@ -56,11 +57,6 @@ const AppIndexRoute = AppIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppRoute,
 } as any)
-const AppExpensesRoute = AppExpensesRouteImport.update({
-  id: '/expenses',
-  path: '/expenses',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppNotificationsRoute = AppNotificationsRouteImport.update({
   id: '/notifications',
   path: '/notifications',
@@ -84,6 +80,16 @@ const AppAdminCollectionsRoute = AppAdminCollectionsRouteImport.update({
 const AppAdminOptionsRoute = AppAdminOptionsRouteImport.update({
   id: '/admin/options',
   path: '/admin/options',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppExpensesIndexRoute = AppExpensesIndexRouteImport.update({
+  id: '/expenses/',
+  path: '/expenses/',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppExpensesExpenseIdRoute = AppExpensesExpenseIdRouteImport.update({
+  id: '/expenses/$expenseId',
+  path: '/expenses/$expenseId',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAdminBranchesIndexRoute = AppAdminBranchesIndexRouteImport.update({
@@ -219,12 +225,13 @@ const AppBranchesBranchIdPaymentsPaymentIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/login': typeof LoginRoute
-  '/expenses': typeof AppExpensesRoute
   '/notifications': typeof AppNotificationsRoute
   '/staff': typeof AppStaffRoute
   '/admin/categories': typeof AppAdminCategoriesRoute
   '/admin/collections': typeof AppAdminCollectionsRoute
   '/admin/options': typeof AppAdminOptionsRoute
+  '/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
+  '/expenses/': typeof AppExpensesIndexRoute
   '/admin/branches/$id': typeof AppAdminBranchesIdRouteWithChildren
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
   '/admin/products/$id': typeof AppAdminProductsIdRouteWithChildren
@@ -251,13 +258,14 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/login': typeof LoginRoute
-  '/expenses': typeof AppExpensesRoute
   '/notifications': typeof AppNotificationsRoute
   '/staff': typeof AppStaffRoute
   '/': typeof AppIndexRoute
   '/admin/categories': typeof AppAdminCategoriesRoute
   '/admin/collections': typeof AppAdminCollectionsRoute
   '/admin/options': typeof AppAdminOptionsRoute
+  '/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
+  '/expenses': typeof AppExpensesIndexRoute
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
   '/admin/products/new': typeof AppAdminProductsNewRoute
   '/branches/$branchId/listings': typeof AppBranchesBranchIdListingsRoute
@@ -283,13 +291,14 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/login': typeof LoginRoute
-  '/_app/expenses': typeof AppExpensesRoute
   '/_app/notifications': typeof AppNotificationsRoute
   '/_app/staff': typeof AppStaffRoute
   '/_app/': typeof AppIndexRoute
   '/_app/admin/categories': typeof AppAdminCategoriesRoute
   '/_app/admin/collections': typeof AppAdminCollectionsRoute
   '/_app/admin/options': typeof AppAdminOptionsRoute
+  '/_app/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
+  '/_app/expenses/': typeof AppExpensesIndexRoute
   '/_app/admin/branches/$id': typeof AppAdminBranchesIdRouteWithChildren
   '/_app/admin/branches/new': typeof AppAdminBranchesNewRoute
   '/_app/admin/products/$id': typeof AppAdminProductsIdRouteWithChildren
@@ -319,12 +328,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/login'
-    | '/expenses'
     | '/notifications'
     | '/staff'
     | '/admin/categories'
     | '/admin/collections'
     | '/admin/options'
+    | '/expenses/$expenseId'
+    | '/expenses/'
     | '/admin/branches/$id'
     | '/admin/branches/new'
     | '/admin/products/$id'
@@ -351,13 +361,14 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/login'
-    | '/expenses'
     | '/notifications'
     | '/staff'
     | '/'
     | '/admin/categories'
     | '/admin/collections'
     | '/admin/options'
+    | '/expenses/$expenseId'
+    | '/expenses'
     | '/admin/branches/new'
     | '/admin/products/new'
     | '/branches/$branchId/listings'
@@ -382,13 +393,14 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/login'
-    | '/_app/expenses'
     | '/_app/notifications'
     | '/_app/staff'
     | '/_app/'
     | '/_app/admin/categories'
     | '/_app/admin/collections'
     | '/_app/admin/options'
+    | '/_app/expenses/$expenseId'
+    | '/_app/expenses/'
     | '/_app/admin/branches/$id'
     | '/_app/admin/branches/new'
     | '/_app/admin/products/$id'
@@ -442,13 +454,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppIndexRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/expenses': {
-      id: '/_app/expenses'
-      path: '/expenses'
-      fullPath: '/expenses'
-      preLoaderRoute: typeof AppExpensesRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/notifications': {
       id: '/_app/notifications'
       path: '/notifications'
@@ -482,6 +487,20 @@ declare module '@tanstack/react-router' {
       path: '/admin/options'
       fullPath: '/admin/options'
       preLoaderRoute: typeof AppAdminOptionsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/expenses/': {
+      id: '/_app/expenses/'
+      path: '/expenses'
+      fullPath: '/expenses/'
+      preLoaderRoute: typeof AppExpensesIndexRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/expenses/$expenseId': {
+      id: '/_app/expenses/$expenseId'
+      path: '/expenses/$expenseId'
+      fullPath: '/expenses/$expenseId'
+      preLoaderRoute: typeof AppExpensesExpenseIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/admin/branches/': {
@@ -697,13 +716,14 @@ const AppBranchesBranchIdPaymentsRouteWithChildren =
   )
 
 interface AppRouteChildren {
-  AppExpensesRoute: typeof AppExpensesRoute
   AppNotificationsRoute: typeof AppNotificationsRoute
   AppStaffRoute: typeof AppStaffRoute
   AppIndexRoute: typeof AppIndexRoute
   AppAdminCategoriesRoute: typeof AppAdminCategoriesRoute
   AppAdminCollectionsRoute: typeof AppAdminCollectionsRoute
   AppAdminOptionsRoute: typeof AppAdminOptionsRoute
+  AppExpensesExpenseIdRoute: typeof AppExpensesExpenseIdRoute
+  AppExpensesIndexRoute: typeof AppExpensesIndexRoute
   AppAdminBranchesIdRoute: typeof AppAdminBranchesIdRouteWithChildren
   AppAdminBranchesNewRoute: typeof AppAdminBranchesNewRoute
   AppAdminProductsIdRoute: typeof AppAdminProductsIdRouteWithChildren
@@ -722,13 +742,14 @@ interface AppRouteChildren {
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppExpensesRoute: AppExpensesRoute,
   AppNotificationsRoute: AppNotificationsRoute,
   AppStaffRoute: AppStaffRoute,
   AppIndexRoute: AppIndexRoute,
   AppAdminCategoriesRoute: AppAdminCategoriesRoute,
   AppAdminCollectionsRoute: AppAdminCollectionsRoute,
   AppAdminOptionsRoute: AppAdminOptionsRoute,
+  AppExpensesExpenseIdRoute: AppExpensesExpenseIdRoute,
+  AppExpensesIndexRoute: AppExpensesIndexRoute,
   AppAdminBranchesIdRoute: AppAdminBranchesIdRouteWithChildren,
   AppAdminBranchesNewRoute: AppAdminBranchesNewRoute,
   AppAdminProductsIdRoute: AppAdminProductsIdRouteWithChildren,
