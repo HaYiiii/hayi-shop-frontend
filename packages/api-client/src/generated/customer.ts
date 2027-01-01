@@ -513,6 +513,35 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/notification-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The signed-in user's notification settings
+         * @description API 15 §2: locale, quiet hours and one preference per category × channel. A user who never saved any gets the
+         *     defaults (every category on, no quiet hours) at version 0. Mandatory categories carry `mandatory: true`.
+         */
+        get: operations["getMyNotificationSettings"];
+        /**
+         * Save the signed-in user's notification settings
+         * @description API 15 §2, Notification §14.5–14.6. Replaces locale and quiet hours (`null` = none); each listed preference
+         *     sets that category × channel, unlisted ones keep their value. Quiet hours may cross midnight (start after
+         *     end), in `Asia/Ho_Chi_Minh` time; start = end → `400`. Turning off a mandatory category →
+         *     `422 NOTIFICATION_PREFERENCE_MANDATORY`. Requires `If-Match` (missing → `428`, stale → `412`) and
+         *     `X-CSRF-Token`.
+         */
+        put: operations["updateMyNotificationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/notifications": {
         parameters: {
             query?: never;
@@ -1631,6 +1660,54 @@ export interface components {
             items: components["schemas"]["CartSummary"][];
         };
         /**
+         * @description What a preference turns on or off (API 15 §2). `ORDER_UPDATES` and `PAYMENT` carry the mandatory classes
+         *     (§14.5) and cannot be turned off.
+         * @enum {string}
+         */
+        NotificationCategory: "ORDER_UPDATES" | "PAYMENT" | "DIGEST" | "PROMOTION";
+        /**
+         * @description The channel of a preference; only the in-app Notification Center so far.
+         * @enum {string}
+         */
+        NotificationChannel: "IN_APP";
+        /**
+         * @description `HH:mm` in `Asia/Ho_Chi_Minh` time, end exclusive; may cross midnight (`22:00`–`07:00`). Non-critical
+         *     notifications created inside wait until `end`; the critical classes never wait (§14.6).
+         */
+        QuietHours: {
+            start: string;
+            end: string;
+        };
+        NotificationPreference: {
+            category: components["schemas"]["NotificationCategory"];
+            channel: components["schemas"]["NotificationChannel"];
+            enabled: boolean;
+            /** @description Cannot be turned off (§14.5). */
+            mandatory: boolean;
+        };
+        /** @description The signed-in user's notification settings (API 15 §2), one preference per category × channel. */
+        NotificationSettings: {
+            /** @enum {string} */
+            locale: "vi-VN";
+            quietHours: components["schemas"]["QuietHours"] | null;
+            preferences: components["schemas"]["NotificationPreference"][];
+        };
+        NotificationPreferenceUpdate: {
+            category: components["schemas"]["NotificationCategory"];
+            channel: components["schemas"]["NotificationChannel"];
+            enabled: boolean;
+        };
+        /**
+         * @description A full replace of locale and quiet hours: a missing `quietHours` counts as `null` (no quiet hours), as
+         *     the saved ones are replaced either way. Send the current value (from GET) to keep it.
+         */
+        NotificationSettingsUpdate: {
+            /** @enum {string} */
+            locale: "vi-VN";
+            quietHours?: components["schemas"]["QuietHours"] | null;
+            preferences: components["schemas"]["NotificationPreferenceUpdate"][];
+        };
+        /**
          * @description The recipient's own state (Notification §14.7), apart from delivery.
          * @enum {string}
          */
@@ -2568,6 +2645,63 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
+        };
+    };
+    getMyNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The settings. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    updateMyNotificationSettings: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-Match"?: string;
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NotificationSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The settings after the save. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationSettings"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            412: components["responses"]["VersionConflict"];
+            422: components["responses"]["BusinessRuleViolated"];
+            428: components["responses"]["PreconditionRequired"];
         };
     };
     listMyNotifications: {
