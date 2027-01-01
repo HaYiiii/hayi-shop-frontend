@@ -5,7 +5,7 @@ import { json, problem } from "../../../test/fake-api";
 import { aBranch, renderAdmin } from "../../branch/test/render-admin";
 import { anOrderDetail } from "../../order/test/orders";
 import type { BranchPayment } from "../api/payment-review";
-import { aBranchPayment, aTransaction } from "../test/payment-review";
+import { aBranchPayment, aRefund, aTransaction } from "../test/payment-review";
 
 const cashier = (permissions: string[]): Me => ({
   userId: "u-c",
@@ -260,6 +260,69 @@ describe("Reject, collect, hold (D3j screen 35, API 05 §3.2–§3.3)", () => {
     await user.click(dialog.getByRole("button", { name: "Giữ đơn" }));
     expect(await dialog.findByText("Chọn một thời điểm sau bây giờ.")).toBeInTheDocument();
     expect(dialog.getByLabelText("Giữ đến")).toHaveAttribute("aria-invalid", "true");
+  });
+});
+
+describe("a transfer reported on a cancelled Order (Decision BR2–BR5, FE #215)", () => {
+  // BR1: the Order was cancelled with the customer's transfer still reported; the Payment is CANCELLED.
+  const cancelled = (over: Partial<BranchPayment> = {}): BranchPayment =>
+    aBranchPayment({ settlementStatus: "CANCELLED", workflowState: "NONE", paymentDueAt: null, labels: ["CANCELLED_TRANSFER_PENDING"], ...over });
+  const lateVerified = cancelled({
+    paidAmount: 115000,
+    verifiedNetPaidAmount: 115000,
+    refundableAmount: 115000,
+    labels: ["REFUND_REQUESTED"],
+    transactions: [
+      aTransaction({ transactionId: "t-0", transactionCode: "HYPAY3B8R1", status: "EXPIRED", customerReportedAt: null, hasEvidence: false }),
+      aTransaction({ status: "SUCCEEDED", receivedAmount: 115000, providerReference: "FT25284123456", verifiedAt: "2026-12-15T05:19:00Z" }),
+    ],
+    refunds: [aRefund({ refundId: "r-9", refundCode: "HYRF9C4N2T", amount: 115000, reasonCode: "ORDER_CANCELLED", reasonText: null, requestedByUserId: null, createdAt: "2026-12-15T05:19:00Z" })],
+  });
+
+  it("shows the label and keeps Verify and 'Không thấy tiền' for the reported transfer; no collect, no hold", async () => {
+    const { user } = open(verifier, {}, cancelled());
+    expect(await screen.findByText("Chuyển khoản chờ xác minh (đơn đã huỷ)")).toBeInTheDocument();
+    expect(await screen.findByRole("form", { name: "Xác nhận tiền cho HYPAY7K2M9" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Không thấy tiền…" })).toBeInTheDocument();
+    for (const name of ["Thu tại quầy…", "Giữ chờ thêm…"]) expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+
+    // Only a CUSTOMER_REPORTED transfer can be verified once the Order is cancelled (BR3).
+    await user.click(screen.getByRole("button", { name: "HYPAY3B8R1" }));
+    expect(screen.queryByRole("form", { name: /Xác nhận tiền/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Không thấy tiền…" })).not.toBeInTheDocument();
+  });
+
+  it("a late verify never suggests confirming the Order and shows the system refund", async () => {
+    const { user } = open(verifier, { [verifyRoute]: () => json({ payment: lateVerified, orderEligibleForConfirmation: false }) }, cancelled());
+    const form = within(await screen.findByRole("form", { name: "Xác nhận tiền cho HYPAY7K2M9" }));
+    await user.type(form.getByLabelText("Mã giao dịch ngân hàng"), "FT25284123456");
+    await user.click(form.getByRole("button", { name: "Xác nhận đã nhận tiền" }));
+
+    const result = await screen.findByRole("status", { name: "Kết quả xác nhận tiền" });
+    expect(result).toHaveTextContent("Đã ghi nhận 115.000 ₫ · FT25284123456");
+    expect(result).toHaveTextContent("Đơn đã huỷ nên không xác nhận đơn. Hệ thống đã tạo yêu cầu hoàn 115.000 ₫, xem ở mục Hoàn tiền.");
+    expect(result).not.toHaveTextContent("thiếu");
+    for (const name of ["Xác nhận đơn", "Thu phần thiếu tại quầy…"]) expect(within(result).queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("table", { name: "Các hoàn tiền" })).getByText("HYRF9C4N2T")).toBeInTheDocument();
+  });
+
+  it("'Không thấy tiền' works on a cancelled Order too", async () => {
+    const route = "POST /branches/b-q1/payments/p-1/transactions/t-1/reject";
+    const rejected = cancelled({ labels: [], transactions: [aTransaction({ status: "FAILED", failureReason: "Không có trong sao kê" })] });
+    const { api, user } = open(verifier, { [route]: () => json({ payment: rejected, orderEligibleForConfirmation: false }) }, cancelled());
+    await user.click(await screen.findByRole("button", { name: "Không thấy tiền…" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "Không thấy khoản chuyển HYPAY7K2M9?" }));
+    await user.type(dialog.getByLabelText("Lý do (bắt buộc)"), "Không có trong sao kê");
+    await user.click(dialog.getByRole("button", { name: "Đánh dấu không thấy tiền" }));
+    expect(await screen.findByText(/Đã đánh dấu không thấy tiền cho HYPAY7K2M9\./)).toBeInTheDocument();
+    expect(api.bodyOf(route)).toEqual({ reason: "Không có trong sao kê" });
+  });
+
+  it("a cancelled Payment with no reported transfer left offers no transfer action", async () => {
+    open(verifier, {}, cancelled({ labels: [], transactions: [aTransaction({ status: "EXPIRED" })] }));
+    expect(await screen.findByRole("heading", { level: 1, name: /Thanh toán đơn/ })).toBeInTheDocument();
+    expect(screen.queryByRole("form", { name: /Xác nhận tiền/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Không thấy tiền…" })).not.toBeInTheDocument();
   });
 });
 

@@ -1,14 +1,25 @@
 import { ApiError } from "@hayi/api-client";
 import type { BranchPayment, BranchPaymentTransaction } from "./api/payment-review";
 
+/** The Payment of a cancelled Order still has a reported transfer to verify or reject (Decision BR2, BR5). */
+export function isLateTransfer(payment: BranchPayment): boolean {
+  return payment.labels.includes("CANCELLED_TRANSFER_PENDING");
+}
+
+/** A cancelled or refunded Payment takes only a late reported transfer (Decision BR3, BR5); the server says the last word. */
+function closedTo(tx: BranchPaymentTransaction, payment: BranchPayment): boolean | null {
+  if (payment.settlementStatus !== "CANCELLED" && payment.settlementStatus !== "REFUNDED") return null;
+  return isLateTransfer(payment) && tx.status === "CUSTOMER_REPORTED";
+}
+
 /** Verify takes a reported, open or expired transaction (Decision BI). */
-export function canVerify(tx: BranchPaymentTransaction): boolean {
-  return tx.status === "CUSTOMER_REPORTED" || tx.status === "CREATED" || tx.status === "EXPIRED";
+export function canVerify(tx: BranchPaymentTransaction, payment: BranchPayment): boolean {
+  return closedTo(tx, payment) ?? (tx.status === "CUSTOMER_REPORTED" || tx.status === "CREATED" || tx.status === "EXPIRED");
 }
 
 /** Reject ("không thấy tiền") takes a reported or open transaction (Decision BI). */
-export function canReject(tx: BranchPaymentTransaction): boolean {
-  return tx.status === "CUSTOMER_REPORTED" || tx.status === "CREATED";
+export function canReject(tx: BranchPaymentTransaction, payment: BranchPayment): boolean {
+  return closedTo(tx, payment) ?? (tx.status === "CUSTOMER_REPORTED" || tx.status === "CREATED");
 }
 
 /** Collect and hold need money still owed; the server says the last word (409). */
