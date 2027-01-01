@@ -10,10 +10,11 @@ import { type Expense, expenseQuery } from "../api/expenses";
 import { categoryLabel, statusLabel } from "../expense";
 import { ExpenseChangeDialog, type ExpenseChange, canEdit, canVoid } from "./expense-change-dialog";
 import { branchName, branchOptionsOf } from "./expense-fields";
+import { ReceiptView } from "./receipt-view";
 
 const when = (instant: string) => `${formatBranchDate(instant)} ${formatBranchTime(instant)}`;
 
-/** D3n screen 55: one entry, with editing and voiding. The receipt photo arrives with FE #196. */
+/** D3n screen 55: one entry and its receipt, with editing and voiding. */
 export function ExpenseDetail({ expenseId }: { expenseId: string }) {
   const api = useApi();
   const { data, error, refetch, isFetching } = useQuery(expenseQuery(api, expenseId));
@@ -93,6 +94,8 @@ function Entry({ expense }: { expense: Expense }) {
         <Detail term="Ghi chú">{expense.note ?? "—"}</Detail>
         <Detail term="Ghi sổ">{when(expense.createdAt)}</Detail>
       </dl>
+
+      {expense.receiptObjectId ? <ReceiptView expense={expense} /> : null}
 
       {change ? (
         <ExpenseChangeDialog

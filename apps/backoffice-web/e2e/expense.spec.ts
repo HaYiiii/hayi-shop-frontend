@@ -18,6 +18,9 @@ const me = {
 
 const branch = { branchId: "q1", branchCode: "Q1-LELOI", name: "Quận 1 · Lê Lợi", status: "ACTIVE", timezone: "Asia/Ho_Chi_Minh" };
 
+// A 1×1 PNG, enough for the receipt to render.
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
 function expense(overrides: Record<string, unknown>) {
   return {
     expenseId: "e-1",
@@ -57,6 +60,16 @@ async function mockApi(page: Page) {
     if (key === "GET /branches") return route.fulfill({ json: { items: [branch] } });
     if (key === "GET /expenses") {
       return route.fulfill({ json: { items, page: { number: 0, size: 20, totalItems: items.length, totalPages: 1 } } });
+    }
+    if (key === "POST /uploads") {
+      return route.fulfill({
+        status: 201,
+        json: { storedObjectId: "o-1", upload: { method: "PUT", url: "https://storage.test/put", headers: {} }, expiresAt: "2099-01-01T00:00:00Z" },
+      });
+    }
+    if (key === "POST /uploads/o-1/finalize") return route.fulfill({ json: { storedObjectId: "o-1", status: "ACTIVE", sizeBytes: 68 } });
+    if (key === "GET /expenses/e-new/receipt") {
+      return route.fulfill({ json: { url: "https://storage.test/receipt.png", expiresAt: "2099-01-01T00:00:00Z" } });
     }
     if (key === "POST /expenses") {
       const body = request.postDataJSON() as Record<string, unknown>;
@@ -113,6 +126,31 @@ test("Owner records an expense", async ({ page }) => {
   await expect(form).toBeHidden();
   await expect(page.getByRole("table")).toContainText("Cửa hàng bao bì A");
   expect(sent).toEqual([expect.objectContaining({ category: "SUPPLIES", amount: 450_000, branchId: null })]);
+});
+
+test("Owner attaches a receipt and sees it on the entry", async ({ page }) => {
+  await page.route("https://storage.test/**", (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({ contentType: "image/png", body: PNG })
+      : route.fulfill({
+          status: 200,
+          headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "*" },
+        }),
+  );
+  await page.goto("/expenses");
+  await page.getByRole("button", { name: "Thêm khoản chi" }).click();
+  const form = page.getByRole("dialog", { name: "Thêm khoản chi" });
+  await form.getByLabel("Số tiền (₫)").fill("450.000");
+  await form.getByRole("radio", { name: "Vật dụng" }).check();
+  await form.getByLabel("Chọn ảnh hoặc PDF").setInputFiles({ name: "hoa-don.png", mimeType: "image/png", buffer: PNG });
+  await expect(form.getByText("hoa-don.png")).toBeVisible();
+  await shot(page, "expense-receipt-form");
+  await form.getByRole("button", { name: "Lưu khoản chi" }).click();
+  await expect(form).toBeHidden();
+
+  await page.getByRole("link", { name: /^Xem hoá đơn khoản 450\.000/ }).click();
+  await expect(page.getByRole("img", { name: /Ảnh hoá đơn/ })).toBeVisible();
+  await shot(page, "expense-receipt-detail");
 });
 
 test("Owner edits an expense from its detail, then voids it", async ({ page }) => {
