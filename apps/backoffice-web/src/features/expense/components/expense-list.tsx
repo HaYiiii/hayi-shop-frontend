@@ -1,6 +1,7 @@
 import { formatIsoDate, formatVnd } from "@hayi/domain-utils";
 import { Button, Dialog, Field, Skeleton, StatusBadge, Table, cn } from "@hayi/ui";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { errorCode, useApi } from "../../../lib/api";
 import { FormAlert } from "../../../lib/form-alert";
@@ -8,7 +9,9 @@ import type { BranchNames } from "../../../lib/scope";
 import { useWorkspace } from "../../../lib/workspace";
 import { type Expense, PAGE_SIZE, expensesQuery } from "../api/expenses";
 import { type ExpenseFilters, categories, categoryLabel, statusLabel, statuses } from "../expense";
-import { type BranchOption, ExpenseCreateDialog } from "./expense-create-dialog";
+import { ExpenseChangeDialog, type ExpenseChange, canEdit, canVoid } from "./expense-change-dialog";
+import { ExpenseCreateDialog } from "./expense-create-dialog";
+import { branchName, type BranchOption, branchOptionsOf } from "./expense-fields";
 
 interface ExpenseListProps {
   /** From the URL. */
@@ -26,8 +29,8 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
     ...expensesQuery(api, filters),
     placeholderData: keepPreviousData,
   });
-  const branchOptions: BranchOption[] =
-    typeof branches === "object" ? [...branches].map(([branchId, b]) => ({ branchId, name: b.name })) : [];
+  const [change, setChange] = useState<ExpenseChange | null>(null);
+  const branchOptions = branchOptionsOf(branches);
   const filtered = Object.entries(filters).some(([key, value]) => key !== "page" && value !== undefined);
   const clear = () => onFiltersChange({});
 
@@ -80,7 +83,7 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
         </div>
       ) : (
         <>
-          <ExpenseTable expenses={data.items} branches={branches} />
+          <ExpenseTable expenses={data.items} branches={branches} canManage={canRecord} onChange={setChange} />
           <Pages
             shown={data.items.length}
             page={data.page.number}
@@ -93,6 +96,9 @@ export function ExpenseList({ filters, onFiltersChange }: ExpenseListProps) {
 
       {/* Keeps the last row clear of the fixed button on a phone. */}
       {canRecord ? <div aria-hidden="true" className="h-12 md:hidden" /> : null}
+      {change ? (
+        <ExpenseChangeDialog change={change} branches={branchOptions} branchesFailed={branches === "failed"} onClose={() => setChange(null)} />
+      ) : null}
       {recording ? <ExpenseCreateDialog branches={branchOptions} branchesFailed={branches === "failed"} onSaved={() => setRecording(false)} /> : null}
     </Dialog.Root>
   );
@@ -203,14 +209,15 @@ function DateFilter({ label, value, onChange, ...limits }: DateFilterProps) {
   );
 }
 
-function branchName(branchId: string | null, branches: BranchNames): string {
-  if (branchId === null) return "Toàn quán";
-  if (typeof branches !== "object") return branches === "loading" ? "Đang tải…" : "Chưa tải được tên";
-  return branches.get(branchId)?.name ?? "Chi nhánh không xác định";
+interface ExpenseTableProps {
+  expenses: Expense[];
+  branches: BranchNames;
+  canManage: boolean;
+  onChange: (change: ExpenseChange) => void;
 }
 
 /** One table at every width: on a phone each row becomes a card (screen 57). */
-function ExpenseTable({ expenses, branches }: { expenses: Expense[]; branches: BranchNames }) {
+function ExpenseTable({ expenses, branches, canManage, onChange }: ExpenseTableProps) {
   return (
     <Table.Root aria-label="Khoản chi, mới nhất trước" className="max-md:block">
       <Table.Head className="max-md:sr-only">
@@ -220,6 +227,9 @@ function ExpenseTable({ expenses, branches }: { expenses: Expense[]; branches: B
           <Table.HeaderCell>Nơi mua / người nhận</Table.HeaderCell>
           <Table.HeaderCell>Chi nhánh</Table.HeaderCell>
           <Table.HeaderCell numeric>Số tiền</Table.HeaderCell>
+          <Table.HeaderCell>
+            <span className="sr-only">Thao tác</span>
+          </Table.HeaderCell>
         </Table.Row>
       </Table.Head>
       <Table.Body className="max-md:block">
@@ -243,11 +253,42 @@ function ExpenseTable({ expenses, branches }: { expenses: Expense[]; branches: B
               <Table.Cell numeric className={cn(cell, "whitespace-nowrap font-semibold max-md:col-start-3 max-md:row-start-1", voided && "line-through")}>
                 {formatVnd(expense.amount)}
               </Table.Cell>
+              <Table.Cell className={cn(cell, "whitespace-nowrap text-right max-md:col-span-3 max-md:row-start-3 max-md:text-left")}>
+                <RowActions expense={expense} canManage={canManage} onChange={onChange} />
+              </Table.Cell>
             </Table.Row>
           );
         })}
       </Table.Body>
     </Table.Root>
+  );
+}
+
+function RowActions({ expense, canManage, onChange }: Omit<ExpenseTableProps, "expenses" | "branches"> & { expense: Expense }) {
+  // Names the row for screen readers: "Sửa khoản 450.000 ₫, Cửa hàng bao bì A".
+  const which = (
+    <span className="sr-only">
+      khoản {formatVnd(expense.amount)}, {expense.vendorName ?? categoryLabel[expense.category]}
+    </span>
+  );
+  return (
+    <span className="inline-flex gap-1">
+      <Button asChild variant="ghost" density="compact">
+        <Link to="/expenses/$expenseId" params={{ expenseId: expense.expenseId }}>
+          Chi tiết {which}
+        </Link>
+      </Button>
+      {canManage && canEdit(expense) ? (
+        <Button variant="ghost" density="compact" onClick={() => onChange({ kind: "edit", expense })}>
+          Sửa {which}
+        </Button>
+      ) : null}
+      {canManage && canVoid(expense) ? (
+        <Button variant="ghost" density="compact" onClick={() => onChange({ kind: "void", expense })}>
+          Huỷ {which}
+        </Button>
+      ) : null}
+    </span>
   );
 }
 

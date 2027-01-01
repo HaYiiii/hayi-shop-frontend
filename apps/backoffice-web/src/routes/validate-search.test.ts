@@ -6,7 +6,7 @@ import { Route as Options } from "./_app/admin/options";
 import { Route as ProductDetail } from "./_app/admin/products/$id";
 import { Route as Products } from "./_app/admin/products/index";
 import { Route as Listings } from "./_app/branches/$branchId/listings";
-import { Route as Expenses } from "./_app/expenses";
+import { Route as Expenses } from "./_app/expenses/index";
 
 /**
  * TanStack Router merges the raw search under what `validateSearch` returns, so a key left out keeps its unchecked
