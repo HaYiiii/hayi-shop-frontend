@@ -61,6 +61,8 @@ export function checkoutNotes(preview: CheckoutPreview, names: Map<string, ItemL
   const notes: CheckoutNotes = { acknowledge: [], blocking: [], info: [] };
   const seen = new Set<string>();
   for (const issue of preview.issues) {
+    // The coupon card says these (D3o 5d), and `totalRise` the total they cost (5e).
+    if (couponIssues.has(issue.code)) continue;
     const item = issue.cartItemId ? names.get(issue.cartItemId) : undefined;
     const line = issue.cartItemId ? lines.get(issue.cartItemId) : undefined;
     const name = item?.productName ?? "Một món";
@@ -83,8 +85,73 @@ export function checkoutNotes(preview: CheckoutPreview, names: Map<string, ItemL
   return notes;
 }
 
-/** A discount row only when something is discounted (S4 has no promotions: none). */
-export const hasDiscount = (preview: CheckoutPreview) => preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal > 0;
+export type CheckoutCoupon = NonNullable<CheckoutPreview["coupon"]>;
+type CouponReason = NonNullable<CheckoutCoupon["reason"]>;
+
+const couponIssues = new Set<CheckoutIssue["code"]>(["COUPON_INVALID", "COUPON_NOT_ELIGIBLE", "COUPON_USAGE_EXHAUSTED"]);
+
+/** What the customer saves, as the server took it off (D3o 5d "Bạn tiết kiệm"). */
+export const savedTotal = (preview: Pick<CheckoutPreview, "totals">) =>
+  preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal + preview.totals.deliveryDiscountTotal;
+
+/** A discount row only when something is discounted. */
+export const hasDiscount = (preview: Pick<CheckoutPreview, "totals">) => savedTotal(preview) > 0;
+
+export interface DiscountRow {
+  key: string;
+  name: string;
+  /** "tự động", or the coupon it came with. */
+  source: string;
+  amount: number;
+}
+
+/** The promotions taken off, product discounts first, as the server applied them (D3o 5d "Tiền đơn"). */
+export function discountRows(preview: Pick<CheckoutPreview, "appliedPromotions" | "coupon">): DiscountRow[] {
+  return preview.appliedPromotions.map((p) => ({
+    key: p.promotionId,
+    name: p.name,
+    source: p.viaCoupon && preview.coupon ? `mã ${preview.coupon.code}` : "tự động",
+    amount: p.amount,
+  }));
+}
+
+const couponNotes: Record<CouponReason, (code: string) => string> = {
+  COUPON_NOT_ELIGIBLE: (code) => `Mã ${code} chưa áp được cho đơn này. Bạn vẫn đặt đơn được, không giảm theo mã.`,
+  COUPON_INVALID: (code) => `Mã ${code} không đúng hoặc đã ngừng dùng. Kiểm tra lại mã, hoặc đặt đơn không dùng mã.`,
+  COUPON_USAGE_EXHAUSTED: (code) => `Mã ${code} đã hết lượt dùng. Bạn vẫn đặt đơn được, không giảm theo mã.`,
+};
+
+/** Why the coupon does not apply (Decision BT2, INFO: the order can still be placed); `null` when it applies. */
+export function couponNote(coupon: CheckoutCoupon): string | null {
+  if (coupon.status === "APPLIED" || !coupon.reason) return null;
+  return couponNotes[coupon.reason](coupon.code);
+}
+
+const lostBecause: Record<CouponReason, string> = {
+  COUPON_USAGE_EXHAUSTED: "mã vừa hết lượt dùng",
+  COUPON_NOT_ELIGIBLE: "đơn không còn đủ điều kiện của mã",
+  COUPON_INVALID: "mã đã ngừng dùng",
+};
+
+/**
+ * The higher total to agree to before ordering (D3o 5e): a coupon that applied and no longer does (BT2), or any
+ * other rise since `shownTotal`, the total the customer saw (a Create Order refused with `PRICING_ACK_REQUIRED`,
+ * BU8). `null` when there is no such rise, or another note (a price increase) already explains it.
+ */
+export function totalRise(preview: CheckoutPreview, shownTotal: number | null): string | null {
+  if (preview.pricingResult !== "REQUIRES_ACKNOWLEDGMENT") return null;
+  const now = preview.totals.grandTotal;
+  const coupon = preview.coupon;
+  const lost = preview.issues.find((i) => couponIssues.has(i.code) && i.severity === "ACK_REQUIRED");
+  if (lost && coupon?.reason) {
+    const from = shownTotal !== null && shownTotal < now ? ` từ ${formatVnd(shownTotal)}` : "";
+    return `Mã ${coupon.code} không còn áp được (${lostBecause[coupon.reason]}), nên tổng tiền tăng${from} lên ${formatVnd(now)}.`;
+  }
+  if (preview.issues.some((i) => i.severity === "ACK_REQUIRED")) return null;
+  // Nothing else explains it: say the total, so there is always something to agree to.
+  if (shownTotal === null || now <= shownTotal) return `Giá đơn vừa thay đổi, tổng mới là ${formatVnd(now)}.`;
+  return `Tổng tiền tăng từ ${formatVnd(shownTotal)} lên ${formatVnd(now)} so với lúc bạn xem.`;
+}
 
 /** How each payment method is shown (D3a screen 5). */
 export const paymentText: Record<PaymentMethod, { title: string; detail: string }> = {

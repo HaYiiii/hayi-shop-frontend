@@ -541,3 +541,45 @@ describe("Order screen, refunds (D3k screen 7e, FE #148, API 05 §1)", () => {
     });
   });
 });
+
+describe("Order screen, discounts (D3o 7f, FE #210)", () => {
+  it("shows each discount kept on the order, per item and in total, as the server stored them", async () => {
+    serve(() =>
+      Response.json(
+        anOrder({
+          items: [
+            {
+              ...anOrder().items[0]!,
+              productDiscountAmount: 10000,
+              orderDiscountAllocated: 10000,
+              netLineTotal: 90000,
+            },
+          ],
+          discounts: [
+            { promotionName: "Matcha giảm 5.000 ₫", scope: "PRODUCT", amount: 10000 },
+            { promotionName: "Giảm 10% đơn đầu", scope: "ORDER", amount: 10000 },
+          ],
+          totals: { grossProductSubtotal: 110000, productDiscountTotal: 10000, orderDiscountTotal: 10000, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 90000 },
+        }),
+      ),
+    );
+    renderOrder();
+
+    const items = within(await screen.findByRole("region", { name: "Món" }));
+    expect(items.getByText(/^Giảm theo món −10\.000\s₫ · phần giảm đơn −10\.000\s₫$/)).toBeInTheDocument();
+    expect(items.getByText(/^90\.000\s₫$/)).toBeInTheDocument();
+    const money = within(screen.getByRole("region", { name: "Tiền đơn" }));
+    expect(money.getByText("Tiền món (2 món)")).toBeInTheDocument();
+    expect(money.getByText("Giảm 10% đơn đầu")).toBeInTheDocument();
+    expect(money.getAllByText(/^−10\.000\s₫$/)).toHaveLength(2);
+    expect(money.getByText(/^90\.000\s₫$/)).toBeInTheDocument();
+    expect(money.getByText("Mức giảm được giữ đúng như lúc đặt, kể cả khi khuyến mãi đổi hoặc kết thúc sau đó.")).toBeInTheDocument();
+  });
+
+  it("adds nothing to an order without discounts", async () => {
+    serve(() => Response.json(anOrder()));
+    renderOrder();
+    await screen.findByRole("region", { name: "Món" });
+    expect(screen.queryByRole("region", { name: "Tiền đơn" })).not.toBeInTheDocument();
+  });
+});

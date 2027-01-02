@@ -294,3 +294,66 @@ describe("Merging this device's cart after sign-in (Cart §6.8, Decision AX)", (
     expect(calls.filter((c) => c.path.endsWith("/cart/merge"))).toHaveLength(2);
   });
 });
+
+describe("Cart coupon (D3o 4c, Decision BT3)", () => {
+  it("holds a typed code on the account's cart, then shows it with Bỏ", async () => {
+    let cart = cartOf([item("ci-1")]);
+    const calls = serveSignedIn(
+      () => cart,
+      (call) => {
+        if (call.method === "PUT" && call.path === "/branches/b-q1/cart/coupon") {
+          cart = { ...cart, couponCode: "HAYI10" };
+          return Response.json(cart);
+        }
+        if (call.method === "DELETE" && call.path === "/branches/b-q1/cart/coupon") {
+          cart = { ...cart, couponCode: null };
+          return Response.json(cart);
+        }
+        return null;
+      },
+    );
+    const user = userEvent.setup();
+    renderCart();
+
+    const card = within(await screen.findByRole("region", { name: "Mã giảm giá" }));
+    await user.click(card.getByRole("button", { name: "Áp dụng" }));
+    expect(card.getByText("Nhập mã trước khi bấm Áp dụng.")).toBeInTheDocument();
+    expect(calls.some((c) => c.path.endsWith("/cart/coupon"))).toBe(false);
+
+    await user.type(card.getByRole("textbox", { name: "Mã giảm giá" }), "hayi10");
+    await user.click(card.getByRole("button", { name: "Áp dụng" }));
+    expect(await card.findByText("HAYI10")).toBeInTheDocument();
+    expect(card.getByText("đã gắn vào giỏ")).toBeInTheDocument();
+    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ couponCode: "hayi10" });
+    expect(card.getByText("Mã được kiểm tra ở bước đặt đơn. Nếu chưa áp được, bạn vẫn đặt đơn bình thường.")).toBeInTheDocument();
+
+    await user.click(card.getByRole("button", { name: "Bỏ mã HAYI10" }));
+    expect(await card.findByRole("textbox", { name: "Mã giảm giá" })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "DELETE" && c.path === "/branches/b-q1/cart/coupon")).toBe(true);
+  });
+
+  it("says a wrong format in the cart; every other check waits for checkout", async () => {
+    serveSignedIn(
+      () => cartOf([item("ci-1")]),
+      (call) =>
+        call.method === "PUT"
+          ? Response.json({ status: 400, code: "VALIDATION_FAILED" }, { status: 400, headers: { "Content-Type": "application/problem+json" } })
+          : null,
+    );
+    const user = userEvent.setup();
+    renderCart();
+
+    const card = within(await screen.findByRole("region", { name: "Mã giảm giá" }));
+    await user.type(card.getByRole("textbox", { name: "Mã giảm giá" }), "a!");
+    await user.click(card.getByRole("button", { name: "Áp dụng" }));
+    expect(await card.findByText("Mã chỉ gồm chữ, số, dấu - hoặc _, dài 3 đến 64 ký tự.")).toBeInTheDocument();
+  });
+
+  it("is not offered to a guest: the coupon lives on the account's cart", async () => {
+    storeGuest("b-q1", guestLine("hot", "Matcha latte nóng"));
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ status: 401, code: "UNAUTHENTICATED" }, { status: 401 })));
+    renderCart();
+    expect(await screen.findByText("Matcha latte nóng")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Mã giảm giá" })).not.toBeInTheDocument();
+  });
+});
