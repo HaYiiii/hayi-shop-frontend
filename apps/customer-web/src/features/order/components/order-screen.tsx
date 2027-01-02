@@ -236,7 +236,7 @@ function ItemDiscount({ item }: { item: OrderDetail["items"][number] }) {
   ].filter(Boolean);
   return (
     <span className="mt-0.5 flex justify-between gap-3 text-caption font-normal">
-      <span className="text-matcha-700">{parts.length > 0 ? parts.join(" · ") : "Không giảm"}</span>
+      <span className={parts.length > 0 ? "text-matcha-700" : "text-ink-muted"}>{parts.length > 0 ? parts.join(" · ") : "Không giảm"}</span>
       <span className="tabular-nums">
         {item.netLineTotal !== item.grossLineTotal ? (
           <s className="mr-1.5 text-ink-muted">
