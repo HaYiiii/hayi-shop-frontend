@@ -22,6 +22,7 @@ import { Route as AppExpensesExpenseIdRouteImport } from './routes/_app/expenses
 import { Route as AppExpensesSummaryRouteImport } from './routes/_app/expenses/summary'
 import { Route as AppPromotionsIndexRouteImport } from './routes/_app/promotions/index'
 import { Route as AppPromotionsNewRouteImport } from './routes/_app/promotions/new'
+import { Route as AppPromotionsSimulateRouteImport } from './routes/_app/promotions/simulate'
 import { Route as AppAdminBranchesIndexRouteImport } from './routes/_app/admin/branches/index'
 import { Route as AppAdminBranchesIdRouteImport } from './routes/_app/admin/branches/$id'
 import { Route as AppAdminBranchesNewRouteImport } from './routes/_app/admin/branches/new'
@@ -37,6 +38,7 @@ import { Route as AppBranchesBranchIdSoldOutRouteImport } from './routes/_app/br
 import { Route as AppPromotionsPromotionIdIndexRouteImport } from './routes/_app/promotions/$promotionId/index'
 import { Route as AppPromotionsPromotionIdCouponsRouteImport } from './routes/_app/promotions/$promotionId/coupons'
 import { Route as AppPromotionsPromotionIdEditRouteImport } from './routes/_app/promotions/$promotionId/edit'
+import { Route as AppPromotionsPromotionIdUsagesRouteImport } from './routes/_app/promotions/$promotionId/usages'
 import { Route as AppAdminBranchesIdIndexRouteImport } from './routes/_app/admin/branches/$id/index'
 import { Route as AppAdminBranchesIdHoursRouteImport } from './routes/_app/admin/branches/$id/hours'
 import { Route as AppAdminProductsIdIndexRouteImport } from './routes/_app/admin/products/$id/index'
@@ -111,6 +113,11 @@ const AppPromotionsIndexRoute = AppPromotionsIndexRouteImport.update({
 const AppPromotionsNewRoute = AppPromotionsNewRouteImport.update({
   id: '/promotions/new',
   path: '/promotions/new',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppPromotionsSimulateRoute = AppPromotionsSimulateRouteImport.update({
+  id: '/promotions/simulate',
+  path: '/promotions/simulate',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAdminBranchesIndexRoute = AppAdminBranchesIndexRouteImport.update({
@@ -197,6 +204,12 @@ const AppPromotionsPromotionIdEditRoute =
     path: '/promotions/$promotionId/edit',
     getParentRoute: () => AppRoute,
   } as any)
+const AppPromotionsPromotionIdUsagesRoute =
+  AppPromotionsPromotionIdUsagesRouteImport.update({
+    id: '/promotions/$promotionId/usages',
+    path: '/promotions/$promotionId/usages',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppAdminBranchesIdIndexRoute = AppAdminBranchesIdIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -272,6 +285,7 @@ export interface FileRoutesByFullPath {
   '/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
   '/expenses/summary': typeof AppExpensesSummaryRoute
   '/promotions/new': typeof AppPromotionsNewRoute
+  '/promotions/simulate': typeof AppPromotionsSimulateRoute
   '/expenses/': typeof AppExpensesIndexRoute
   '/promotions/': typeof AppPromotionsIndexRoute
   '/admin/branches/$id': typeof AppAdminBranchesIdRouteWithChildren
@@ -286,6 +300,7 @@ export interface FileRoutesByFullPath {
   '/branches/$branchId/sold-out': typeof AppBranchesBranchIdSoldOutRoute
   '/promotions/$promotionId/coupons': typeof AppPromotionsPromotionIdCouponsRoute
   '/promotions/$promotionId/edit': typeof AppPromotionsPromotionIdEditRoute
+  '/promotions/$promotionId/usages': typeof AppPromotionsPromotionIdUsagesRoute
   '/admin/branches/': typeof AppAdminBranchesIndexRoute
   '/admin/products/': typeof AppAdminProductsIndexRoute
   '/promotions/$promotionId/': typeof AppPromotionsPromotionIdIndexRoute
@@ -312,6 +327,7 @@ export interface FileRoutesByTo {
   '/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
   '/expenses/summary': typeof AppExpensesSummaryRoute
   '/promotions/new': typeof AppPromotionsNewRoute
+  '/promotions/simulate': typeof AppPromotionsSimulateRoute
   '/expenses': typeof AppExpensesIndexRoute
   '/promotions': typeof AppPromotionsIndexRoute
   '/admin/branches/new': typeof AppAdminBranchesNewRoute
@@ -323,6 +339,7 @@ export interface FileRoutesByTo {
   '/branches/$branchId/sold-out': typeof AppBranchesBranchIdSoldOutRoute
   '/promotions/$promotionId/coupons': typeof AppPromotionsPromotionIdCouponsRoute
   '/promotions/$promotionId/edit': typeof AppPromotionsPromotionIdEditRoute
+  '/promotions/$promotionId/usages': typeof AppPromotionsPromotionIdUsagesRoute
   '/admin/branches': typeof AppAdminBranchesIndexRoute
   '/admin/products': typeof AppAdminProductsIndexRoute
   '/promotions/$promotionId': typeof AppPromotionsPromotionIdIndexRoute
@@ -351,6 +368,7 @@ export interface FileRoutesById {
   '/_app/expenses/$expenseId': typeof AppExpensesExpenseIdRoute
   '/_app/expenses/summary': typeof AppExpensesSummaryRoute
   '/_app/promotions/new': typeof AppPromotionsNewRoute
+  '/_app/promotions/simulate': typeof AppPromotionsSimulateRoute
   '/_app/expenses/': typeof AppExpensesIndexRoute
   '/_app/promotions/': typeof AppPromotionsIndexRoute
   '/_app/admin/branches/$id': typeof AppAdminBranchesIdRouteWithChildren
@@ -365,6 +383,7 @@ export interface FileRoutesById {
   '/_app/branches/$branchId/sold-out': typeof AppBranchesBranchIdSoldOutRoute
   '/_app/promotions/$promotionId/coupons': typeof AppPromotionsPromotionIdCouponsRoute
   '/_app/promotions/$promotionId/edit': typeof AppPromotionsPromotionIdEditRoute
+  '/_app/promotions/$promotionId/usages': typeof AppPromotionsPromotionIdUsagesRoute
   '/_app/admin/branches/': typeof AppAdminBranchesIndexRoute
   '/_app/admin/products/': typeof AppAdminProductsIndexRoute
   '/_app/promotions/$promotionId/': typeof AppPromotionsPromotionIdIndexRoute
@@ -393,6 +412,7 @@ export interface FileRouteTypes {
     | '/expenses/$expenseId'
     | '/expenses/summary'
     | '/promotions/new'
+    | '/promotions/simulate'
     | '/expenses/'
     | '/promotions/'
     | '/admin/branches/$id'
@@ -407,6 +427,7 @@ export interface FileRouteTypes {
     | '/branches/$branchId/sold-out'
     | '/promotions/$promotionId/coupons'
     | '/promotions/$promotionId/edit'
+    | '/promotions/$promotionId/usages'
     | '/admin/branches/'
     | '/admin/products/'
     | '/promotions/$promotionId/'
@@ -433,6 +454,7 @@ export interface FileRouteTypes {
     | '/expenses/$expenseId'
     | '/expenses/summary'
     | '/promotions/new'
+    | '/promotions/simulate'
     | '/expenses'
     | '/promotions'
     | '/admin/branches/new'
@@ -444,6 +466,7 @@ export interface FileRouteTypes {
     | '/branches/$branchId/sold-out'
     | '/promotions/$promotionId/coupons'
     | '/promotions/$promotionId/edit'
+    | '/promotions/$promotionId/usages'
     | '/admin/branches'
     | '/admin/products'
     | '/promotions/$promotionId'
@@ -471,6 +494,7 @@ export interface FileRouteTypes {
     | '/_app/expenses/$expenseId'
     | '/_app/expenses/summary'
     | '/_app/promotions/new'
+    | '/_app/promotions/simulate'
     | '/_app/expenses/'
     | '/_app/promotions/'
     | '/_app/admin/branches/$id'
@@ -485,6 +509,7 @@ export interface FileRouteTypes {
     | '/_app/branches/$branchId/sold-out'
     | '/_app/promotions/$promotionId/coupons'
     | '/_app/promotions/$promotionId/edit'
+    | '/_app/promotions/$promotionId/usages'
     | '/_app/admin/branches/'
     | '/_app/admin/products/'
     | '/_app/promotions/$promotionId/'
@@ -599,6 +624,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPromotionsNewRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/promotions/simulate': {
+      id: '/_app/promotions/simulate'
+      path: '/promotions/simulate'
+      fullPath: '/promotions/simulate'
+      preLoaderRoute: typeof AppPromotionsSimulateRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/admin/branches/': {
       id: '/_app/admin/branches/'
       path: '/admin/branches'
@@ -702,6 +734,13 @@ declare module '@tanstack/react-router' {
       path: '/promotions/$promotionId/edit'
       fullPath: '/promotions/$promotionId/edit'
       preLoaderRoute: typeof AppPromotionsPromotionIdEditRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/promotions/$promotionId/usages': {
+      id: '/_app/promotions/$promotionId/usages'
+      path: '/promotions/$promotionId/usages'
+      fullPath: '/promotions/$promotionId/usages'
+      preLoaderRoute: typeof AppPromotionsPromotionIdUsagesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/admin/branches/$id/': {
@@ -842,6 +881,7 @@ interface AppRouteChildren {
   AppExpensesExpenseIdRoute: typeof AppExpensesExpenseIdRoute
   AppExpensesSummaryRoute: typeof AppExpensesSummaryRoute
   AppPromotionsNewRoute: typeof AppPromotionsNewRoute
+  AppPromotionsSimulateRoute: typeof AppPromotionsSimulateRoute
   AppExpensesIndexRoute: typeof AppExpensesIndexRoute
   AppPromotionsIndexRoute: typeof AppPromotionsIndexRoute
   AppAdminBranchesIdRoute: typeof AppAdminBranchesIdRouteWithChildren
@@ -856,6 +896,7 @@ interface AppRouteChildren {
   AppBranchesBranchIdSoldOutRoute: typeof AppBranchesBranchIdSoldOutRoute
   AppPromotionsPromotionIdCouponsRoute: typeof AppPromotionsPromotionIdCouponsRoute
   AppPromotionsPromotionIdEditRoute: typeof AppPromotionsPromotionIdEditRoute
+  AppPromotionsPromotionIdUsagesRoute: typeof AppPromotionsPromotionIdUsagesRoute
   AppAdminBranchesIndexRoute: typeof AppAdminBranchesIndexRoute
   AppAdminProductsIndexRoute: typeof AppAdminProductsIndexRoute
   AppPromotionsPromotionIdIndexRoute: typeof AppPromotionsPromotionIdIndexRoute
@@ -874,6 +915,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppExpensesExpenseIdRoute: AppExpensesExpenseIdRoute,
   AppExpensesSummaryRoute: AppExpensesSummaryRoute,
   AppPromotionsNewRoute: AppPromotionsNewRoute,
+  AppPromotionsSimulateRoute: AppPromotionsSimulateRoute,
   AppExpensesIndexRoute: AppExpensesIndexRoute,
   AppPromotionsIndexRoute: AppPromotionsIndexRoute,
   AppAdminBranchesIdRoute: AppAdminBranchesIdRouteWithChildren,
@@ -890,6 +932,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppBranchesBranchIdSoldOutRoute: AppBranchesBranchIdSoldOutRoute,
   AppPromotionsPromotionIdCouponsRoute: AppPromotionsPromotionIdCouponsRoute,
   AppPromotionsPromotionIdEditRoute: AppPromotionsPromotionIdEditRoute,
+  AppPromotionsPromotionIdUsagesRoute: AppPromotionsPromotionIdUsagesRoute,
   AppAdminBranchesIndexRoute: AppAdminBranchesIndexRoute,
   AppAdminProductsIndexRoute: AppAdminProductsIndexRoute,
   AppPromotionsPromotionIdIndexRoute: AppPromotionsPromotionIdIndexRoute,

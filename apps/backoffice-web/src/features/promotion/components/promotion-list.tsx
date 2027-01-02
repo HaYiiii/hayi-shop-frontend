@@ -40,11 +40,16 @@ export function PromotionList({ filters, onFiltersChange }: PromotionListProps) 
       <div className="flex flex-wrap items-center gap-3">
         <h1 className="font-display text-heading-lg text-balance">Khuyến mãi</h1>
         <span className="text-body text-ink-muted">Tự động áp hoặc theo mã coupon</span>
-        {canManage ? (
-          <Button asChild className="ml-auto">
-            <Link to="/promotions/new">Tạo khuyến mãi</Link>
+        <div className="ml-auto flex gap-2">
+          <Button asChild variant="outline">
+            <Link to="/promotions/simulate">Thử áp giỏ hàng</Link>
           </Button>
-        ) : null}
+          {canManage ? (
+            <Button asChild>
+              <Link to="/promotions/new">Tạo khuyến mãi</Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <ChipGroup aria-label="Lọc theo trạng thái">

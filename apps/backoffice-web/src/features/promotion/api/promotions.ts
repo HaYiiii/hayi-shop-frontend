@@ -130,3 +130,40 @@ export function disableCouponCode(api: BackofficeClient, code: CouponCode) {
     }),
   );
 }
+
+export type PromotionUsagePage = Schemas["PromotionUsagePage"];
+export type PromotionUsageEntry = Schemas["PromotionUsageEntry"];
+
+export const usageKeys = {
+  all: (promotionId: string) => [...promotionKeys.all, "usages", promotionId] as const,
+  page: (promotionId: string, page: number) => [...usageKeys.all(promotionId), page] as const,
+};
+
+/**
+ * One page of the consume / restore log, newest first (API 11 §1.2). A MANAGER or STAFF gets only their Branches'
+ * rows, and the page counts only those: the server filters.
+ */
+export function usagesQuery(api: BackofficeClient, promotionId: string, page: number) {
+  return queryOptions({
+    queryKey: usageKeys.page(promotionId, page),
+    queryFn: () =>
+      unwrap(api.GET("/promotions/{promotionId}/usages", { params: { path: { promotionId }, query: { page, size: PAGE_SIZE } } })),
+  });
+}
+
+/**
+ * Gives an Order's use back by hand (`PROMOTION_OVERRIDE` + step-up; the API client asks for the step-up and
+ * retries). Idempotent: already given back → `200` with that entry.
+ */
+export function restoreUsage(api: BackofficeClient, promotionId: string, orderId: string, reason: string) {
+  return unwrap(
+    api.POST("/promotions/{promotionId}/usages/{orderId}/restore", { params: { path: { promotionId, orderId } }, body: { reason } }),
+  );
+}
+
+export type PromotionSimulateRequest = Schemas["PromotionSimulateRequest"];
+
+/** What the running Promotions would take off a basket; consumes nothing (API 11 §1.1, BT4). */
+export function simulatePromotions(api: BackofficeClient, body: PromotionSimulateRequest) {
+  return unwrap(api.POST("/promotions/simulate", { body }));
+}

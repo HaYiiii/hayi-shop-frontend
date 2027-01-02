@@ -67,10 +67,12 @@ describe("Coupon codes (D3o screen 63)", () => {
     expect(screen.getByText("1–3 trong 3 mã")).toBeInTheDocument();
   });
 
-  it("has no tabs for an automatic Promotion", async () => {
+  it("has no codes tab for an automatic Promotion", async () => {
     open("/promotions/pr-1/coupons", { "GET /promotions/pr-1": () => promotionResponse(aPromotion({ activationType: "AUTOMATIC" })) });
     expect(await screen.findByText(/Khuyến mãi này tự áp nên không có mã coupon/)).toBeInTheDocument();
-    expect(screen.queryByRole("navigation", { name: "Phần của khuyến mãi" })).not.toBeInTheDocument();
+    const tabs = screen.getByRole("navigation", { name: "Phần của khuyến mãi" });
+    expect(within(tabs).queryByRole("link", { name: /Mã coupon/ })).not.toBeInTheDocument();
+    expect(within(tabs).getByRole("link", { name: "Lượt dùng" })).toBeInTheDocument();
   });
 
   it("filters by status and pages, through the query and the URL", async () => {
