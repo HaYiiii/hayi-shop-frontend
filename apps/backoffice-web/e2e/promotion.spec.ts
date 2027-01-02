@@ -1,7 +1,7 @@
 import { type Page, expect, test } from "@playwright/test";
 
 /**
- * Khuyến mãi (D3o screens 60–62; FE #208) happy path against a mocked API (no backend): the Owner creates a
+ * Khuyến mãi (D3o screens 60–65; FE #208–#211) happy paths against a mocked API (no backend): the Owner creates a
  * DRAFT, schedules it, then pauses a running one; a used Promotion keeps its money rules read-only.
  * Set SHOTS_DIR to save the screenshots used in the PR.
  */
@@ -12,7 +12,7 @@ const me = {
   displayName: "Ngọc Hà",
   mfaEnrolled: true,
   storeRoles: ["OWNER"],
-  storePermissions: ["BRANCH_VIEW", "CATALOG_VIEW", "PROMOTION_VIEW", "PROMOTION_MANAGE"],
+  storePermissions: ["BRANCH_VIEW", "CATALOG_VIEW", "PROMOTION_VIEW", "PROMOTION_MANAGE", "PROMOTION_OVERRIDE"],
   branches: [],
 };
 
@@ -156,6 +156,30 @@ async function mockApi(page: Page) {
     coupon("BANMOI", { createdAt: "2026-12-18T07:30:00Z" }),
   ];
   sent = [];
+  steppedUp = false;
+  usages = [
+    usage("u-1", { occurredAt: "2026-12-28T05:10:00Z" }),
+    usage("u-2", {
+      occurredAt: "2026-12-27T09:02:00Z",
+      action: "RESTORE",
+      source: "ORDER_CANCEL",
+      restorable: false,
+      order: { orderId: "o-u-3", orderCode: "HY261227K8P2D" },
+      recipientName: "Anh Tuấn",
+      recipientPhoneMasked: "091****845",
+      branch: { branchId: "q3", name: "Quận 3 · Võ Văn Tần" },
+      couponCode: "HAYI10",
+    }),
+    usage("u-3", {
+      occurredAt: "2026-12-27T08:15:00Z",
+      restorable: false,
+      order: { orderId: "o-u-3", orderCode: "HY261227K8P2D" },
+      recipientName: "Anh Tuấn",
+      recipientPhoneMasked: "091****845",
+      branch: { branchId: "q3", name: "Quận 3 · Võ Văn Tần" },
+      couponCode: "HAYI10",
+    }),
+  ];
   await page.route("**/api/backoffice/v1/**", async (route) => {
     const request = route.request();
     const url = new URL(request.url());
@@ -212,6 +236,41 @@ async function mockApi(page: Page) {
       coupons = coupons.map((c) => (c.codeId === off[1] ? { ...c, status: "DISABLED" } : c));
       return route.fulfill({ json: coupons.find((c) => c.codeId === off[1]) });
     }
+    if (key === "GET /promotions/pr-1/usages") {
+      const number = Number(url.searchParams.get("page") ?? 0);
+      const shown = usages.slice(number * 20, number * 20 + 20);
+      return route.fulfill({ json: { items: shown, page: { number, size: 20, totalItems: usages.length, totalPages: Math.ceil(usages.length / 20) } } });
+    }
+    const restore = /^POST \/promotions\/pr-1\/usages\/([^/]+)\/restore$/.exec(key);
+    if (restore) {
+      if (!steppedUp) return route.fulfill({ status: 403, json: { status: 403, code: "STEP_UP_REQUIRED", title: "Step-up" } });
+      const body = request.postDataJSON() as { reason: string };
+      sent.push({ key, body });
+      const used = usages.find((u) => u.order.orderId === restore[1])!;
+      const entry = usage(`r-${restore[1]}`, {
+        ...used,
+        usageId: `r-${restore[1]}`,
+        occurredAt: "2027-01-02T08:40:00Z",
+        action: "RESTORE",
+        source: "MANUAL",
+        restoredBy: { userId: "u-o", name: "Ngọc Hà" },
+        reason: body.reason,
+        restorable: false,
+      });
+      usages = [entry, ...usages.map((u) => (u.usageId === used.usageId ? { ...u, restorable: false } : u))];
+      return route.fulfill({ json: entry });
+    }
+    if (key === "POST /auth/step-up") {
+      steppedUp = true;
+      return route.fulfill({ status: 204 });
+    }
+    if (key === "GET /customers") {
+      return route.fulfill({ json: { items: [{ customerId: "c-my", displayName: "Chị My", phoneMasked: "097****302", phone: null }] } });
+    }
+    if (key === "POST /promotions/simulate") {
+      sent.push({ key, body: request.postDataJSON() });
+      return route.fulfill({ json: simulation });
+    }
     const one = /^(GET|PATCH|POST) \/promotions\/([^/]+)(?:\/(schedule|pause|resume|archive))?$/.exec(key);
     const found = items.find((p) => p.promotionId === one?.[2]);
     if (one && found) {
@@ -224,7 +283,88 @@ async function mockApi(page: Page) {
     }
     return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
   });
+  // The Branch menu the simulator picks items from (public API).
+  await page.route("**/api/public/v1/branches/q1/**", async (route) => {
+    const path = new URL(route.request().url()).pathname.replace(/.*\/branches\/q1/, "");
+    if (path === "/menu") {
+      return route.fulfill({
+        json: {
+          branchId: "q1",
+          evaluatedAt: "2027-01-02T07:00:00Z",
+          collections: [],
+          categories: [
+            {
+              categoryId: "c-milk-tea",
+              name: "Trà sữa",
+              slug: "tra-sua",
+              imageUrl: null,
+              children: [],
+              products: [
+                { productId: "p-pearl", slug: "p-pearl", name: "Trà sữa trân châu", primaryImageUrl: null, fromPrice: 55000, availability: "AVAILABLE", tags: [] },
+                { productId: "p-latte", slug: "p-latte", name: "Matcha Latte", primaryImageUrl: null, fromPrice: 55000, availability: "AVAILABLE", tags: [] },
+              ],
+            },
+          ],
+        },
+      });
+    }
+    const productId = /^\/products\/([^/]+)$/.exec(path)?.[1];
+    if (productId) {
+      return route.fulfill({
+        json: {
+          productId,
+          slug: productId,
+          name: productId === "p-pearl" ? "Trà sữa trân châu" : "Matcha Latte",
+          description: null,
+          images: [],
+          availability: "AVAILABLE",
+          variants: [
+            { variantId: `${productId}-m`, name: "M", price: 55000, isDefault: true, availability: "AVAILABLE" },
+            { variantId: `${productId}-l`, name: "L", price: 65000, isDefault: false, availability: "AVAILABLE" },
+          ],
+          optionGroups: [],
+          sellingSchedule: null,
+        },
+      });
+    }
+    return route.fulfill({ status: 404, json: { status: 404, code: "NOT_FOUND" } });
+  });
 }
+
+function usage(usageId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    usageId,
+    occurredAt: "2026-12-28T05:10:00Z",
+    action: "CONSUME",
+    source: null,
+    discountAmount: 9500,
+    couponCode: "FIRST10",
+    order: { orderId: `o-${usageId}`, orderCode: "HY261228Q4M7T" },
+    recipientName: "Chị My",
+    recipientPhoneMasked: "097****302",
+    branch: { branchId: "q1", name: "Quận 1 · Lê Lợi" },
+    restoredBy: null,
+    reason: null,
+    restorable: true,
+    ...overrides,
+  };
+}
+type Usage = ReturnType<typeof usage>;
+let usages: Usage[];
+let steppedUp: boolean;
+
+const simulation = {
+  lines: [
+    { index: 0, productId: "p-pearl", quantity: 2, unitPrice: 65000, grossLineTotal: 130000, productDiscountAmount: 19500, orderDiscountAllocated: 11050, netLineTotal: 99450, issues: [] },
+    { index: 1, productId: "p-latte", quantity: 1, unitPrice: 55000, grossLineTotal: 55000, productDiscountAmount: 0, orderDiscountAllocated: 5500, netLineTotal: 49500, issues: [] },
+  ],
+  appliedPromotions: [
+    { promotionId: "pr-2", name: "Trà sữa sáng −15%", scope: "CATEGORY", amount: 19500, viaCoupon: false },
+    { promotionId: "pr-1", name: "Giảm 10% đơn đầu", scope: "ORDER", amount: 16550, viaCoupon: true },
+  ],
+  coupon: { code: "FIRST10", status: "APPLIED", reason: null },
+  totals: { grossProductSubtotal: 185000, productDiscountTotal: 19500, orderDiscountTotal: 16550, total: 148950 },
+};
 
 async function shot(page: Page, name: string) {
   if (!process.env.SHOTS_DIR) return;
@@ -389,4 +529,72 @@ test("Owner discounts a category, leaves a product out, and reads it back by nam
   await expect(rules).toContainText("Danh mục: Trà (gồm danh mục con) · trừ Trà sữa trân châu");
   await expect(rules).toContainText("Thời gian đặt đơn");
   await shot(page, "218-detail");
+});
+
+test("Owner reads the usage log, gives a use back, and simulates a basket (FE #211)", async ({ page }) => {
+  await page.goto("/promotions/pr-1");
+  await page.getByRole("link", { name: "Lượt dùng" }).click();
+  const log = page.getByRole("table", { name: "Nhật ký dùng và trả lại lượt, mới nhất trước" });
+  await expect(log).toBeVisible();
+  await expect(page.getByText("1–3 trong 3 dòng")).toBeVisible();
+  await expect(log.getByRole("row", { name: /HY261227K8P2D.*Trả lại · đơn huỷ/ })).toBeVisible();
+  await shot(page, "211-usages");
+
+  await page.getByRole("button", { name: "Trả lại lượt của đơn HY261228Q4M7T" }).click();
+  const dialog = page.getByRole("dialog", { name: "Trả lại lượt cho đơn HY261228Q4M7T?" });
+  await dialog.getByRole("button", { name: "Trả lại lượt" }).click();
+  await expect(dialog.getByText("Ghi lý do trả lại lượt.")).toBeVisible();
+  await dialog.getByLabel("Lý do (bắt buộc)").fill("Khách khiếu nại, món làm sai");
+  await shot(page, "211-restore");
+  await dialog.getByRole("button", { name: "Trả lại lượt" }).click();
+  await page.getByLabel("Mã từ ứng dụng xác thực").fill("482913");
+  await page.getByRole("button", { name: "Xác thực và tiếp tục" }).click();
+  await expect(page.getByText("Đã trả lại lượt của đơn HY261228Q4M7T. Khách dùng lại được mã; đơn giữ nguyên mức giảm.")).toBeVisible();
+  await expect(log.getByRole("row", { name: /Trả lại tay.*Ngọc Hà · “Khách khiếu nại, món làm sai”/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Trả lại lượt của đơn/ })).toHaveCount(0);
+  await shot(page, "211-restored");
+
+  await page.goto("/promotions");
+  await page.getByRole("link", { name: "Thử áp giỏ hàng" }).click();
+  await expect(page.getByText("Nhập giỏ hàng rồi bấm “Tính thử”.")).toBeVisible();
+  await page.getByRole("combobox", { name: "Chi nhánh" }).selectOption("q1");
+  await page.getByLabel("Ngày lấy").fill("2027-01-04");
+  await page.getByLabel("Giờ lấy").fill("08:30");
+  const search = page.getByRole("searchbox", { name: "Tìm món" });
+  await search.fill("trân châu");
+  await page.getByRole("button", { name: /Trà sữa trân châu/ }).click();
+  const pearl = page.getByRole("group", { name: "Chọn Trà sữa trân châu" });
+  await pearl.getByRole("radio", { name: /^L/ }).check();
+  await pearl.getByRole("spinbutton", { name: "Số lượng" }).fill("2");
+  await pearl.getByRole("button", { name: "Thêm vào đơn" }).click();
+  await search.fill("matcha");
+  await page.getByRole("button", { name: /Matcha Latte/ }).click();
+  await page.getByRole("group", { name: "Chọn Matcha Latte" }).getByRole("button", { name: "Thêm vào đơn" }).click();
+  await page.getByRole("textbox", { name: "Khách (tuỳ chọn)" }).fill("0971234302");
+  await page.getByRole("textbox", { name: "Mã coupon (tuỳ chọn)" }).fill("FIRST10");
+  await page.getByRole("button", { name: "Tính thử" }).click();
+
+  const result = page.getByRole("region", { name: "Kết quả" });
+  await expect(result.getByRole("link", { name: "Giảm 10% đơn đầu" })).toBeVisible();
+  await expect(result.getByRole("row", { name: /2 × Trà sữa trân châu · Size L/ })).toContainText("99.450");
+  await expect(result.getByText("148.950 ₫")).toBeVisible();
+  await shot(page, "211-simulate");
+
+  expect(sent.map((s) => [s.key, s.body])).toEqual([
+    ["POST /promotions/pr-1/usages/o-u-1/restore", { reason: "Khách khiếu nại, món làm sai" }],
+    [
+      "POST /promotions/simulate",
+      {
+        branchId: "q1",
+        lines: [
+          { productId: "p-pearl", variantId: "p-pearl-l", optionItemIds: [], quantity: 2 },
+          { productId: "p-latte", variantId: "p-latte-m", optionItemIds: [], quantity: 1 },
+        ],
+        fulfillment: { type: "PICKUP", requestedDate: "2027-01-04", slotStart: "08:30" },
+        orderType: "INDIVIDUAL",
+        couponCode: "FIRST10",
+        customerId: "c-my",
+      },
+    ],
+  ]);
 });

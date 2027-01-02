@@ -124,7 +124,7 @@ export function PromotionSimulate() {
         <h1 className="font-display text-heading-lg text-balance">Thử áp giỏ hàng</h1>
         <p className="text-body text-ink-muted">Xem giỏ hàng giả định được giảm thế nào. Không tạo đơn, không trừ lượt.</p>
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-4 min-[1400px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Card aria-labelledby="sim-form-title" role="region">
           <h2 id="sim-form-title" className="text-heading-sm">
             Giỏ hàng giả định
