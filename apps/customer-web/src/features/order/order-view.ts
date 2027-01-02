@@ -19,6 +19,8 @@ export type PlaceError =
   | { kind: "PRICING_ACK_REQUIRED"; pricing: CheckoutPreview }
   /** Something blocks the order now (sold out, slot full or past cutoff …). */
   | { kind: "CHECKOUT_BLOCKED"; issues: CheckoutIssue[]; pricing: CheckoutPreview | null }
+  /** A coupon or promotion was used up since the preview; nothing consumed (API 03 §3): order without it. */
+  | { kind: "PROMOTION_USAGE_EXHAUSTED" }
   /** The service did not answer (or a twin request is still running): try again with the same key. */
   | { kind: "RETRY" }
   | { kind: "OTHER"; code: string };
@@ -35,6 +37,8 @@ export function placeError(error: unknown): PlaceError {
       return pricing ? { kind: "PRICING_ACK_REQUIRED", pricing } : { kind: "CART_CHANGED" };
     case "CHECKOUT_BLOCKED":
       return { kind: "CHECKOUT_BLOCKED", issues: Array.isArray(error.problem.issues) ? (error.problem.issues as CheckoutIssue[]) : [], pricing };
+    case "PROMOTION_USAGE_EXHAUSTED":
+      return { kind: "PROMOTION_USAGE_EXHAUSTED" };
     case "IDEMPOTENCY_IN_PROGRESS":
       return { kind: "RETRY" };
     default:

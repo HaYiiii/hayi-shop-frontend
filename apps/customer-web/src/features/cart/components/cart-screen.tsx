@@ -8,6 +8,8 @@ import { priceErrorText } from "../cart-view";
 import { MAX_QUANTITY } from "../local-cart";
 import { usePickupAt } from "../../fulfillment/use-pickup-choice";
 import { type CartItemView, type CartView, useCart } from "../use-cart";
+import { useCartCoupon } from "../use-cart-coupon";
+import { CouponChip, CouponEntry } from "./coupon";
 
 interface CartScreenProps {
   branchId: string;
@@ -104,6 +106,8 @@ export function CartScreen({ branchId, branchCode, branchName, earliestPickupAt 
               </p>
             ) : null}
 
+            {cart.source === "server" ? <CartCoupon branchId={branchId} code={cart.couponCode} /> : null}
+
             <Card aria-label="Tạm tính" role="region" className="gap-2">
               {cart.loadError ? (
                 <div role="alert" className="grid justify-items-start gap-2">
@@ -120,7 +124,9 @@ export function CartScreen({ branchId, branchCode, branchName, earliestPickupAt 
                   </dd>
                 </dl>
               )}
-              <p className="text-caption text-ink-muted">Giá được kiểm tra lại khi đặt đơn. Nếu có thay đổi, bạn sẽ thấy trước khi xác nhận.</p>
+              <p className="text-caption text-ink-muted">
+                Giảm giá và tổng tiền hiện ở bước đặt đơn. Giá được kiểm tra lại khi đặt; nếu có thay đổi, bạn sẽ thấy trước khi xác nhận.
+              </p>
             </Card>
           </>
         )}
@@ -128,6 +134,35 @@ export function CartScreen({ branchId, branchCode, branchName, earliestPickupAt 
 
       {cart.ready && cart.items.length > 0 ? <ContinueBar cart={cart} cartHref={cartHref} /> : null}
     </div>
+  );
+}
+
+/**
+ * D3o 4c: the account cart's one coupon. The cart only holds the code (Decision BT3): a wrong format shows here,
+ * whether it applies shows at checkout.
+ */
+function CartCoupon({ branchId, code }: { branchId: string; code: string | null }) {
+  const coupon = useCartCoupon(branchId);
+  return (
+    <Card role="region" aria-labelledby="h-coupon" className="gap-2.5">
+      <h2 id="h-coupon" className="text-body-lg font-semibold">
+        Mã giảm giá
+      </h2>
+      {code ? (
+        <>
+          <CouponChip code={code} state="đã gắn vào giỏ" onRemove={() => void coupon.remove().catch(() => undefined)} removing={coupon.removing} />
+          <p className="text-caption text-ink-muted">Mã được kiểm tra ở bước đặt đơn. Nếu chưa áp được, bạn vẫn đặt đơn bình thường.</p>
+          {coupon.error ? (
+            <p role="alert" className="text-caption font-medium text-danger">
+              {coupon.error}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <CouponEntry onApply={coupon.attach} busy={coupon.busy} error={coupon.error} />
+      )}
+      <p className="text-caption text-ink-muted">Mỗi đơn dùng một mã. Khuyến mãi tự động (nếu có) được áp thêm, không cần nhập.</p>
+    </Card>
   );
 }
 

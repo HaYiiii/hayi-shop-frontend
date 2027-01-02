@@ -60,6 +60,8 @@ export interface CartView {
   subtotal: number | null;
   /** Lines with a BLOCKING issue. */
   blocked: number;
+  /** The coupon the account's cart holds (Decision BT3); a device cart holds none. */
+  couponCode: string | null;
   /** Loading or pricing the cart failed (Problem `code` on it). */
   loadError: unknown;
   loading: boolean;
@@ -227,6 +229,7 @@ export function useCart(branchId: string, at?: string): CartView {
       pricedItems: items.filter((i) => i.lineTotal != null).reduce((n, i) => n + i.quantity, 0),
       subtotal: cart?.provisionalSubtotal ?? null,
       blocked: items.filter((i) => i.problem !== null).length,
+      couponCode: cart?.couponCode ?? null,
       loadError: server.error,
       loading: server.isFetching || mergeStatus === "pending",
       retry: () => void server.refetch(),
@@ -245,6 +248,7 @@ export function useCart(branchId: string, at?: string): CartView {
     pricedItems: summary.pricedItems,
     subtotal: summary.subtotal,
     blocked: summary.blocked,
+    couponCode: null,
     loadError: resolve.error,
     loading: resolve.isFetching,
     retry: () => void resolve.refetch(),

@@ -58,3 +58,16 @@ export function removeCartItem(api: CustomerClient, branchId: string, cartItemId
 export function mergeGuestCart(api: CustomerClient, branchId: string, lines: CartMergeLine[], at?: string) {
   return unwrap(api.POST("/branches/{branchId}/cart/merge", { params: { path: { branchId } }, body: { lines, ...(at && { at }) } }));
 }
+
+/**
+ * `PUT …/cart/coupon`: holds the code as the Cart's one coupon, upper case (Decision BT3). Only the format is checked
+ * (`400 VALIDATION_FAILED`); whether it applies shows in the checkout preview.
+ */
+export function attachCartCoupon(api: CustomerClient, branchId: string, couponCode: string) {
+  return unwrap(api.PUT("/branches/{branchId}/cart/coupon", { params: { path: { branchId } }, body: { couponCode } }));
+}
+
+/** `DELETE …/cart/coupon`: the Cart without its coupon. */
+export function removeCartCoupon(api: CustomerClient, branchId: string) {
+  return unwrap(api.DELETE("/branches/{branchId}/cart/coupon", { params: { path: { branchId } } }));
+}

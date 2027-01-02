@@ -1,6 +1,7 @@
 "use client";
 
 import { formatVnd } from "@hayi/domain-utils";
+import { Fragment } from "react";
 import { Button, Card, Skeleton, SkeletonGroup, StatusBadge, buttonVariants, cn, focusRing } from "@hayi/ui";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -127,6 +128,8 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
   // the order goes on, the server's `outstandingAmount` (a refund never raises it: Decision BL1, API 05 §1).
   const moneyBack = (cancelled && order.payment.paidAmount > 0) || order.payment.refundedAmount > 0;
   const steps = orderSteps(order.status, order.timeline, payment && pay && order.status !== "CANCELLED" ? payStep(pay, payment, tz) : null);
+  // D3o 7f: the discounts kept on the order as placed.
+  const discounted = order.discounts.length > 0;
   return (
     <>
       {placed && order.status === "PENDING" ? (
@@ -212,13 +215,63 @@ function OrderDetails({ order, placed, payment }: { order: OrderDetail; placed: 
             <li key={item.orderItemId} className="text-body font-medium break-words">
               {`${item.quantity} × ${item.productName}`}
               <span className="text-ink-muted">{[item.variantName, ...item.options.map((o) => o.optionItemName)].filter(Boolean).map((t) => ` · ${t}`).join("")}</span>
+              {discounted ? <ItemDiscount item={item} /> : null}
             </li>
           ))}
         </ul>
       </Card>
 
+      {discounted ? <OrderMoney order={order} /> : null}
+
       <CancelOrder order={order} />
     </>
+  );
+}
+
+/** D3o 7f: what came off this item (server amounts), and what it costs now. */
+function ItemDiscount({ item }: { item: OrderDetail["items"][number] }) {
+  const parts = [
+    item.productDiscountAmount > 0 ? `Giảm theo món −${formatVnd(item.productDiscountAmount)}` : null,
+    item.orderDiscountAllocated > 0 ? `phần giảm đơn −${formatVnd(item.orderDiscountAllocated)}` : null,
+  ].filter(Boolean);
+  return (
+    <span className="mt-0.5 flex justify-between gap-3 text-caption font-normal">
+      <span className={parts.length > 0 ? "text-matcha-700" : "text-ink-muted"}>{parts.length > 0 ? parts.join(" · ") : "Không giảm"}</span>
+      <span className="tabular-nums">
+        {item.netLineTotal !== item.grossLineTotal ? (
+          <s className="mr-1.5 text-ink-muted">
+            <span className="sr-only">Giá gốc </span>
+            {formatVnd(item.grossLineTotal)}
+          </s>
+        ) : null}
+        {formatVnd(item.netLineTotal)}
+      </span>
+    </span>
+  );
+}
+
+/** D3o 7f "Tiền đơn": the items, each discount as placed, and the total (all server amounts). */
+function OrderMoney({ order }: { order: OrderDetail }) {
+  const count = order.items.reduce((n, i) => n + i.quantity, 0);
+  return (
+    <Card role="region" aria-labelledby="h-order-money" className="gap-2">
+      <h2 id="h-order-money" className="text-body-lg font-semibold">
+        Tiền đơn
+      </h2>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-body">
+        <dt className="text-ink-muted">{`Tiền món (${count} món)`}</dt>
+        <dd className="text-right tabular-nums">{formatVnd(order.totals.grossProductSubtotal)}</dd>
+        {order.discounts.map((d, i) => (
+          <Fragment key={`${d.promotionName}-${i}`}>
+            <dt className="min-w-0 break-words">{d.promotionName}</dt>
+            <dd className="text-right font-medium text-matcha-700 tabular-nums">{`−${formatVnd(d.amount)}`}</dd>
+          </Fragment>
+        ))}
+        <dt className="font-semibold">Tổng</dt>
+        <dd className="text-right font-semibold tabular-nums">{formatVnd(order.totals.grandTotal)}</dd>
+      </dl>
+      <p className="text-caption text-ink-muted">Mức giảm được giữ đúng như lúc đặt, kể cả khi khuyến mãi đổi hoặc kết thúc sau đó.</p>
+    </Card>
   );
 }
 

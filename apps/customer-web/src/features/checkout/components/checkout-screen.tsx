@@ -2,17 +2,19 @@
 
 import { ApiError } from "@hayi/api-client";
 import { formatVnd } from "@hayi/domain-utils";
-import { Button, Card, Chip, Field, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
+import { Button, Card, Chip, Field, Sheet, Skeleton, SkeletonGroup, buttonVariants, cn, focusRing } from "@hayi/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CreateOrderRequest } from "../../order/api/orders";
 import { type PlaceError, placeError } from "../../order/order-view";
 import { usePlaceOrder } from "../../order/use-place-order";
 import { errorCode } from "../../../lib/customer-api";
 import { usePublicApi } from "../../../lib/public-query";
+import { CouponChip, CouponEntry } from "../../cart/components/coupon";
 import { type CartView, useCart } from "../../cart/use-cart";
+import { useCartCoupon } from "../../cart/use-cart-coupon";
 import { pickupSlotsQuery } from "../../fulfillment/api/slots";
 import {
   type CheckoutPreview,
@@ -22,11 +24,15 @@ import {
   type PickupSlots,
   bookable,
   checkoutNotes,
+  couponNote,
   dayLabel,
+  discountRows,
   dayPhrase,
   firstOpenSlot,
   hasDiscount,
   paymentText,
+  savedTotal,
+  totalRise,
 } from "../checkout-view";
 import { type PaymentOption, type Prepayment, prepayment, qrOptionNote } from "../../payment/payment-view";
 import { stillBookable } from "../../fulfillment/pickup-choice";
@@ -123,8 +129,19 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   const pickup = fullSlot ?? (slots.data ? (saved && stillBookable(slots.data, saved) ? saved : firstOpenSlot(slots.data)) : null);
   // The time chosen earlier is no longer open (full, past): say so rather than switching silently.
   const moved = !fullSlot && saved && slots.data && pickup && !stillBookable(slots.data, saved) ? saved : null;
-  const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient });
+  const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient, couponCode: cart.couponCode });
   const { preview } = checkout;
+  const coupon = useCartCoupon(branchId);
+  // PROMOTION_USAGE_EXHAUSTED at Create Order (API 03 §3): any Promotion may have run out (an automatic one's limit,
+  // a first-order race), not only the coupon. `usedUp` is the coupon that applied in the order sent (`null`: none).
+  // The sheet (D3o 5e) opens only once the new preview shows that very coupon no longer applies.
+  const [usedUp, setUsedUp] = useState<{ code: string | null } | null>(null);
+  const couponRanOut =
+    usedUp?.code != null && !checkout.loading && preview?.coupon?.status === "NOT_APPLIED" && preview.coupon.code === usedUp.code
+      ? usedUp.code
+      : null;
+  // A ref: it only says what to do when the next preview arrives (the button waits on the removal and the preview).
+  const withoutCoupon = useRef<{ atMost: number | null } | null>(null);
 
   // "Đặt đơn" (FE #93, API 03 §3, D3h 5b).
   const router = useRouter();
@@ -133,7 +150,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   const failure = placing.error ? placeError(placing.error) : null;
   const { reset: resetPlacing } = placing;
   // A refusal is about the request that was sent: it goes once the pickup time, payment or recipient changes.
-  useEffect(() => resetPlacing(), [pickup?.date, pickup?.slotStart, paymentMethod, recipient, resetPlacing]);
+  useEffect(() => resetPlacing(), [pickup?.date, pickup?.slotStart, paymentMethod, recipient, cart.couponCode, resetPlacing]);
   // The server's answer to a refusal: the new preview (prices, issues) or a fresh look at slots and the cart.
   const { replace, retry: refreshPreview } = checkout;
   useEffect(() => {
@@ -146,6 +163,9 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
     } else if (failure.kind === "SLOT_FULL") {
       // The slots again, so the one that filled up shows "đầy".
       void slots.refetch();
+    } else if (failure.kind === "PROMOTION_USAGE_EXHAUSTED") {
+      // Price the order again: the new preview says the total without the used-up coupon.
+      refreshPreview();
     }
     // `failure` is a new object each render; the error itself is what changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -160,8 +180,12 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       paymentMethod,
       ...(recipient && { recipient }),
       ...(preview.pricingResult === "REQUIRES_ACKNOWLEDGMENT" && { acknowledgedFingerprint: preview.fingerprint }),
+      // The total on screen: a higher one refuses the order with the new pricing (Decision BU8). The coupon is the
+      // cart's (BT1).
+      expectedGrandTotal: preview.totals.grandTotal,
     };
     const sentSlot = pickup;
+    const sentCoupon = preview.coupon?.status === "APPLIED" ? preview.coupon.code : null;
     placing.place(
       body,
       (placed) => {
@@ -173,9 +197,28 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       },
       (error) => {
         // Keep the slot that filled up as the choice (it will show "đầy"), until the customer picks another.
-        if (placeError(error).kind === "SLOT_FULL") setFullSlot(sentSlot);
+        const kind = placeError(error).kind;
+        if (kind === "SLOT_FULL") setFullSlot(sentSlot);
+        else if (kind === "PROMOTION_USAGE_EXHAUSTED") setUsedUp({ code: sentCoupon });
       },
     );
+  }
+  // "Đặt không dùng mã": once the cart's coupon is off and the order priced again, place it, unless it now costs
+  // more than the sheet said (then the customer looks again).
+  useEffect(() => {
+    const intent = withoutCoupon.current;
+    if (!intent || !preview || preview.coupon !== null || checkout.loading) return;
+    withoutCoupon.current = null;
+    if (intent.atMost === null || preview.totals.grandTotal <= intent.atMost) order();
+    // `order` reads the current preview; this runs when that preview arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preview, checkout.loading]);
+  function orderWithoutCoupon(atMost: number | null) {
+    setUsedUp(null);
+    withoutCoupon.current = { atMost };
+    coupon.remove().catch(() => {
+      withoutCoupon.current = null;
+    });
   }
   function reviewAgain() {
     resetPlacing();
@@ -188,6 +231,11 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
     [cart.items],
   );
   const notes = preview ? checkoutNotes(preview, names) : null;
+  // A higher total to agree to: a coupon lost since the last preview (BT2), or a Create Order refused (BU8).
+  // A lost coupon compares with the total while it applied; anything else with the preview shown before.
+  const couponLost = preview?.coupon?.status === "NOT_APPLIED" && checkout.appliedTotal !== null;
+  const shownTotal = couponLost ? checkout.appliedTotal : (checkout.before?.totals.grandTotal ?? null);
+  const rise = preview ? totalRise(preview, shownTotal) : null;
   // The QR option chosen (D3j screen 5c): what to transfer right after placing, from the server's numbers.
   const qrOption = paymentMethod === "MANUAL_QR_TRANSFER" ? preview?.availablePaymentMethods.find((o) => o.method === paymentMethod) : undefined;
   const qr = preview && qrOption ? prepayment(qrOption, preview.totals.grandTotal) : null;
@@ -196,11 +244,29 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   return (
     <>
       <main className="grid content-start gap-3 px-4 py-3 pb-48">
-        {failure ? <PlaceFailure failure={failure} onReview={reviewAgain} /> : null}
+        {failure ? <PlaceFailure failure={failure} couponRanOut={couponRanOut} onReview={reviewAgain} /> : null}
         {moved && pickup ? (
           <p role="status" className="rounded-md bg-info-soft px-3 py-2 text-body">
             {`Giờ lấy ${moved.slotStart} ${dayPhrase(moved.date)} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayPhrase(pickup.date)}.`}
           </p>
+        ) : null}
+        {/* On top (D3o 5e): ordering waits on this agreement. */}
+        {notes && (notes.acknowledge.length > 0 || rise) ? (
+          <div role="alert" className="grid gap-2 rounded-md bg-warning-soft p-3 text-body font-medium text-warning">
+            {[...(rise ? [rise] : []), ...notes.acknowledge].map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+            <label className="flex min-h-8 items-center gap-2.5 text-ink">
+              <input
+                type="checkbox"
+                name="acceptPriceChange"
+                checked={checkout.agreed}
+                onChange={(e) => checkout.agree(e.target.checked)}
+                className="size-5 accent-matcha-700"
+              />
+              {rise ? "Tôi đồng ý đặt với tổng mới" : "Tôi đồng ý với giá mới"}
+            </label>
+          </div>
         ) : null}
         <PickupCard
           branchName={branchName}
@@ -216,23 +282,9 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         <PaymentCard options={preview?.availablePaymentMethods ?? null} chosen={paymentMethod} loading={checkout.loading} onChoose={setPaymentMethod} />
         {preview && qr ? <PrepaymentCard grandTotal={preview.totals.grandTotal} prepay={qr} /> : null}
 
-        {notes && notes.acknowledge.length > 0 ? (
-          <div role="alert" className="grid gap-2 rounded-md bg-warning-soft p-3 text-body font-medium text-warning">
-            {notes.acknowledge.map((text) => (
-              <p key={text}>{text}</p>
-            ))}
-            <label className="flex min-h-8 items-center gap-2.5 text-ink">
-              <input
-                type="checkbox"
-                name="acceptPriceChange"
-                checked={checkout.agreed}
-                onChange={(e) => checkout.agree(e.target.checked)}
-                className="size-5 accent-matcha-700"
-              />
-              Tôi đồng ý với giá mới
-            </label>
-          </div>
-        ) : null}
+        <CheckoutCoupon code={cart.couponCode} preview={preview} coupon={coupon} />
+        {preview && (hasDiscount(preview) || preview.coupon) ? <MoneyCard preview={preview} itemCount={cart.itemCount} /> : null}
+
         {notes && notes.blocking.length > 0 ? (
           <div role="alert" className="grid justify-items-start gap-2 rounded-md bg-danger-soft p-3 text-body text-danger">
             <p className="font-semibold">Đơn chưa đặt được:</p>
@@ -265,10 +317,20 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         ) : null}
       </main>
 
+      <UsedUpSheet
+        code={couponRanOut}
+        total={couponRanOut && preview ? preview.totals.grandTotal : null}
+        before={checkout.appliedTotal}
+        cartHref={cartHref}
+        onOrder={orderWithoutCoupon}
+        onClose={() => setUsedUp(null)}
+      />
+
       <OrderBar
         preview={preview}
         loading={checkout.loading}
-        canOrder={checkout.canOrder && !checkout.loading && !fullSlot}
+        canOrder={checkout.canOrder && !checkout.loading && !fullSlot && !coupon.busy}
+        ackNeeded={preview?.pricingResult === "REQUIRES_ACKNOWLEDGMENT" && !checkout.agreed}
         slotFull={fullSlot !== null}
         placing={placing.placing}
         retry={failure?.kind === "RETRY"}
@@ -518,7 +580,7 @@ function RecipientCard({ current, chosen, invalid, onChange }: RecipientCardProp
  * Why the order was not created (D3h screen 5b). The details that need acting on (new prices to agree to, blocking
  * issues, the slot that filled up) show in the cards below, from the server's new preview and slots.
  */
-function PlaceFailure({ failure, onReview }: { failure: PlaceError; onReview: () => void }) {
+function PlaceFailure({ failure, couponRanOut, onReview }: { failure: PlaceError; couponRanOut: string | null; onReview: () => void }) {
   const box = "grid justify-items-start gap-2 rounded-md p-3 text-body";
   switch (failure.kind) {
     case "SLOT_FULL":
@@ -552,6 +614,14 @@ function PlaceFailure({ failure, onReview }: { failure: PlaceError; onReview: ()
           <p>Xem lý do bên dưới, sửa rồi đặt lại.</p>
         </div>
       );
+    case "PROMOTION_USAGE_EXHAUSTED":
+      return (
+        <div role="alert" className={cn(box, "bg-warning-soft")}>
+          {/* The coupon, or another Promotion (an automatic one's limit): the new preview says which (API 03 §3). */}
+          <p className="font-semibold">{couponRanOut ? `Mã ${couponRanOut} vừa hết lượt dùng` : "Một khuyến mãi vừa hết lượt dùng"}</p>
+          <p>{couponRanOut ? "Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại, hoặc bỏ mã." : "Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại."}</p>
+        </div>
+      );
     case "RETRY":
       return (
         <div role="alert" className={cn(box, "bg-sunken")}>
@@ -573,6 +643,8 @@ interface OrderBarProps {
   loading: boolean;
   /** The preview allows ordering (`VALID`, or a price increase agreed to). */
   canOrder: boolean;
+  /** A new total waits for the customer's agreement (D3o 5e foot note). */
+  ackNeeded: boolean;
   placing: boolean;
   /** The last attempt did not reach the server: "Thử lại" sends the same request (same key, one order). */
   retry: boolean;
@@ -584,29 +656,165 @@ interface OrderBarProps {
 }
 
 /** Total from the server, and "Đặt đơn" (API 03 §3). */
-function OrderBar({ preview, loading, canOrder, placing, retry, slotFull, qr, onOrder }: OrderBarProps) {
-  const discount = preview && hasDiscount(preview) ? preview.totals.productDiscountTotal + preview.totals.orderDiscountTotal : 0;
+function OrderBar({ preview, loading, canOrder, ackNeeded, placing, retry, slotFull, qr, onOrder }: OrderBarProps) {
+  const saved = preview ? savedTotal(preview) : 0;
   return (
     <div className="fixed inset-x-0 bottom-0 border-t border-line bg-paper px-4 pt-3 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
       <div className="mx-auto grid max-w-content gap-1.5">
-        {preview && discount > 0 ? (
-          <dl className="grid grid-cols-[1fr_auto] gap-x-3 text-body text-ink-muted">
-            <dt>Tạm tính</dt>
-            <dd className="text-right tabular-nums">{formatVnd(preview.totals.grossProductSubtotal)}</dd>
-            <dt>Khuyến mãi</dt>
-            <dd className="text-right tabular-nums">{`−${formatVnd(discount)}`}</dd>
-          </dl>
-        ) : null}
-        <div className="flex justify-between text-body-lg font-semibold">
+        <div className="flex items-baseline justify-between gap-3 text-body-lg font-semibold">
           <span>{qr ? "Chuyển ngay" : "Tổng cộng"}</span>
-          <span className="tabular-nums" aria-busy={loading || undefined}>
-            {qr ? formatVnd(qr.now) : preview ? formatVnd(preview.totals.grandTotal) : "…"}
+          <span className="flex items-baseline gap-2" aria-busy={loading || undefined}>
+            {preview && saved > 0 && !qr ? (
+              <s className="text-body font-normal text-ink-muted tabular-nums">
+                <span className="sr-only">Giá gốc </span>
+                {formatVnd(preview.totals.grossProductSubtotal + preview.totals.deliveryFee)}
+              </s>
+            ) : null}
+            <span className="tabular-nums">{qr ? formatVnd(qr.now) : preview ? formatVnd(preview.totals.grandTotal) : "…"}</span>
           </span>
         </div>
+        {preview && saved > 0 ? <p className="text-right text-caption font-medium text-matcha-700">{`Bạn tiết kiệm ${formatVnd(saved)}`}</p> : null}
         <Button block density="touch" disabled={!canOrder} busy={placing} onClick={onOrder}>
           {placing ? "Đang đặt đơn…" : slotFull ? "Chọn giờ khác" : retry ? "Thử lại" : qr ? "Đặt đơn và lấy mã QR" : "Đặt đơn"}
         </Button>
+        {ackNeeded && !placing ? <p className="text-center text-caption text-ink-muted">Đánh dấu đồng ý với tổng mới để đặt đơn.</p> : null}
       </div>
     </div>
+  );
+}
+
+interface CheckoutCouponProps {
+  /** The cart's coupon. */
+  code: string | null;
+  preview: CheckoutPreview | undefined;
+  coupon: ReturnType<typeof useCartCoupon>;
+}
+
+/**
+ * D3o 5d: the cart's coupon as the preview priced it: applied, or why not (INFO, the order can still be placed).
+ * "Đổi mã" and "Bỏ" change the cart's coupon; the preview follows.
+ */
+function CheckoutCoupon({ code, preview, coupon }: CheckoutCouponProps) {
+  const [changing, setChanging] = useState(false);
+  // The preview for this very code (the cart keeps it upper case).
+  const priced = preview?.coupon && code && preview.coupon.code === code.toUpperCase() ? preview.coupon : null;
+  // A coupon lost after it applied needs agreement (BT2): the alert on top says so, not "you can still order".
+  const lost = preview?.issues.some((i) => i.code.startsWith("COUPON_") && i.severity === "ACK_REQUIRED") ?? false;
+  const note = priced && !lost ? couponNote(priced) : null;
+  return (
+    <Card role="region" aria-labelledby="h-coupon" className="gap-2.5">
+      <h2 id="h-coupon" className="text-body-lg font-semibold">
+        Mã giảm giá
+      </h2>
+      {code && !changing ? (
+        <>
+          <CouponChip
+            code={priced?.code ?? code}
+            state={!priced ? "đang kiểm tra…" : priced.status === "APPLIED" ? "đã áp" : "chưa áp được"}
+            off={priced?.status === "NOT_APPLIED"}
+            onChange={() => {
+              coupon.reset();
+              setChanging(true);
+            }}
+            onRemove={() => void coupon.remove().catch(() => undefined)}
+            removing={coupon.removing}
+          />
+          {note ? (
+            <p role="status" className="rounded-md bg-info-soft px-3 py-2 text-body">
+              {note}
+            </p>
+          ) : null}
+          {coupon.error ? (
+            <p role="alert" className="text-caption font-medium text-danger">
+              {coupon.error}
+            </p>
+          ) : null}
+        </>
+      ) : (
+        <CouponEntry
+          onApply={(next) => coupon.attach(next).then(() => setChanging(false))}
+          busy={coupon.busy}
+          error={coupon.error}
+        >
+          {changing ? (
+            <Button variant="ghost" density="compact" className="justify-self-start" onClick={() => setChanging(false)}>
+              Giữ mã cũ
+            </Button>
+          ) : null}
+        </CouponEntry>
+      )}
+    </Card>
+  );
+}
+
+/** D3o 5d "Tiền đơn": the items, each promotion taken off, as the server priced them. */
+function MoneyCard({ preview, itemCount }: { preview: CheckoutPreview; itemCount: number }) {
+  const lostCode = preview.coupon?.status === "NOT_APPLIED" ? preview.coupon.code : null;
+  return (
+    <Card role="region" aria-labelledby="h-money" className="gap-2">
+      <h2 id="h-money" className="text-body-lg font-semibold">
+        Tiền đơn
+      </h2>
+      <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-body">
+        <dt className="text-ink-muted">{`Tiền món (${itemCount} món)`}</dt>
+        <dd className="text-right tabular-nums">{formatVnd(preview.totals.grossProductSubtotal)}</dd>
+        {discountRows(preview).map((row) => (
+          <Fragment key={row.key}>
+            <dt className="min-w-0 break-words">
+              {row.name} <span className="text-ink-muted">{`· ${row.source}`}</span>
+            </dt>
+            <dd className="text-right font-medium text-matcha-700 tabular-nums">{`−${formatVnd(row.amount)}`}</dd>
+          </Fragment>
+        ))}
+        {lostCode ? (
+          <>
+            <dt className="text-ink-muted">
+              <s>{`Giảm theo mã ${lostCode}`}</s>
+            </dt>
+            <dd className="text-right text-ink-muted">không áp</dd>
+          </>
+        ) : null}
+      </dl>
+      <p className="text-caption text-ink-muted">Giảm theo món tính trước, rồi tới giảm cả đơn. Số tiền do tiệm tính và kiểm tra lại khi đặt.</p>
+    </Card>
+  );
+}
+
+interface UsedUpSheetProps {
+  /** The coupon used up at Create Order; `null`: closed. */
+  code: string | null;
+  /** The total without it, from the new preview; `null` while pricing. */
+  total: number | null;
+  /** The total the customer saw with it. */
+  before: number | null;
+  cartHref: string;
+  onOrder: (atMost: number | null) => void;
+  onClose: () => void;
+}
+
+/** D3o 5e: the coupon ran out while ordering (`422 PROMOTION_USAGE_EXHAUSTED`); nothing was created. */
+function UsedUpSheet({ code, total, before, cartHref, onOrder, onClose }: UsedUpSheetProps) {
+  return (
+    <Sheet.Root open={code !== null} onOpenChange={(open) => !open && onClose()}>
+      <Sheet.Content>
+        <div className="grid gap-3">
+          <Sheet.Title className="text-title">Mã vừa hết lượt dùng</Sheet.Title>
+          <Sheet.Description className="text-body">
+            {`Trong lúc bạn đặt, mã ${code ?? ""} đã được dùng hết lượt. Đơn chưa được tạo.`}
+          </Sheet.Description>
+          <p className="text-body" aria-live="polite">
+            {total === null
+              ? "Đang tính lại tổng không dùng mã…"
+              : `Đặt không dùng mã: tổng ${formatVnd(total)}${before !== null && before !== total ? ` (thay vì ${formatVnd(before)})` : ""}.`}
+          </p>
+          <Button block density="touch" disabled={total === null} onClick={() => onOrder(total)}>
+            {total === null ? "Đặt không dùng mã" : `Đặt không dùng mã · ${formatVnd(total)}`}
+          </Button>
+          <Link href={cartHref} className={cn(buttonVariants({ variant: "outline", block: true }), "no-underline")}>
+            Quay lại giỏ hàng
+          </Link>
+        </div>
+      </Sheet.Content>
+    </Sheet.Root>
   );
 }

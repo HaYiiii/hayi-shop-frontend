@@ -345,6 +345,8 @@ describe("Checkout — placing the order (FE #93, API 03 §3, D3h 5b)", () => {
       cartVersion: 3,
       fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2026-12-01", slotStart: "15:00" },
       paymentMethod: "PAY_AT_STORE",
+      // The total on screen (Decision BU8).
+      expectedGrandTotal: 140000,
     });
     expect(calls.orders[0]?.key).toMatch(/^[0-9a-f-]{36}$/);
   });
@@ -537,5 +539,258 @@ describe("Checkout screen — QR transfer (D3j screen 5c, FE #122)", () => {
 
     await waitFor(() => expect(push).toHaveBeenCalledWith("/orders/o-1/pay"));
     expect(calls.orders[0]?.body).toMatchObject({ paymentMethod: "MANUAL_QR_TRANSFER" });
+  });
+});
+
+describe("Checkout — coupon and discounts (FE #210, D3o 5d/5e, Decisions BT1–BT3, BU8)", () => {
+  type Coupon = CheckoutPreview["coupon"];
+  const withCoupon = (body: PreviewBody, coupon: Coupon, overrides: Partial<CheckoutPreview> = {}): CheckoutPreview => {
+    const applied = coupon?.status === "APPLIED";
+    return {
+      ...basePreview(body),
+      coupon,
+      appliedPromotions: [
+        { promotionId: "pr-auto", name: "Matcha giảm 10.000 ₫", scope: "PRODUCT", amount: 20000, viaCoupon: false },
+        ...(applied ? [{ promotionId: "pr-code", name: "Giảm 10% đơn đầu", scope: "ORDER" as const, amount: 12000, viaCoupon: true }] : []),
+      ],
+      totals: {
+        grossProductSubtotal: 140000,
+        productDiscountTotal: 20000,
+        orderDiscountTotal: applied ? 12000 : 0,
+        deliveryFee: 0,
+        deliveryDiscountTotal: 0,
+        grandTotal: applied ? 108000 : 120000,
+      },
+      ...overrides,
+    };
+  };
+
+  /** Like `serve`, with the cart's coupon held on the server (`PUT`/`DELETE …/cart/coupon`). */
+  function serveCoupon(
+    preview: (body: PreviewBody & { couponAppliedBefore?: boolean }, code: string | null, n: number) => CheckoutPreview,
+    order: (call: OrderCall, n: number) => Response = () => Response.json(placed, { status: 201 }),
+    startCode: string | null = "HAYI10",
+  ) {
+    let code = startCode;
+    const previews: (PreviewBody & { couponAppliedBefore?: boolean })[] = [];
+    const orders: OrderCall[] = [];
+    const couponCalls: { method: string; body: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request) => {
+        const path = new URL(input.url).pathname.replace("/api/customer/v1", "");
+        if (path === "/orders" && input.method === "POST") {
+          const call = { body: (await input.json()) as Record<string, unknown>, key: input.headers.get("Idempotency-Key") };
+          orders.push(call);
+          return order(call, orders.length);
+        }
+        if (path === "/auth/me") return Response.json(me);
+        if (path === "/branches/b-q1/cart/coupon") {
+          const text = await input.text();
+          couponCalls.push({ method: input.method, body: text ? (JSON.parse(text) as unknown) : null });
+          code = input.method === "PUT" ? (JSON.parse(text) as { couponCode: string }).couponCode.toUpperCase() : null;
+          return Response.json({ ...cart, couponCode: code });
+        }
+        if (path === "/branches/b-q1/cart") return Response.json({ ...cart, couponCode: code });
+        if (path === "/branches/b-q1/checkout/preview") {
+          const body = (await input.json()) as PreviewBody & { couponAppliedBefore?: boolean };
+          previews.push(body);
+          return Response.json(preview(body, code, previews.length));
+        }
+        if (new URL(input.url).pathname === "/api/public/v1/branches/b-q1/fulfillment/slots") return Response.json(slots);
+        return Response.json({ status: 404, code: "NOT_FOUND" }, { status: 404 });
+      }),
+    );
+    return { previews, orders, couponCalls };
+  }
+
+  const applied = (code: string | null): Coupon => (code ? { code, status: "APPLIED", reason: null } : null);
+
+  it("shows the applied coupon, each discount with where it came from, and sends the total on screen", async () => {
+    const calls = serveCoupon((body, code) => withCoupon(body, applied(code)));
+    const user = userEvent.setup();
+    renderCheckout();
+
+    const card = within(await screen.findByRole("region", { name: "Mã giảm giá" }));
+    expect(await card.findByText("đã áp")).toBeInTheDocument();
+    const money = within(screen.getByRole("region", { name: "Tiền đơn" }));
+    expect(money.getByText("Tiền món (2 món)")).toBeInTheDocument();
+    expect(money.getByText("· tự động")).toBeInTheDocument();
+    expect(money.getByText("· mã HAYI10")).toBeInTheDocument();
+    expect(money.getByText(/^−12\.000\s₫$/)).toBeInTheDocument();
+    expect(screen.getByText(/^Bạn tiết kiệm 32\.000\s₫$/)).toBeInTheDocument();
+    expect(screen.getByText(/^108\.000\s₫$/)).toBeInTheDocument();
+    // The cart's coupon is the preview's (BT1): no code in the body, and nothing applied before the first preview.
+    expect(calls.previews[0]).toMatchObject({ couponAppliedBefore: false });
+
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders).toHaveLength(1));
+    expect(calls.orders[0]?.body).toMatchObject({ expectedGrandTotal: 108000 });
+    expect(calls.orders[0]?.body).not.toHaveProperty("couponCode");
+  });
+
+  it.each([
+    ["COUPON_NOT_ELIGIBLE", "Mã HAYI10 chưa áp được cho đơn này. Bạn vẫn đặt đơn được, không giảm theo mã."],
+    ["COUPON_INVALID", "Mã HAYI10 không đúng hoặc đã ngừng dùng. Kiểm tra lại mã, hoặc đặt đơn không dùng mã."],
+    ["COUPON_USAGE_EXHAUSTED", "Mã HAYI10 đã hết lượt dùng. Bạn vẫn đặt đơn được, không giảm theo mã."],
+  ] as const)("a coupon that does not apply (%s) is information only: the order can still be placed", async (reason, text) => {
+    const calls = serveCoupon((body) =>
+      withCoupon(body, { code: "HAYI10", status: "NOT_APPLIED", reason }, { issues: [{ code: reason, severity: "INFO", cartItemId: null }] }),
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+
+    const card = within(await screen.findByRole("region", { name: "Mã giảm giá" }));
+    expect(await card.findByText("chưa áp được")).toBeInTheDocument();
+    expect(card.getByRole("status")).toHaveTextContent(text);
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders[0]?.body).toMatchObject({ expectedGrandTotal: 120000 }));
+  });
+
+  it("after an applied coupon, asks for the next preview with couponAppliedBefore; a lost coupon needs agreement (BT2, 5e)", async () => {
+    const calls = serveCoupon((body, code) =>
+      body.couponAppliedBefore
+        ? withCoupon(
+            body,
+            { code: code!, status: "NOT_APPLIED", reason: "COUPON_USAGE_EXHAUSTED" },
+            { pricingResult: "REQUIRES_ACKNOWLEDGMENT", fingerprint: "f-lost", issues: [{ code: "COUPON_USAGE_EXHAUSTED", severity: "ACK_REQUIRED", cartItemId: null }] },
+          )
+        : withCoupon(body, applied(code)),
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+
+    await screen.findByText("đã áp");
+    // Another pickup time: a new preview, which now says the coupon ran out.
+    await user.click(screen.getByRole("button", { name: "16:00" }));
+    await waitFor(() => expect(calls.previews.at(-1)).toMatchObject({ couponAppliedBefore: true }));
+    const alert = await screen.findByText(/không còn áp được/);
+    expect(alert.textContent?.replace(/\u00a0/g, " ")).toBe(
+      "Mã HAYI10 không còn áp được (mã vừa hết lượt dùng), nên tổng tiền tăng từ 108.000 ₫ lên 120.000 ₫.",
+    );
+    expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
+    expect(screen.getByText("Đánh dấu đồng ý với tổng mới để đặt đơn.")).toBeInTheDocument();
+    // Not "Bạn vẫn đặt đơn được": this time ordering waits on the agreement.
+    expect(screen.queryByText(/Bạn vẫn đặt đơn được/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("checkbox", { name: "Tôi đồng ý đặt với tổng mới" }));
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders[0]?.body).toMatchObject({ acknowledgedFingerprint: "f-lost", expectedGrandTotal: 120000 }));
+  });
+
+  it("a Create Order refused for a higher total shows the new total to agree to, then orders (BU8)", async () => {
+    const calls = serveCoupon(
+      (body) => basePreview(body),
+      (call, n) =>
+        n === 1
+          ? problem(422, "PRICING_ACK_REQUIRED", {
+              pricing: { ...basePreview({ fulfillment: { requestedDate: "2026-12-01", slotStart: "15:00" }, paymentMethod: "PAY_AT_STORE" }), pricingResult: "REQUIRES_ACKNOWLEDGMENT", fingerprint: "f-up", totals: { grossProductSubtotal: 150000, productDiscountTotal: 0, orderDiscountTotal: 0, deliveryFee: 0, deliveryDiscountTotal: 0, grandTotal: 150000 } },
+            })
+          : Response.json(placed, { status: 201 }),
+      null,
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+
+    await screen.findByText(/^140\.000\s₫$/);
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    const rise = await screen.findByText(/so với lúc bạn xem/);
+    expect(rise.textContent?.replace(/\u00a0/g, " ")).toBe("Tổng tiền tăng từ 140.000 ₫ lên 150.000 ₫ so với lúc bạn xem.");
+    await user.click(screen.getByRole("checkbox", { name: "Tôi đồng ý đặt với tổng mới" }));
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders[1]?.body).toMatchObject({ acknowledgedFingerprint: "f-up", expectedGrandTotal: 150000 }));
+  });
+
+  it("a coupon used up while ordering offers to order without it, at the new total (5e)", async () => {
+    let usedUp = false;
+    const calls = serveCoupon(
+      (body, code) =>
+        !code
+          ? withCoupon(body, null)
+          : usedUp
+            ? withCoupon(body, { code, status: "NOT_APPLIED", reason: "COUPON_USAGE_EXHAUSTED" }, { issues: [{ code: "COUPON_USAGE_EXHAUSTED", severity: "INFO", cartItemId: null }] })
+            : withCoupon(body, applied(code)),
+      (_, n) => {
+        if (n === 1) {
+          usedUp = true;
+          return problem(422, "PROMOTION_USAGE_EXHAUSTED");
+        }
+        return Response.json(placed, { status: 201 });
+      },
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+
+    await screen.findByText("đã áp");
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    const sheet = within(await screen.findByRole("dialog", { name: "Mã vừa hết lượt dùng" }));
+    expect(sheet.getByText("Trong lúc bạn đặt, mã HAYI10 đã được dùng hết lượt. Đơn chưa được tạo.")).toBeInTheDocument();
+    const again = await sheet.findByRole("button", { name: /^Đặt không dùng mã · 120\.000\s₫$/ });
+    expect(sheet.getByText(/thay vì 108\.000\s₫/)).toBeInTheDocument();
+    expect(sheet.getByRole("link", { name: "Quay lại giỏ hàng" })).toHaveAttribute("href", "/b/Q1-LELOI/cart");
+
+    await user.click(again);
+    await waitFor(() => expect(calls.orders).toHaveLength(2));
+    expect(calls.couponCalls).toEqual([{ method: "DELETE", body: null }]);
+    expect(calls.orders[1]?.body).toMatchObject({ expectedGrandTotal: 120000 });
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/orders/o-1?placed=1"));
+  });
+
+  it.each([
+    ["the coupon still applies", "HAYI10"],
+    ["the cart has no coupon", null],
+  ] as const)("another Promotion used up while ordering (%s): no coupon sheet, the new total to order at (API 03 §3)", async (_, startCode) => {
+    let ranOut = false;
+    const calls = serveCoupon(
+      // An automatic Promotion's limit ran out: without it, 20.000 ₫ more; the coupon (if any) still applies.
+      (body, code) => {
+        const p = withCoupon(body, applied(code));
+        return ranOut ? { ...p, appliedPromotions: p.appliedPromotions.slice(1), totals: { ...p.totals, productDiscountTotal: 0, grandTotal: p.totals.grandTotal + 20000 } } : p;
+      },
+      (_call, n) => {
+        if (n === 1) {
+          ranOut = true;
+          return problem(422, "PROMOTION_USAGE_EXHAUSTED");
+        }
+        return Response.json(placed, { status: 201 });
+      },
+      startCode,
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+
+    const before = startCode ? 108000 : 120000;
+    const after = before + 20000;
+    await screen.findByText(new RegExp(`^${(before / 1000).toFixed(3)}\\s₫$`));
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    expect(await screen.findByText("Một khuyến mãi vừa hết lượt dùng")).toBeInTheDocument();
+    expect(screen.getByText("Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại.")).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`^${(after / 1000).toFixed(3)}\\s₫$`))).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.couponCalls).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders[1]?.body).toMatchObject({ expectedGrandTotal: after }));
+  });
+
+  it("takes a code at checkout and changes or drops it on the cart", async () => {
+    const calls = serveCoupon((body, code) => withCoupon(body, applied(code)), undefined, null);
+    const user = userEvent.setup();
+    renderCheckout();
+
+    const card = within(await screen.findByRole("region", { name: "Mã giảm giá" }));
+    await user.type(card.getByRole("textbox", { name: "Mã giảm giá" }), "hayi10");
+    await user.click(card.getByRole("button", { name: "Áp dụng" }));
+    expect(await card.findByText("đã áp")).toBeInTheDocument();
+    expect(calls.couponCalls[0]).toEqual({ method: "PUT", body: { couponCode: "hayi10" } });
+
+    await user.click(card.getByRole("button", { name: "Đổi mã" }));
+    await user.type(card.getByRole("textbox", { name: "Mã giảm giá" }), "TET2027");
+    await user.click(card.getByRole("button", { name: "Áp dụng" }));
+    expect(await card.findByText("TET2027")).toBeInTheDocument();
+
+    await user.click(card.getByRole("button", { name: "Bỏ mã TET2027" }));
+    expect(await card.findByRole("textbox", { name: "Mã giảm giá" })).toBeInTheDocument();
+    expect(calls.couponCalls.at(-1)).toEqual({ method: "DELETE", body: null });
   });
 });
