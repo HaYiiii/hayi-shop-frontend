@@ -132,8 +132,14 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   const checkout = useCheckoutPreview(branchId, { pickup, paymentMethod, recipient, couponCode: cart.couponCode });
   const { preview } = checkout;
   const coupon = useCartCoupon(branchId);
-  // PROMOTION_USAGE_EXHAUSTED at Create Order (D3o 5e): the sheet, then "Đặt không dùng mã" once the coupon is off.
-  const [usedUp, setUsedUp] = useState<string | null>(null);
+  // PROMOTION_USAGE_EXHAUSTED at Create Order (API 03 §3): any Promotion may have run out (an automatic one's limit,
+  // a first-order race), not only the coupon. `usedUp` is the coupon that applied in the order sent (`null`: none).
+  // The sheet (D3o 5e) opens only once the new preview shows that very coupon no longer applies.
+  const [usedUp, setUsedUp] = useState<{ code: string | null } | null>(null);
+  const couponRanOut =
+    usedUp?.code != null && !checkout.loading && preview?.coupon?.status === "NOT_APPLIED" && preview.coupon.code === usedUp.code
+      ? usedUp.code
+      : null;
   // A ref: it only says what to do when the next preview arrives (the button waits on the removal and the preview).
   const withoutCoupon = useRef<{ atMost: number | null } | null>(null);
 
@@ -179,6 +185,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       expectedGrandTotal: preview.totals.grandTotal,
     };
     const sentSlot = pickup;
+    const sentCoupon = preview.coupon?.status === "APPLIED" ? preview.coupon.code : null;
     placing.place(
       body,
       (placed) => {
@@ -192,7 +199,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         // Keep the slot that filled up as the choice (it will show "đầy"), until the customer picks another.
         const kind = placeError(error).kind;
         if (kind === "SLOT_FULL") setFullSlot(sentSlot);
-        else if (kind === "PROMOTION_USAGE_EXHAUSTED") setUsedUp(cart.couponCode);
+        else if (kind === "PROMOTION_USAGE_EXHAUSTED") setUsedUp({ code: sentCoupon });
       },
     );
   }
@@ -237,7 +244,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   return (
     <>
       <main className="grid content-start gap-3 px-4 py-3 pb-48">
-        {failure ? <PlaceFailure failure={failure} onReview={reviewAgain} /> : null}
+        {failure ? <PlaceFailure failure={failure} couponRanOut={couponRanOut} onReview={reviewAgain} /> : null}
         {moved && pickup ? (
           <p role="status" className="rounded-md bg-info-soft px-3 py-2 text-body">
             {`Giờ lấy ${moved.slotStart} ${dayPhrase(moved.date)} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayPhrase(pickup.date)}.`}
@@ -311,8 +318,8 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       </main>
 
       <UsedUpSheet
-        code={usedUp}
-        total={preview?.coupon?.status === "NOT_APPLIED" && !checkout.loading ? preview.totals.grandTotal : null}
+        code={couponRanOut}
+        total={couponRanOut && preview ? preview.totals.grandTotal : null}
         before={checkout.appliedTotal}
         cartHref={cartHref}
         onOrder={orderWithoutCoupon}
@@ -573,7 +580,7 @@ function RecipientCard({ current, chosen, invalid, onChange }: RecipientCardProp
  * Why the order was not created (D3h screen 5b). The details that need acting on (new prices to agree to, blocking
  * issues, the slot that filled up) show in the cards below, from the server's new preview and slots.
  */
-function PlaceFailure({ failure, onReview }: { failure: PlaceError; onReview: () => void }) {
+function PlaceFailure({ failure, couponRanOut, onReview }: { failure: PlaceError; couponRanOut: string | null; onReview: () => void }) {
   const box = "grid justify-items-start gap-2 rounded-md p-3 text-body";
   switch (failure.kind) {
     case "SLOT_FULL":
@@ -610,8 +617,9 @@ function PlaceFailure({ failure, onReview }: { failure: PlaceError; onReview: ()
     case "PROMOTION_USAGE_EXHAUSTED":
       return (
         <div role="alert" className={cn(box, "bg-warning-soft")}>
-          <p className="font-semibold">Mã vừa hết lượt dùng</p>
-          <p>Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại, hoặc bỏ mã.</p>
+          {/* The coupon, or another Promotion (an automatic one's limit): the new preview says which (API 03 §3). */}
+          <p className="font-semibold">{couponRanOut ? `Mã ${couponRanOut} vừa hết lượt dùng` : "Một khuyến mãi vừa hết lượt dùng"}</p>
+          <p>{couponRanOut ? "Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại, hoặc bỏ mã." : "Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại."}</p>
         </div>
       );
     case "RETRY":
@@ -802,7 +810,7 @@ function UsedUpSheet({ code, total, before, cartHref, onOrder, onClose }: UsedUp
           <Button block density="touch" disabled={total === null} onClick={() => onOrder(total)}>
             {total === null ? "Đặt không dùng mã" : `Đặt không dùng mã · ${formatVnd(total)}`}
           </Button>
-          <Link href={cartHref} className={cn(buttonVariants({ variant: "ghost", block: true }), "no-underline")}>
+          <Link href={cartHref} className={cn(buttonVariants({ variant: "outline", block: true }), "no-underline")}>
             Quay lại giỏ hàng
           </Link>
         </div>

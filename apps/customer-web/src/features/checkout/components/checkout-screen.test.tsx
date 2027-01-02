@@ -736,6 +736,43 @@ describe("Checkout — coupon and discounts (FE #210, D3o 5d/5e, Decisions BT1�
     await waitFor(() => expect(push).toHaveBeenCalledWith("/orders/o-1?placed=1"));
   });
 
+  it.each([
+    ["the coupon still applies", "HAYI10"],
+    ["the cart has no coupon", null],
+  ] as const)("another Promotion used up while ordering (%s): no coupon sheet, the new total to order at (API 03 §3)", async (_, startCode) => {
+    let ranOut = false;
+    const calls = serveCoupon(
+      // An automatic Promotion's limit ran out: without it, 20.000 ₫ more; the coupon (if any) still applies.
+      (body, code) => {
+        const p = withCoupon(body, applied(code));
+        return ranOut ? { ...p, appliedPromotions: p.appliedPromotions.slice(1), totals: { ...p.totals, productDiscountTotal: 0, grandTotal: p.totals.grandTotal + 20000 } } : p;
+      },
+      (_call, n) => {
+        if (n === 1) {
+          ranOut = true;
+          return problem(422, "PROMOTION_USAGE_EXHAUSTED");
+        }
+        return Response.json(placed, { status: 201 });
+      },
+      startCode,
+    );
+    const user = userEvent.setup();
+    renderCheckout();
+
+    const before = startCode ? 108000 : 120000;
+    const after = before + 20000;
+    await screen.findByText(new RegExp(`^${(before / 1000).toFixed(3)}\\s₫$`));
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    expect(await screen.findByText("Một khuyến mãi vừa hết lượt dùng")).toBeInTheDocument();
+    expect(screen.getByText("Đơn chưa được tạo. Xem tổng mới bên dưới rồi đặt lại.")).toBeInTheDocument();
+    expect(await screen.findByText(new RegExp(`^${(after / 1000).toFixed(3)}\\s₫$`))).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(calls.couponCalls).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Đặt đơn" }));
+    await waitFor(() => expect(calls.orders[1]?.body).toMatchObject({ expectedGrandTotal: after }));
+  });
+
   it("takes a code at checkout and changes or drops it on the cart", async () => {
     const calls = serveCoupon((body, code) => withCoupon(body, applied(code)), undefined, null);
     const user = userEvent.setup();
