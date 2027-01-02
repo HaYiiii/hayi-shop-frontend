@@ -15,7 +15,7 @@ const tabClass = cn(
 
 /**
  * The top of every Promotion page (D3o screens 62–63): back link, name, code and status, the page's own
- * actions, and the tabs. Only a `COUPON` Promotion has codes, so only it gets the tabs.
+ * actions, and the tabs (D3o 64: "Lượt dùng" for every Promotion). Only a `COUPON` Promotion has codes.
  */
 export function PromotionHeader({
   promotion,
@@ -23,7 +23,7 @@ export function PromotionHeader({
   children,
 }: {
   promotion: Promotion;
-  current: "overview" | "coupons";
+  current: "overview" | "coupons" | "usages";
   children?: ReactNode;
 }) {
   const params = { promotionId: promotion.promotionId };
@@ -42,18 +42,18 @@ export function PromotionHeader({
         </StatusBadge>
         {children}
       </div>
-      {promotion.activationType === "COUPON" ? (
-        <nav aria-label="Phần của khuyến mãi" className="flex gap-1 border-b border-line">
-          <Link
-            to="/promotions/$promotionId"
-            params={params}
-            // Exact: the router would otherwise also mark it current on its child /coupons.
-            activeOptions={{ exact: true }}
-            aria-current={current === "overview" ? "page" : undefined}
-            className={tabClass}
-          >
-            Tổng quan
-          </Link>
+      <nav aria-label="Phần của khuyến mãi" className="flex gap-1 border-b border-line">
+        <Link
+          to="/promotions/$promotionId"
+          params={params}
+          // Exact: the router would otherwise also mark it current on its children.
+          activeOptions={{ exact: true }}
+          aria-current={current === "overview" ? "page" : undefined}
+          className={tabClass}
+        >
+          Tổng quan
+        </Link>
+        {promotion.activationType === "COUPON" ? (
           <Link
             to="/promotions/$promotionId/coupons"
             params={params}
@@ -63,8 +63,16 @@ export function PromotionHeader({
             Mã coupon
             <CouponCount promotionId={promotion.promotionId} />
           </Link>
-        </nav>
-      ) : null}
+        ) : null}
+        <Link
+          to="/promotions/$promotionId/usages"
+          params={params}
+          aria-current={current === "usages" ? "page" : undefined}
+          className={tabClass}
+        >
+          Lượt dùng
+        </Link>
+      </nav>
     </>
   );
 }

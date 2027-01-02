@@ -361,13 +361,16 @@ function CustomerSection({ customer, onSelect, name, phone, onName, onPhone }: C
 }
 
 interface ItemsSectionProps {
+  /** The section's heading; default "2 · Món" (the on-behalf order's second step). */
+  title?: string;
   branchId: string;
   lines: DraftLine[];
   onAdd: (line: DraftLine) => void;
   onRemove: (key: string) => void;
 }
 
-function ItemsSection({ branchId, lines, onAdd, onRemove }: ItemsSectionProps) {
+/** The Branch's menu to pick items from (public menu at the Branch), as on-behalf orders and the promotion simulator use it. */
+export function ItemsSection({ branchId, lines, onAdd, onRemove, title = "2 · Món" }: ItemsSectionProps) {
   const menu = useQuery(menuQuery(branchId));
   const [query, setQuery] = useState("");
   const [picking, setPicking] = useState<string | null>(null);
@@ -376,7 +379,7 @@ function ItemsSection({ branchId, lines, onAdd, onRemove }: ItemsSectionProps) {
   return (
     <section aria-labelledby="ob-items" className="grid gap-3">
       <h2 id="ob-items" className="text-heading-sm">
-        2 · Món
+        {title}
       </h2>
       {lines.length > 0 ? (
         <ul aria-label="Món trong đơn" className="grid gap-2">
