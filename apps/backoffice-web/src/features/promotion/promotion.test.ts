@@ -104,6 +104,40 @@ describe("readPromotion (D3o screen 61)", () => {
     expect(body.stacking).toEqual({ mode: "EXCLUSIVE", group: "ORDER_DISCOUNT", compatibleGroups: [] });
   });
 
+  it("takes a Product or Category scope with its targets and exclusions (Decision BU4)", () => {
+    const { body, errors } = readPromotion(
+      formOf({ ...filled, scopeType: "CATEGORY", target: ["CATEGORY:cat-tea:0", "PRODUCT:p-peach:1"] }),
+    );
+    expect(errors).toEqual({});
+    expect(body.scope).toEqual({
+      type: "CATEGORY",
+      targets: [
+        { type: "CATEGORY", id: "cat-tea", excluded: false },
+        { type: "PRODUCT", id: "p-peach", excluded: true },
+      ],
+    });
+    // The whole order sends no targets, whatever is left in the form.
+    expect(readPromotion(formOf({ ...filled, scopeType: "ORDER", target: ["CATEGORY:cat-tea:0"] })).body.scope).toEqual({ type: "ORDER", targets: [] });
+  });
+
+  it("asks for a target, included or left out, once the scope is not the whole order", () => {
+    expect(readPromotion(formOf({ ...filled, scopeType: "PRODUCT" })).errors).toEqual({
+      targets: "Chọn ít nhất một món được giảm, hoặc một món / danh mục trừ ra.",
+    });
+    // Only exclusions: every other product (BU4).
+    expect(readPromotion(formOf({ ...filled, scopeType: "PRODUCT", target: ["CATEGORY:cat-topping:1"] })).errors).toEqual({});
+  });
+
+  it("keeps a cap on a fixed amount taken off each unit (Decision BU3), not on the whole order", () => {
+    const fixed = { ...filled, benefitType: "FIXED_AMOUNT", value: "5.000", maxDiscountAmount: "20.000" };
+    expect(readPromotion(formOf({ ...fixed, scopeType: "PRODUCT", target: ["PRODUCT:p-milk-tea:0"] })).body.benefit).toEqual({
+      type: "FIXED_AMOUNT",
+      value: 5000,
+      maxDiscountAmount: 20000,
+    });
+    expect(readPromotion(formOf(fixed)).body.benefit.maxDiscountAmount).toBeNull();
+  });
+
   it("checks what the server checks, field by field", () => {
     const { errors } = readPromotion(
       formOf({
@@ -196,9 +230,11 @@ describe("serverErrors", () => {
           { field: "eligibility.timeWindows[0].end", code: "MUST_BE_AFTER_START" },
           { field: "limits.daily", code: "OUT_OF_RANGE" },
           { field: "stacking.compatibleGroups", code: "NOT_BLANK" },
+          { field: "scope.targets", code: "DUPLICATE" },
         ]),
       ),
     ).toEqual({
+      targets: "Một món hoặc danh mục được chọn hai lần. Bỏ bớt một dòng.",
       value: "Mức giảm chưa hợp lệ: từ 0,01% đến 100%, hoặc từ 1 ₫ đến 1.000.000.000 ₫.",
       endsAt: "Ngày kết thúc đã qua. Chọn một lúc trong tương lai.",
       timeEnd: "Giờ kết thúc phải sau giờ bắt đầu.",
@@ -236,11 +272,26 @@ describe("describing a Promotion", () => {
       { term: "Cách áp", text: "Khi khách nhập mã coupon" },
       { term: "Ưu đãi", text: vnd("Giảm 10%, tối đa 30.000 ₫") },
       { term: "Áp cho", text: "Cả đơn" },
-      { term: "Thời gian", text: "15/12/2026 00:00 – 31/01/2027 23:59 · T2–T6 · 07:00–11:00" },
+      { term: "Thời gian đặt đơn", text: "15/12/2026 00:00 – 31/01/2027 23:59 · T2–T6 · 07:00–11:00" },
       { term: "Điều kiện", text: vnd("Đơn đầu tiên của khách, từ 50.000 ₫, Quận 3 · Võ Văn Tần") },
       { term: "Giới hạn", text: "Tối đa 1.000 lượt · 1 lượt mỗi khách · 100 lượt mỗi ngày" },
       { term: "Cộng dồn", text: "Chỉ với nhóm Giảm theo món" },
       { term: "Khi huỷ đơn", text: "Trả lại lượt" },
     ]);
+  });
+
+  it("names the targets and exclusions of a Product or Category scope", () => {
+    const p = aPromotion({
+      scope: {
+        type: "CATEGORY",
+        targets: [
+          { type: "CATEGORY", id: "cat-tea", excluded: false },
+          { type: "CATEGORY", id: "cat-topping", excluded: true },
+        ],
+      },
+    });
+    const names: Record<string, string> = { "cat-tea": "Trà", "cat-topping": "Topping" };
+    const rules = describeRules(p, () => "", (t) => names[t.id] ?? "?");
+    expect(rules.find((line) => line.term === "Áp cho")?.text).toBe("Danh mục: Trà (gồm danh mục con) · trừ danh mục Topping");
   });
 });

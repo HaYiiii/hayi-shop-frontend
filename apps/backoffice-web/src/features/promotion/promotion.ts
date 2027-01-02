@@ -10,6 +10,7 @@ import type {
   PromotionStackingGroup,
   PromotionStatus,
 } from "./api/promotions";
+import { type PromotionTarget, readTargets, scopeText, scopeTypeOf, shownTargets } from "./scope";
 
 export const statusLabel: Record<PromotionStatus, string> = {
   DRAFT: "Nháp",
@@ -74,7 +75,8 @@ export type PromotionField =
   | "total"
   | "perCustomer"
   | "daily"
-  | "compatibleGroups";
+  | "compatibleGroups"
+  | "targets";
 export type PromotionErrors = Partial<Record<PromotionField, string>>;
 
 /** In the order of the form, for putting the keyboard on the first one to fix. */
@@ -84,6 +86,7 @@ export const fieldOrder: PromotionField[] = [
   "description",
   "value",
   "maxDiscountAmount",
+  "targets",
   "startsAt",
   "endsAt",
   "weekdays",
@@ -109,6 +112,7 @@ const messages = {
   ended: "Ngày kết thúc đã qua. Chọn một lúc trong tương lai.",
   windowEnd: "Giờ kết thúc phải sau giờ bắt đầu.",
   groups: "Chọn ít nhất một nhóm cộng dồn được.",
+  duplicate: "Một món hoặc danh mục được chọn hai lần. Bỏ bớt một dòng.",
 };
 
 /** "30.000", "30000", "30 000" → 30000; blank → `null`; anything else → `"invalid"`. */
@@ -177,8 +181,14 @@ export function readPromotion(form: HTMLFormElement): { body: PromotionCreateReq
     }
     return amount;
   };
-  // A cap only means something for a percentage (Promotion §10.4).
-  const maxDiscountAmount = benefitType === "PERCENTAGE" ? amountOrNull("maxDiscountAmount") : null;
+  const scopeType = scopeTypeOf(text(data, "scopeType"));
+  const targets = shownTargets(scopeType, readTargets(all(data, "target")));
+  if (scopeType !== "ORDER" && targets.length === 0)
+    errors.targets = `Chọn ít nhất một ${scopeType === "CATEGORY" ? "danh mục" : "món"} được giảm, hoặc một món / danh mục trừ ra.`;
+
+  // A cap means something for a percentage, and for a fixed amount taken off each unit (Promotion §10.4, BU3).
+  const capped = benefitType === "PERCENTAGE" || scopeType !== "ORDER";
+  const maxDiscountAmount = capped ? amountOrNull("maxDiscountAmount") : null;
 
   const startsAt = fromLocalInput(text(data, "startsAt"));
   const endsAt = fromLocalInput(text(data, "endsAt"));
@@ -227,8 +237,7 @@ export function readPromotion(form: HTMLFormElement): { body: PromotionCreateReq
     startsAt: startsAt ?? null,
     endsAt: endsAt ?? null,
     benefit: { type: benefitType, value, maxDiscountAmount },
-    // S11 runs ORDER scope; PRODUCT / CATEGORY targets come with BE #261.
-    scope: { type: "ORDER", targets: [] },
+    scope: { type: scopeType, targets },
     stacking: { mode: stackingMode, group, compatibleGroups },
     eligibility: {
       branchIds,
@@ -313,6 +322,7 @@ function fieldOf(path: string | undefined): PromotionField | null {
     case "stacking.compatibleGroups":
       return "compatibleGroups";
   }
+  if (path?.startsWith("scope.targets")) return "targets";
   if (path?.startsWith("eligibility.weekdays")) return "weekdays";
   if (path?.startsWith("eligibility.timeWindows")) return "timeEnd";
   return null;
@@ -325,6 +335,8 @@ function messageOf(field: PromotionField, code: string | undefined): string {
   if (field === "total" || field === "perCustomer" || field === "daily") return messages.limit;
   if (field === "timeEnd") return messages.windowEnd;
   if (field === "compatibleGroups") return messages.groups;
+  if (field === "targets")
+    return code === "DUPLICATE" ? messages.duplicate : "Chọn ít nhất một món hoặc danh mục. Chỉ chọn được món và danh mục.";
   if (field === "weekdays") return "Chọn ngày trong tuần từ T2 đến CN.";
   if (field === "name") return "Tên tối đa 160 ký tự.";
   if (field === "code") return "Mã tối đa 64 ký tự.";
@@ -338,15 +350,19 @@ function messageOf(field: PromotionField, code: string | undefined): string {
 type Rules = Pick<
   PromotionCreateRequest,
   "activationType" | "startsAt" | "endsAt" | "benefit" | "stacking" | "cancellationUsagePolicy"
-> & { eligibility?: PromotionCreateRequest["eligibility"]; limits?: PromotionCreateRequest["limits"] };
+> & {
+  eligibility?: PromotionCreateRequest["eligibility"];
+  limits?: PromotionCreateRequest["limits"];
+  scope?: PromotionCreateRequest["scope"];
+};
 
-export function benefitText(rules: Pick<Rules, "benefit">): string {
+export function benefitText(rules: Pick<Rules, "benefit" | "scope">): string {
   const { type, value, maxDiscountAmount } = rules.benefit;
-  if (type === "PERCENTAGE") {
-    const pct = value >= 1 ? formatPercent(value) : "—";
-    return maxDiscountAmount ? `${pct}, tối đa ${formatVnd(maxDiscountAmount)}` : pct;
-  }
-  return value >= 1 ? formatVnd(value) : "—";
+  const cap = maxDiscountAmount ? `, tối đa ${formatVnd(maxDiscountAmount)}` : "";
+  if (type === "PERCENTAGE") return `${value >= 1 ? formatPercent(value) : "—"}${cap}`;
+  // Off each unit of a targeted product, never more than its price (Decision BU3).
+  const perUnit = scopeTypeOf(rules.scope?.type) !== "ORDER" ? " mỗi phần" : "";
+  return value >= 1 ? `${formatVnd(value)}${perUnit}${cap}` : "—";
 }
 
 const dayName = (d: number) => (d === 7 ? "CN" : `T${d + 1}`);
@@ -386,9 +402,14 @@ export interface RuleLine {
 }
 
 /**
- * The rules in words (D3o screens 61 and 62). `branchName` names a Branch of `eligibility.branchIds`.
+ * The rules in words (D3o screens 61 and 62). `branchName` names a Branch of `eligibility.branchIds`,
+ * `targetName` a Product or Category of `scope.targets`.
  */
-export function describeRules(rules: Rules, branchName: (branchId: string) => string): RuleLine[] {
+export function describeRules(
+  rules: Rules,
+  branchName: (branchId: string) => string,
+  targetName: (target: PromotionTarget) => string = () => "—",
+): RuleLine[] {
   const e = rules.eligibility;
   const l = rules.limits;
 
@@ -424,8 +445,9 @@ export function describeRules(rules: Rules, branchName: (branchId: string) => st
   return [
     { term: "Cách áp", text: rules.activationType === "COUPON" ? "Khi khách nhập mã coupon" : "Tự động, mọi giỏ đủ điều kiện" },
     { term: "Ưu đãi", text: `Giảm ${benefitText(rules)}` },
-    { term: "Áp cho", text: "Cả đơn" },
-    { term: "Thời gian", text: time },
+    { term: "Áp cho", text: scopeText(rules.scope ?? { type: "ORDER", targets: [] }, targetName) },
+    // Every time rule goes by when the order is placed, not the pickup slot (Decision BU1).
+    { term: "Thời gian đặt đơn", text: time },
     { term: "Điều kiện", text: conditions.join(", ").replace(/^./, (c) => c.toUpperCase()) },
     { term: "Giới hạn", text: limits.length ? limits.join(" · ") : "Không giới hạn lượt" },
     { term: "Cộng dồn", text: stacking },

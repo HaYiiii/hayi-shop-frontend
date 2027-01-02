@@ -330,6 +330,34 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/branches/{branchId}/cart/coupon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Attach the one coupon of the caller's Cart at a Branch
+         * @description Holds the code as the Cart's one coupon (upper case), replacing any other; the Cart is created when there is
+         *     none. Only the format is checked (`400 VALIDATION_FAILED`): whether the code exists or applies shows in the
+         *     checkout preview as an `INFO` issue (Decision BT3). Requires `X-CSRF-Token`.
+         */
+        put: operations["attachCartCoupon"];
+        post?: never;
+        /**
+         * Remove the coupon of the caller's Cart at a Branch
+         * @description No coupon, or no Cart yet → the Cart as it is, nothing is created. Requires `X-CSRF-Token`.
+         */
+        delete: operations["removeCartCoupon"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/branches/{branchId}/cart/items/{cartItemId}": {
         parameters: {
             query?: never;
@@ -456,8 +484,13 @@ export interface paths {
         /**
          * Price the caller's Cart for a PICKUP order, without claiming anything
          * @description Recomputes everything from the Cart (Cart & Pricing §6.4–§6.7, Decision AZ); claims no slot and writes nothing.
-         *     S4 scope: PICKUP `SCHEDULED` only (`ASAP` → `FULFILLMENT_TYPE_NOT_AVAILABLE`); no coupon (`couponCode` set →
-         *     `400`), no promotion. Payment (S7, BE #158): `availablePaymentMethods` lists the methods the Branch offers
+         *     S4 scope: PICKUP `SCHEDULED` only (`ASAP` → `FULFILLMENT_TYPE_NOT_AVAILABLE`). Promotions (S11, Decision BT):
+         *     running `AUTOMATIC` Promotions of scope `ORDER` and at most one coupon apply, at the slot start; the coupon is
+         *     `couponCode` when sent, else the Cart's (BT1). Each applies on what the ones before left (higher `priority`
+         *     first; `EXCLUSIVE` alone), so no total goes below 0; the order discount is split over the lines in proportion,
+         *     floored, the đồng left going to the largest remainders (`orderDiscountAllocated`). A coupon that does not apply
+         *     → `coupon.status: NOT_APPLIED` and an issue `COUPON_INVALID` / `COUPON_NOT_ELIGIBLE` / `COUPON_USAGE_EXHAUSTED`,
+         *     `INFO`, or `ACK_REQUIRED` when `couponAppliedBefore` is `true` (BT2). Nothing is consumed (BT4). Payment (S7, BE #158): `availablePaymentMethods` lists the methods the Branch offers
          *     (API 05 §3.5) with the prepayment due for this total; `paymentMethod` defaults to `PAY_AT_STORE`, and a method
          *     the Branch does not offer → `PAYMENT_METHOD_NOT_AVAILABLE` (Decision BC10). Items are
          *     resolved at the start of the chosen slot. `slotStart` that is not the start of a slot that day → `400`. Missing
@@ -1039,8 +1072,14 @@ export interface components {
                 /** @description A Vietnamese phone. */
                 phone: string;
             } | null;
-            /** @description Not accepted until S11: any value → `400`. */
+            /** @description The coupon to try, case ignored; missing or `null` → the Cart's (Decision BT1). */
             couponCode?: string | null;
+            /**
+             * @description `true` when the previous preview answered `coupon.status: APPLIED`: a coupon that no longer applies is
+             *     then `ACK_REQUIRED` instead of `INFO` (Decision BT2). It changes no amount.
+             * @default false
+             */
+            couponAppliedBefore: boolean;
             /**
              * @description Default `PAY_AT_STORE`.
              * @enum {string}
@@ -1048,7 +1087,7 @@ export interface components {
             paymentMethod?: "PAY_AT_STORE" | "MANUAL_QR_TRANSFER";
         };
         /** @enum {string} */
-        CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY";
+        CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY" | "COUPON_INVALID" | "COUPON_NOT_ELIGIBLE" | "COUPON_USAGE_EXHAUSTED";
         /** @enum {string} */
         CheckoutIssueSeverity: "BLOCKING" | "ACK_REQUIRED" | "INFO";
         CheckoutIssue: {
@@ -1110,6 +1149,33 @@ export interface components {
             /** @description `null` for `PAY_AT_STORE`; the Branch's `dueMinutes` for `MANUAL_QR_TRANSFER`. */
             paymentDueInMinutes?: number | null;
         };
+        CheckoutAppliedPromotion: {
+            /** Format: uuid */
+            promotionId: string;
+            name: string;
+            /** @enum {string} */
+            scope: "ORDER" | "PRODUCT" | "CATEGORY";
+            /**
+             * Format: int64
+             * @description VND taken off.
+             */
+            amount: number;
+            viaCoupon: boolean;
+        };
+        CheckoutCoupon: {
+            /** @description Upper case. */
+            code: string;
+            /** @enum {string} */
+            status: "APPLIED" | "NOT_APPLIED";
+            /**
+             * @description `null` when applied.
+             * @enum {string|null}
+             */
+            reason: "COUPON_INVALID" | "COUPON_NOT_ELIGIBLE" | "COUPON_USAGE_EXHAUSTED" | null;
+        };
+        CartCouponRequest: {
+            couponCode: string;
+        };
         CheckoutPricingResult: {
             /** @enum {string} */
             pricingResult: "VALID" | "REQUIRES_ACKNOWLEDGMENT" | "BLOCKED";
@@ -1118,10 +1184,10 @@ export interface components {
             /** Format: int64 */
             cartVersion: number;
             lines: components["schemas"]["CheckoutLine"][];
-            /** @description Always empty until S11. */
-            appliedPromotions: Record<string, never>[];
-            /** @description Always `null` until S11. */
-            coupon: Record<string, never> | null;
+            /** @description In the order they applied. */
+            appliedPromotions: components["schemas"]["CheckoutAppliedPromotion"][];
+            /** @description `null` without a coupon. */
+            coupon: null | components["schemas"]["CheckoutCoupon"];
             totals: components["schemas"]["CheckoutTotals"];
             fulfillment: {
                 /** @enum {string} */
@@ -2349,6 +2415,67 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["BranchNotFound"];
             412: components["responses"]["VersionConflict"];
+        };
+    };
+    attachCartCoupon: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartCouponRequest"];
+            };
+        };
+        responses: {
+            /** @description The Cart with its coupon. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
+        };
+    };
+    removeCartCoupon: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_c_csrf` cookie (the Customer one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                branchId: components["parameters"]["BranchIdPath"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Cart without a coupon. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Cart"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["BranchNotFound"];
         };
     };
     removeCartItem: {

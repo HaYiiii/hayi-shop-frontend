@@ -8,6 +8,7 @@ import { useWorkspace } from "../../../lib/workspace";
 import { type LifecycleCommand, type Promotion, changeLifecycle, promotionKeys } from "../api/promotions";
 import { canEdit, describeRules } from "../promotion";
 import { PromotionHeader, PromotionLoader } from "./promotion-header";
+import { useTargetCatalog } from "./promotion-targets";
 
 const verb: Record<LifecycleCommand, string> = {
   schedule: "lên lịch",
@@ -74,6 +75,8 @@ function Loaded({ promotion }: { promotion: Promotion }) {
 
   const status = promotion.status;
   const branchName = (branchId: string) => (typeof branches === "object" ? branches.get(branchId)?.name : undefined) ?? "Chi nhánh";
+  // Names of the targeted Products and Categories; a whole-order Promotion loads none.
+  const catalog = useTargetCatalog(promotion.scope.type !== "ORDER");
   const button = (command: "schedule" | "resume", label: string) => (
     <Button busy={run.isPending && run.variables === command} onClick={() => run.mutate(command)}>
       {label}
@@ -117,7 +120,7 @@ function Loaded({ promotion }: { promotion: Promotion }) {
             Quy tắc
           </h2>
           <dl className="grid gap-x-6 gap-y-2 text-body sm:grid-cols-[max-content_1fr]">
-            {describeRules(promotion, branchName).map((line) => (
+            {describeRules(promotion, branchName, catalog.nameOf).map((line) => (
               <div key={line.term} className="contents">
                 <dt className="text-ink-muted">{line.term}</dt>
                 <dd className="m-0 min-w-0 break-words">{line.text}</dd>

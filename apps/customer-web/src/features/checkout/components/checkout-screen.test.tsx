@@ -186,7 +186,11 @@ describe("Checkout screen (D3a screen 5, API 03 §2)", () => {
     renderCheckout();
 
     expect(await screen.findByText(/^140\.000\s₫$/)).toBeInTheDocument();
-    expect(previews[0]).toEqual({ fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2026-12-01", slotStart: "15:00" }, paymentMethod: "PAY_AT_STORE" });
+    expect(previews[0]).toEqual({
+      fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: "2026-12-01", slotStart: "15:00" },
+      paymentMethod: "PAY_AT_STORE",
+      couponAppliedBefore: false,
+    });
 
     const time = within(screen.getByRole("group", { name: /Giờ lấy/ }));
     expect(time.getByRole("button", { name: "Hôm nay" })).toHaveAttribute("aria-pressed", "true");

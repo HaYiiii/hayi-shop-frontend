@@ -27,6 +27,8 @@ import {
   toLocalInput,
   valueInput,
 } from "../promotion";
+import { type PromotionTarget, type ScopeType, scopeTypeOf, shownTargets } from "../scope";
+import { TargetPicker, useTargetCatalog } from "./promotion-targets";
 
 const weekdays = [
   { value: 1, label: "T2" },
@@ -75,6 +77,9 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
   const start = promotion ?? blank;
   const [rules, setRules] = useState<PromotionCreateRequest>(start);
   const locked = promotion?.usage.lockedByUsage ?? false;
+  const [targets, setTargets] = useState<PromotionTarget[]>(start.scope.targets ?? []);
+  const scopeType = scopeTypeOf((locked && promotion ? promotion : rules).scope.type);
+  const catalog = useTargetCatalog(scopeType !== "ORDER");
 
   const branchName = (branchId: string) => (typeof branches === "object" ? branches.get(branchId)?.name : undefined) ?? "Chi nhánh";
 
@@ -101,6 +106,7 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
     onSuccess: (latest, { keepNotice }) => {
       setPromotion(latest);
       setRules(latest);
+      setTargets(latest.scope.targets ?? []);
       setLocalErrors({});
       if (!keepNotice) save.reset();
     },
@@ -152,6 +158,18 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
     }
   }
 
+  function changeTargets(next: PromotionTarget[]) {
+    setTargets(next);
+    // A list fixed since the last submit loses its message, as a typed field does.
+    if (localErrors.targets && shownTargets(scopeType, next).length > 0) {
+      const { targets: _fixed, ...rest } = localErrors;
+      setLocalErrors(rest);
+    }
+  }
+
+  // The summary names what is picked now: the pickers change no form field, so `rules` does not have it yet.
+  const summary = locked && promotion ? promotion : { ...rules, scope: { type: scopeType, targets: shownTargets(scopeType, targets) } };
+
   const back = promotion ? (
     <Link to="/promotions/$promotionId" params={{ promotionId: promotion.promotionId }} className="justify-self-start text-body text-matcha-700 underline">
       ← {promotion.name}
@@ -201,12 +219,20 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
         >
           <Info start={start} locked={locked} errors={errors} />
           <Activation start={start} locked={locked} />
-          <Benefit start={start} locked={locked} errors={errors} />
-          <Section id="scope" title="Áp cho">
-            <p className="text-body">Cả đơn</p>
-            <p className="text-caption text-ink-muted">Giảm trên tiền món của cả đơn. Giảm cho từng món hay danh mục sẽ có ở bản sau.</p>
-          </Section>
-          <Eligibility start={start} locked={locked} errors={errors} branches={branches} />
+          <Benefit start={start} locked={locked} errors={errors} scopeType={scopeType} />
+          <Scope start={start} locked={locked} errors={errors} scopeType={scopeType}>
+            {scopeType === "ORDER" ? null : (
+              <TargetPicker
+                scopeType={scopeType}
+                targets={targets}
+                onTargets={changeTargets}
+                catalog={catalog}
+                locked={locked}
+                error={errors.targets}
+              />
+            )}
+          </Scope>
+          <Eligibility start={start} locked={locked} errors={errors} branches={branches} scopeType={scopeType} />
           <Limits start={start} locked={locked} errors={errors} />
           <Stacking start={start} locked={locked} errors={errors} />
           <div className="flex flex-wrap justify-end gap-2">
@@ -230,7 +256,7 @@ export function PromotionEditor({ promotion: initial }: PromotionEditorProps) {
             Khách sẽ được
           </h2>
           <dl className="grid gap-2 text-body">
-            {describeRules(locked && promotion ? promotion : rules, branchName).map((line) => (
+            {describeRules(summary, branchName, catalog.nameOf).map((line) => (
               <div key={line.term} className="grid gap-0.5">
                 <dt className="text-caption text-ink-muted">{line.term}</dt>
                 <dd className="m-0 min-w-0 break-words">{line.text}</dd>
@@ -375,9 +401,40 @@ function Activation({ start, locked }: Omit<Part, "errors">) {
   );
 }
 
-function Benefit({ start, locked, errors }: Part) {
+/** D3o screen 61 "Áp cho": the whole order, chosen Products or chosen Categories (Decision BU4). */
+function Scope({ start, locked, scopeType, children }: Part & { scopeType: ScopeType; children: ReactNode }) {
+  return (
+    <Section id="scope" title="Áp cho">
+      <Choices
+        legend="Phạm vi"
+        name="scopeType"
+        value={scopeTypeOf(start.scope.type)}
+        disabled={locked}
+        choices={[
+          { value: "ORDER", label: "Cả đơn", hint: "Giảm trên tiền món của cả đơn" },
+          { value: "PRODUCT", label: "Món chọn", hint: "Chỉ các món bạn chọn" },
+          { value: "CATEGORY", label: "Danh mục chọn", hint: "Mọi món trong danh mục" },
+        ]}
+      />
+      {children}
+      {scopeType === "CATEGORY" ? (
+        <p className="m-0 text-caption text-ink-muted">Chọn danh mục cha là gồm cả các danh mục con của nó.</p>
+      ) : null}
+      {scopeType === "ORDER" ? null : (
+        <p className="m-0 text-caption text-ink-muted">
+          Món hay danh mục trừ ra không bao giờ được giảm. Chỉ chọn phần trừ ra thì mọi món còn lại đều được giảm.
+        </p>
+      )}
+      <p className="m-0 text-caption text-ink-muted">Giảm theo món tính trước, rồi mới tới giảm cả đơn.</p>
+    </Section>
+  );
+}
+
+function Benefit({ start, locked, errors, scopeType }: Part & { scopeType: ScopeType }) {
   const [type, setType] = useState(start.benefit.type);
   const percent = type === "PERCENTAGE";
+  // A cap also bounds a fixed amount taken off each unit (Decision BU3).
+  const capped = percent || scopeType !== "ORDER";
   return (
     <Section id="benefit" title="Ưu đãi">
       <Choices
@@ -405,9 +462,9 @@ function Benefit({ start, locked, errors }: Part) {
           />
           {errors.value ? <Field.Error>{errors.value}</Field.Error> : null}
         </Field.Root>
-        {percent ? (
+        {capped ? (
           <Field.Root>
-            <Field.Label>Giảm tối đa (₫, tuỳ chọn)</Field.Label>
+            <Field.Label>{percent ? "Giảm tối đa (₫, tuỳ chọn)" : "Tổng giảm tối đa mỗi đơn (₫, tuỳ chọn)"}</Field.Label>
             <Field.Input
               name="maxDiscountAmount"
               data-field="maxDiscountAmount"
@@ -421,12 +478,21 @@ function Benefit({ start, locked, errors }: Part) {
           </Field.Root>
         ) : null}
       </Field.Group>
+      {!percent && scopeType !== "ORDER" ? (
+        <p className="m-0 text-caption text-ink-muted">Số tiền này trừ trên từng phần món được giảm, không quá giá của phần đó.</p>
+      ) : null}
       <p className="text-caption text-ink-muted">Giảm không bao giờ làm tiền món hay tiền đơn xuống dưới 0.</p>
     </Section>
   );
 }
 
-function Eligibility({ start, locked, errors, branches }: Part & { branches: ReturnType<typeof useWorkspace>["branches"] }) {
+function Eligibility({
+  start,
+  locked,
+  errors,
+  branches,
+  scopeType,
+}: Part & { branches: ReturnType<typeof useWorkspace>["branches"]; scopeType: ScopeType }) {
   const e = start.eligibility;
   const chosen = e?.branchIds ?? [];
   const [mode, setMode] = useState(chosen.length ? "SELECTED" : "ALL");
@@ -438,6 +504,10 @@ function Eligibility({ start, locked, errors, branches }: Part & { branches: Ret
 
   return (
     <Section id="eligibility" title="Điều kiện">
+      {/* Decision BU1: every time rule goes by when the order is placed. */}
+      <p className="m-0 text-caption text-ink-muted">
+        Bắt đầu, kết thúc, ngày trong tuần và khung giờ đều tính theo lúc khách đặt đơn, không theo giờ lấy món.
+      </p>
       <Field.Group>
         <Field.Root>
           <Field.Label>Bắt đầu (tuỳ chọn)</Field.Label>
@@ -493,7 +563,7 @@ function Eligibility({ start, locked, errors, branches }: Part & { branches: Ret
 
       <Field.Group columns={3}>
         <Field.Root>
-          <Field.Label>Khung giờ lấy từ (tuỳ chọn)</Field.Label>
+          <Field.Label>Khung giờ đặt đơn từ (tuỳ chọn)</Field.Label>
           <Field.Input type="time" name="timeStart" disabled={locked} defaultValue={window?.start ?? ""} />
         </Field.Root>
         <Field.Root>
@@ -512,7 +582,13 @@ function Eligibility({ start, locked, errors, branches }: Part & { branches: Ret
             disabled={locked}
             defaultValue={e?.minEligibleSubtotal?.toLocaleString("vi-VN") ?? ""}
           />
-          {errors.minEligibleSubtotal ? <Field.Error>{errors.minEligibleSubtotal}</Field.Error> : <Field.Hint>Tính trên tiền món trước giảm</Field.Hint>}
+          {errors.minEligibleSubtotal ? (
+            <Field.Error>{errors.minEligibleSubtotal}</Field.Error>
+          ) : (
+            <Field.Hint>
+              {scopeType === "ORDER" ? "Tính trên tiền món trước giảm" : "Chỉ tính tiền các món được giảm, trước giảm, không gồm phí giao"}
+            </Field.Hint>
+          )}
         </Field.Root>
       </Field.Group>
 
