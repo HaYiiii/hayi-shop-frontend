@@ -12,13 +12,53 @@ const me = {
   displayName: "Ngọc Hà",
   mfaEnrolled: true,
   storeRoles: ["OWNER"],
-  storePermissions: ["BRANCH_VIEW", "PROMOTION_VIEW", "PROMOTION_MANAGE"],
+  storePermissions: ["BRANCH_VIEW", "CATALOG_VIEW", "PROMOTION_VIEW", "PROMOTION_MANAGE"],
   branches: [],
 };
 
 const branchList = [
   { branchId: "q1", branchCode: "Q1-LELOI", name: "Quận 1 · Lê Lợi", status: "ACTIVE", timezone: "Asia/Ho_Chi_Minh" },
   { branchId: "q3", branchCode: "Q3-VVT", name: "Quận 3 · Võ Văn Tần", status: "ACTIVE", timezone: "Asia/Ho_Chi_Minh" },
+];
+
+function product(productId: string, name: string) {
+  return {
+    productId,
+    productCode: productId.toUpperCase(),
+    slug: productId,
+    name,
+    productType: "STANDARD",
+    status: "ACTIVE",
+    primaryCategoryId: "c-milk-tea",
+    fromPrice: 45000,
+    variantCount: 1,
+    updatedAt: "2026-11-04T03:00:00Z",
+    version: 1,
+  };
+}
+
+const productList = [product("p-pearl", "Trà sữa trân châu"), product("p-latte", "Matcha Latte"), product("p-flan", "Bánh flan")];
+
+function category(categoryId: string, name: string, parentId: string | null = null) {
+  return {
+    categoryId,
+    slug: categoryId,
+    name,
+    description: null,
+    parentId,
+    sortOrder: 1,
+    status: "ACTIVE",
+    version: 1,
+    createdAt: "2026-11-01T03:00:00Z",
+    updatedAt: "2026-11-01T03:00:00Z",
+    imageObjectId: null,
+    imageUrl: null,
+  };
+}
+
+const categoryTree = [
+  { ...category("c-tea", "Trà"), children: [category("c-milk-tea", "Trà sữa", "c-tea"), category("c-fruit-tea", "Trà trái cây", "c-tea")] },
+  { ...category("c-topping", "Topping"), children: [] },
 ];
 
 function promotion(overrides: Record<string, unknown>) {
@@ -123,6 +163,8 @@ async function mockApi(page: Page) {
     const key = `${request.method()} ${path}`;
     if (key === "GET /auth/me") return route.fulfill({ json: me });
     if (key === "GET /branches") return route.fulfill({ json: { items: branchList } });
+    if (key === "GET /products") return route.fulfill({ json: { items: productList, page: { number: 0, size: 100, totalItems: productList.length, totalPages: 1 } } });
+    if (key === "GET /categories") return route.fulfill({ json: { items: categoryTree } });
     if (key === "GET /promotions") {
       const status = url.searchParams.get("status");
       const shown = status ? items.filter((p) => p.status === status) : items;
@@ -309,4 +351,42 @@ test("Owner adds, generates and disables coupon codes (FE #209)", async ({ page 
     ["POST /promotions/pr-1/coupon-codes", { generate: { count: 500, prefix: "HY", length: 8 } }],
     ["POST /promotions/pr-1/coupon-codes/cc-BANMOI/disable", undefined],
   ]);
+});
+
+test("Owner discounts a category, leaves a product out, and reads it back by name (FE #218)", async ({ page }) => {
+  await page.goto("/promotions/new");
+  await page.getByLabel("Tên hiển thị cho khách").fill("Trà giảm 5.000 ₫ mỗi ly");
+  await page.getByLabel("Mã nội bộ").fill("TEA5K");
+  await page.getByRole("radio", { name: /Giảm số tiền/ }).check();
+  await page.getByLabel("Số tiền giảm (₫)").fill("5000");
+  await page.getByRole("radio", { name: /Danh mục chọn/ }).check();
+  await expect(page.getByText("Số tiền này trừ trên từng phần món được giảm, không quá giá của phần đó.")).toBeVisible();
+
+  await page.getByLabel("Thêm danh mục").selectOption({ label: "Trà" });
+  await page.getByRole("button", { name: "Thêm", exact: true }).first().click();
+  await page.getByLabel("Thêm món hoặc danh mục trừ ra").selectOption({ label: "Trà sữa trân châu" });
+  await page.getByRole("button", { name: "Thêm", exact: true }).last().click();
+  await page.getByLabel("Tổng giảm tối đa mỗi đơn (₫, tuỳ chọn)").fill("20.000");
+  await expect(page.getByRole("complementary", { name: "Khách sẽ được" })).toContainText(
+    "Danh mục: Trà (gồm danh mục con) · trừ Trà sữa trân châu",
+  );
+  await expect(page.getByLabel("Khung giờ đặt đơn từ (tuỳ chọn)")).toBeVisible();
+  await shot(page, "218-editor");
+  await page.getByRole("button", { name: "Lưu nháp" }).click();
+
+  await expect(page.getByRole("heading", { level: 1, name: "Trà giảm 5.000 ₫ mỗi ly" })).toBeVisible();
+  expect(sent.at(-1)?.body).toMatchObject({
+    benefit: { type: "FIXED_AMOUNT", value: 5000, maxDiscountAmount: 20000 },
+    scope: {
+      type: "CATEGORY",
+      targets: [
+        { type: "CATEGORY", id: "c-tea", excluded: false },
+        { type: "PRODUCT", id: "p-pearl", excluded: true },
+      ],
+    },
+  });
+  const rules = page.getByRole("region", { name: "Quy tắc" });
+  await expect(rules).toContainText("Danh mục: Trà (gồm danh mục con) · trừ Trà sữa trân châu");
+  await expect(rules).toContainText("Thời gian đặt đơn");
+  await shot(page, "218-detail");
 });

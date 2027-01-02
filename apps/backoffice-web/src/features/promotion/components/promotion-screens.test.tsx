@@ -3,10 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Me } from "../../../lib/scope";
 import { json, problem } from "../../../test/fake-api";
 import { aBranch, owner, renderAdmin } from "../../branch/test/render-admin";
+import { aTree } from "../../catalog/test/categories";
+import { aPage, aProductSummary } from "../../catalog/test/products";
 import type { Promotion } from "../api/promotions";
 import { aPromotion, promotionResponse } from "../test/promotions";
 
-const marketer: Me = { ...owner, storePermissions: [...owner.storePermissions, "PROMOTION_VIEW", "PROMOTION_MANAGE"] };
+const marketer: Me = { ...owner, storePermissions: [...owner.storePermissions, "CATALOG_VIEW", "PROMOTION_VIEW", "PROMOTION_MANAGE"] };
 const viewer: Me = { ...owner, storePermissions: ["PROMOTION_VIEW"] };
 
 function pageOf(items: Promotion[], { number = 0, totalItems = items.length, totalPages = items.length ? 1 : 0 } = {}) {
@@ -329,6 +331,147 @@ describe("Promotion editor (D3o screen 61)", () => {
     open("/promotions/pr-1/edit", { "GET /promotions/pr-1": () => promotionResponse(aPromotion()) });
     expect(await screen.findByText("Khuyến mãi đang chạy nên không sửa được. Tạm dừng nó trước rồi sửa.")).toBeInTheDocument();
     expect(screen.queryByRole("form")).not.toBeInTheDocument();
+  });
+});
+
+describe("Promotion scope (D3o screens 61–62, Decision BU)", () => {
+  const catalog = {
+    "GET /products": () =>
+      json(aPage([aProductSummary(), aProductSummary({ productId: "p-jelly", productCode: "JELLY", name: "Thạch trà" })], { totalPages: 1 })),
+    "GET /categories": () => json(aTree()),
+  };
+  const byProduct = aPromotion({
+    status: "DRAFT",
+    benefit: { type: "FIXED_AMOUNT", value: 5000, maxDiscountAmount: null },
+    scope: {
+      type: "CATEGORY",
+      targets: [
+        { type: "CATEGORY", id: "c-tea", excluded: false },
+        { type: "PRODUCT", id: "p-jelly", excluded: true },
+      ],
+    },
+  });
+
+  it("picks Products and exclusions, explains the rules, and sends the targets", async () => {
+    let created: Promotion | undefined;
+    const { api, user } = open("/promotions/new", {
+      ...catalog,
+      "POST /promotions": (body) => promotionResponse((created = aPromotion({ ...(body as Partial<Promotion>), promotionId: "pr-9", status: "DRAFT" })), 201),
+      "GET /promotions/pr-9": () => promotionResponse(created!),
+    });
+    await user.type(await screen.findByLabelText("Tên hiển thị cho khách"), "Giảm 5.000 ₫ mỗi ly");
+    await user.type(screen.getByLabelText("Mã nội bộ"), "LATTE5K");
+    await user.click(screen.getByRole("radio", { name: /Giảm số tiền/ }));
+    await user.type(screen.getByLabelText("Số tiền giảm (₫)"), "5000");
+
+    // VARIANT and COLLECTION come with S19.
+    const scope = screen.getByRole("group", { name: "Phạm vi" });
+    expect(within(scope).getAllByRole("radio").map((r) => r.getAttribute("value"))).toEqual(["ORDER", "PRODUCT", "CATEGORY"]);
+    expect(screen.queryByLabelText("Tổng giảm tối đa mỗi đơn (₫, tuỳ chọn)")).not.toBeInTheDocument();
+
+    await user.click(within(scope).getByRole("radio", { name: /Món chọn/ }));
+    expect(screen.getByText("Số tiền này trừ trên từng phần món được giảm, không quá giá của phần đó.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Tổng giảm tối đa mỗi đơn (₫, tuỳ chọn)")).toBeInTheDocument();
+    expect(screen.getByLabelText("Đơn tối thiểu (₫, tuỳ chọn)")).toHaveAccessibleDescription(
+      "Chỉ tính tiền các món được giảm, trước giảm, không gồm phí giao",
+    );
+    expect(screen.getByText(/Chỉ chọn phần trừ ra thì mọi món còn lại đều được giảm/)).toBeInTheDocument();
+
+    await user.selectOptions(await screen.findByLabelText("Thêm món"), "Matcha Latte");
+    await user.click(screen.getAllByRole("button", { name: "Thêm" })[0]!);
+    await user.selectOptions(screen.getByLabelText("Thêm món hoặc danh mục trừ ra"), "Trà / Trà đào");
+    await user.click(screen.getAllByRole("button", { name: "Thêm" })[1]!);
+    const summary = screen.getByRole("complementary", { name: "Khách sẽ được" });
+    expect(summary).toHaveTextContent("Món: Matcha Latte · trừ danh mục Trà / Trà đào");
+    expect(summary).toHaveTextContent(/Giảm 5\.000\s₫ mỗi phần/);
+    // A picked one is not offered twice.
+    expect(within(screen.getByLabelText("Thêm món")).queryByRole("option", { name: "Matcha Latte" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Lưu nháp" }));
+    await waitFor(() => expect(api.bodyOf("POST /promotions")).toBeDefined());
+    expect(api.bodyOf("POST /promotions")).toMatchObject({
+      benefit: { type: "FIXED_AMOUNT", value: 5000, maxDiscountAmount: null },
+      scope: {
+        type: "PRODUCT",
+        targets: [
+          { type: "PRODUCT", id: "p-latte", excluded: false },
+          { type: "CATEGORY", id: "c-tea-peach", excluded: true },
+        ],
+      },
+    });
+  });
+
+  it("asks for a target, then shows `422` scope errors on the pickers", async () => {
+    let answer = () => json({}, 500);
+    const { user } = open("/promotions/new", { ...catalog, "POST /promotions": () => answer() });
+    await user.type(await screen.findByLabelText("Tên hiển thị cho khách"), "Giảm trà");
+    await user.type(screen.getByLabelText("Mã nội bộ"), "TEA10");
+    await user.type(screen.getByLabelText("Mức giảm (%)"), "10");
+    await user.click(screen.getByRole("radio", { name: /Danh mục chọn/ }));
+    expect(screen.getByText("Chọn danh mục cha là gồm cả các danh mục con của nó.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Lưu nháp" }));
+
+    const picker = await screen.findByLabelText("Thêm danh mục");
+    expect(picker).toHaveFocus();
+    expect(picker).toHaveAccessibleDescription("Chọn ít nhất một danh mục được giảm, hoặc một món / danh mục trừ ra.");
+
+    // Picking one clears the message at once.
+    await user.selectOptions(picker, "Trà");
+    await user.click(screen.getAllByRole("button", { name: "Thêm" })[0]!);
+    expect(screen.queryByText(/Chọn ít nhất một danh mục được giảm/)).not.toBeInTheDocument();
+
+    answer = () =>
+      new Response(
+        JSON.stringify({ status: 422, code: "PROMOTION_INVALID_CONFIG", title: "", errors: [{ field: "scope.targets", code: "DUPLICATE" }] }),
+        { status: 422, headers: { "Content-Type": "application/problem+json" } },
+      );
+    await user.click(screen.getByRole("button", { name: "Lưu nháp" }));
+    expect(await screen.findByText("Một món hoặc danh mục được chọn hai lần. Bỏ bớt một dòng.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Thêm danh mục")).toHaveFocus();
+  });
+
+  it("edits the targets of a saved Promotion, and removes one", async () => {
+    const { api, user } = open("/promotions/pr-1/edit", {
+      ...catalog,
+      "GET /promotions/pr-1": () => promotionResponse(byProduct),
+      "PATCH /promotions/pr-1": () => promotionResponse({ ...byProduct, version: 3 }),
+    });
+    expect(await screen.findByRole("radio", { name: /Danh mục chọn/ })).toBeChecked();
+    const included = screen.getByRole("group", { name: "Danh mục được giảm" });
+    expect(await within(included).findByText("Trà")).toBeInTheDocument();
+    const excluded = screen.getByRole("group", { name: "Trừ ra (tuỳ chọn)" });
+    expect(within(excluded).getByText("Thạch trà")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Bỏ Thạch trà khỏi danh sách trừ ra" }));
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() =>
+      expect(api.bodyOf("PATCH /promotions/pr-1")).toMatchObject({ scope: { type: "CATEGORY", targets: [{ type: "CATEGORY", id: "c-tea", excluded: false }] } }),
+    );
+  });
+
+  it("keeps the scope read-only once used", async () => {
+    open("/promotions/pr-1/edit", {
+      ...catalog,
+      "GET /promotions/pr-1": () => promotionResponse({ ...byProduct, status: "PAUSED", usage: { usedCount: 4, lockedByUsage: true } }),
+    });
+    expect(await screen.findByRole("radio", { name: /Danh mục chọn/ })).toBeDisabled();
+    expect(await screen.findByText("Thạch trà")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Bỏ / })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Thêm danh mục")).not.toBeInTheDocument();
+  });
+
+  it("says that every time rule goes by the order time (BU1)", async () => {
+    open("/promotions/new");
+    expect(await screen.findByLabelText("Khung giờ đặt đơn từ (tuỳ chọn)")).toBeInTheDocument();
+    expect(screen.getByText("Bắt đầu, kết thúc, ngày trong tuần và khung giờ đều tính theo lúc khách đặt đơn, không theo giờ lấy món.")).toBeInTheDocument();
+  });
+
+  it("names the targets and exclusions on the detail page", async () => {
+    open("/promotions/pr-1", { ...catalog, "GET /promotions/pr-1": () => promotionResponse(byProduct) });
+    const rules = await screen.findByRole("region", { name: "Quy tắc" });
+    await waitFor(() => expect(rules).toHaveTextContent("Áp choDanh mục: Trà (gồm danh mục con) · trừ Thạch trà"));
+    expect(rules).toHaveTextContent("Thời gian đặt đơn");
+    expect(rules).toHaveTextContent(/Giảm 5\.000\s₫ mỗi phần/);
   });
 });
 

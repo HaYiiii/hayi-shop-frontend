@@ -17,6 +17,7 @@ import {
   toLocalInput,
   usedText,
 } from "../promotion";
+import { scopeLabel, scopeTypeOf } from "../scope";
 
 interface PromotionListProps {
   /** From the URL. */
@@ -194,7 +195,7 @@ function PromotionTable({ promotions }: { promotions: Promotion[] }) {
                   <StatusBadge tone={p.activationType === "COUPON" ? "promo" : "brand"}>{activationLabel[p.activationType]}</StatusBadge>
                 </Table.Cell>
                 <Table.Cell className="whitespace-nowrap">{benefitText(p)}</Table.Cell>
-                <Table.Cell className="whitespace-nowrap">{branches ? `Cả đơn · ${branches} chi nhánh` : "Cả đơn"}</Table.Cell>
+                <Table.Cell className="whitespace-nowrap">{branches ? `${scopeLabel[scopeTypeOf(p.scope.type)]} · ${branches} chi nhánh` : scopeLabel[scopeTypeOf(p.scope.type)]}</Table.Cell>
                 <Table.Cell className="whitespace-nowrap tabular-nums">{periodText(p)}</Table.Cell>
                 <Table.Cell numeric className="whitespace-nowrap">
                   {usedText(p)}
