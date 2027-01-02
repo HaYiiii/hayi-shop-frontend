@@ -225,7 +225,10 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
   );
   const notes = preview ? checkoutNotes(preview, names) : null;
   // A higher total to agree to: a coupon lost since the last preview (BT2), or a Create Order refused (BU8).
-  const rise = preview ? totalRise(preview, checkout.before?.totals.grandTotal ?? null) : null;
+  // A lost coupon compares with the total while it applied; anything else with the preview shown before.
+  const couponLost = preview?.coupon?.status === "NOT_APPLIED" && checkout.appliedTotal !== null;
+  const shownTotal = couponLost ? checkout.appliedTotal : (checkout.before?.totals.grandTotal ?? null);
+  const rise = preview ? totalRise(preview, shownTotal) : null;
   // The QR option chosen (D3j screen 5c): what to transfer right after placing, from the server's numbers.
   const qrOption = paymentMethod === "MANUAL_QR_TRANSFER" ? preview?.availablePaymentMethods.find((o) => o.method === paymentMethod) : undefined;
   const qr = preview && qrOption ? prepayment(qrOption, preview.totals.grandTotal) : null;
@@ -239,6 +242,24 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
           <p role="status" className="rounded-md bg-info-soft px-3 py-2 text-body">
             {`Giờ lấy ${moved.slotStart} ${dayPhrase(moved.date)} không còn nhận đơn, đã chuyển sang ${pickup.slotStart} ${dayPhrase(pickup.date)}.`}
           </p>
+        ) : null}
+        {/* On top (D3o 5e): ordering waits on this agreement. */}
+        {notes && (notes.acknowledge.length > 0 || rise) ? (
+          <div role="alert" className="grid gap-2 rounded-md bg-warning-soft p-3 text-body font-medium text-warning">
+            {[...(rise ? [rise] : []), ...notes.acknowledge].map((text) => (
+              <p key={text}>{text}</p>
+            ))}
+            <label className="flex min-h-8 items-center gap-2.5 text-ink">
+              <input
+                type="checkbox"
+                name="acceptPriceChange"
+                checked={checkout.agreed}
+                onChange={(e) => checkout.agree(e.target.checked)}
+                className="size-5 accent-matcha-700"
+              />
+              {rise ? "Tôi đồng ý đặt với tổng mới" : "Tôi đồng ý với giá mới"}
+            </label>
+          </div>
         ) : null}
         <PickupCard
           branchName={branchName}
@@ -257,23 +278,6 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
         <CheckoutCoupon code={cart.couponCode} preview={preview} coupon={coupon} />
         {preview && (hasDiscount(preview) || preview.coupon) ? <MoneyCard preview={preview} itemCount={cart.itemCount} /> : null}
 
-        {notes && (notes.acknowledge.length > 0 || rise) ? (
-          <div role="alert" className="grid gap-2 rounded-md bg-warning-soft p-3 text-body font-medium text-warning">
-            {[...(rise ? [rise] : []), ...notes.acknowledge].map((text) => (
-              <p key={text}>{text}</p>
-            ))}
-            <label className="flex min-h-8 items-center gap-2.5 text-ink">
-              <input
-                type="checkbox"
-                name="acceptPriceChange"
-                checked={checkout.agreed}
-                onChange={(e) => checkout.agree(e.target.checked)}
-                className="size-5 accent-matcha-700"
-              />
-              {rise ? "Tôi đồng ý đặt với tổng mới" : "Tôi đồng ý với giá mới"}
-            </label>
-          </div>
-        ) : null}
         {notes && notes.blocking.length > 0 ? (
           <div role="alert" className="grid justify-items-start gap-2 rounded-md bg-danger-soft p-3 text-body text-danger">
             <p className="font-semibold">Đơn chưa đặt được:</p>
@@ -309,7 +313,7 @@ function CheckoutForm({ branchId, branchName, cart, cartHref }: { branchId: stri
       <UsedUpSheet
         code={usedUp}
         total={preview?.coupon?.status === "NOT_APPLIED" && !checkout.loading ? preview.totals.grandTotal : null}
-        before={checkout.before?.totals.grandTotal ?? null}
+        before={checkout.appliedTotal}
         cartHref={cartHref}
         onOrder={orderWithoutCoupon}
         onClose={() => setUsedUp(null)}
@@ -686,7 +690,9 @@ function CheckoutCoupon({ code, preview, coupon }: CheckoutCouponProps) {
   const [changing, setChanging] = useState(false);
   // The preview for this very code (the cart keeps it upper case).
   const priced = preview?.coupon && code && preview.coupon.code === code.toUpperCase() ? preview.coupon : null;
-  const note = priced ? couponNote(priced) : null;
+  // A coupon lost after it applied needs agreement (BT2): the alert on top says so, not "you can still order".
+  const lost = preview?.issues.some((i) => i.code.startsWith("COUPON_") && i.severity === "ACK_REQUIRED") ?? false;
+  const note = priced && !lost ? couponNote(priced) : null;
   return (
     <Card role="region" aria-labelledby="h-coupon" className="gap-2.5">
       <h2 id="h-coupon" className="text-body-lg font-semibold">

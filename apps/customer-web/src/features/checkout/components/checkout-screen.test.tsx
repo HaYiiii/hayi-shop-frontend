@@ -670,6 +670,8 @@ describe("Checkout — coupon and discounts (FE #210, D3o 5d/5e, Decisions BT1�
     );
     expect(screen.getByRole("button", { name: "Đặt đơn" })).toBeDisabled();
     expect(screen.getByText("Đánh dấu đồng ý với tổng mới để đặt đơn.")).toBeInTheDocument();
+    // Not "Bạn vẫn đặt đơn được": this time ordering waits on the agreement.
+    expect(screen.queryByText(/Bạn vẫn đặt đơn được/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("checkbox", { name: "Tôi đồng ý đặt với tổng mới" }));
     await user.click(screen.getByRole("button", { name: "Đặt đơn" }));

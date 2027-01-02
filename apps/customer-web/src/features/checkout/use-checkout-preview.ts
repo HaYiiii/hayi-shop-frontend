@@ -58,12 +58,19 @@ export function useCheckoutPreview(branchId: string, input: CheckoutInput) {
   // The coupon the last answer applied (upper case, as the server keeps it). Not in the query key: it only raises
   // a lost coupon to ACK_REQUIRED on the next preview, never changes the amounts (BT2).
   const appliedCode = useRef<string | null>(null);
+  // The total of the last answer in which a coupon applied: what a lost coupon's new total is compared with (5e).
+  const [lastApplied, setLastApplied] = useState<{ code: string; total: number } | null>(null);
+  const answered = (answer: CheckoutPreview) => {
+    const applied = answer.coupon?.status === "APPLIED" ? answer.coupon.code : null;
+    appliedCode.current = applied;
+    if (applied) setLastApplied({ code: applied, total: answer.totals.grandTotal });
+  };
   const query = useQuery({
     queryKey: previewKey(branchId, input),
     queryFn: async () => {
       const before = appliedCode.current !== null && appliedCode.current === input.couponCode?.toUpperCase();
       const answer = await previewCheckout(api, branchId, { ...input, pickup: pickup as PickupChoice }, before);
-      appliedCode.current = answer.coupon?.status === "APPLIED" ? answer.coupon.code : null;
+      answered(answer);
       return answer;
     },
     enabled: pickup !== null,
@@ -85,6 +92,8 @@ export function useCheckoutPreview(branchId: string, input: CheckoutInput) {
     preview,
     /** The preview shown before this one, if any. */
     before: shown.current === preview ? shown.before : shown.current,
+    /** The total when the cart's coupon last applied; `null` if it has not applied yet. */
+    appliedTotal: lastApplied && lastApplied.code === input.couponCode?.toUpperCase() ? lastApplied.total : null,
     loading: query.isFetching,
     error: query.error,
     retry: () => void query.refetch(),
@@ -95,7 +104,7 @@ export function useCheckoutPreview(branchId: string, input: CheckoutInput) {
     canOrder,
     /** Show a preview the server sent with a Create Order refusal (`pricing`, API 03 §3) as the current one. */
     replace: (pricing: CheckoutPreview) => {
-      appliedCode.current = pricing.coupon?.status === "APPLIED" ? pricing.coupon.code : null;
+      answered(pricing);
       queryClient.setQueryData(previewKey(branchId, input), pricing);
     },
   };
