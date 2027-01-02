@@ -3452,6 +3452,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/promotions/simulate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What the running Promotions would take off a basket
+         * @description `PROMOTION_VIEW` (API 11 §1.1). Prices `lines` with the Catalog at the slot start and applies the running
+         *     Promotions (plus `couponCode`'s) as the checkout preview does (Decisions BT, BU). `at` is when the order would
+         *     be placed, default now: every time rule (`startsAt` / `endsAt`, weekdays, time windows) goes by it; the slot
+         *     only prices the items (BU1). Reads
+         *     only: nothing is consumed (BT4). `branchId` outside the caller's scope → `403 BRANCH_SCOPE_DENIED`; unknown or
+         *     inactive Branch → `404 BRANCH_NOT_FOUND`. Requires `X-CSRF-Token`.
+         */
+        post: operations["simulatePromotions"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -3559,10 +3584,10 @@ export interface components {
             /** Format: int64 */
             cartVersion: number;
             lines: components["schemas"]["CheckoutLine"][];
-            /** @description Always empty until S11. */
-            appliedPromotions: Record<string, never>[];
-            /** @description Always `null` until S11. */
-            coupon: Record<string, never> | null;
+            /** @description In the order they applied. */
+            appliedPromotions: components["schemas"]["CheckoutAppliedPromotion"][];
+            /** @description `null` without a coupon. */
+            coupon: null | components["schemas"]["CheckoutCoupon"];
             totals: components["schemas"]["CheckoutTotals"];
             fulfillment: {
                 /** @enum {string} */
@@ -5156,6 +5181,101 @@ export interface components {
             codes?: string[];
             generate?: components["schemas"]["CouponCodeGenerate"];
         };
+        PromotionSimulateRequest: {
+            /** Format: uuid */
+            branchId: string;
+            lines: components["schemas"]["PromotionSimulateLine"][];
+            fulfillment: {
+                /** @enum {string} */
+                type: "PICKUP";
+                /** Format: date */
+                requestedDate: string;
+                /** @description `HH:mm`, the start of the pickup slot (Branch local time). */
+                slotStart: string;
+            };
+            /**
+             * @default INDIVIDUAL
+             * @enum {string}
+             */
+            orderType: "INDIVIDUAL" | "GROUP";
+            /** Format: uuid */
+            customerId?: string | null;
+            couponCode?: string | null;
+            /**
+             * Format: date-time
+             * @description When the order would be placed; `null` → now (Decision BU1).
+             */
+            at?: string | null;
+        };
+        PromotionSimulateLine: {
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            variantId?: string | null;
+            optionItemIds?: string[];
+            /** Format: int32 */
+            quantity: number;
+        };
+        PromotionSimulation: {
+            lines: components["schemas"]["PromotionSimulatedLine"][];
+            /** @description Product discounts first, then order discounts, in the order they applied. */
+            appliedPromotions: components["schemas"]["PromotionSimulatedPromotion"][];
+            coupon: null | components["schemas"]["PromotionSimulatedCoupon"];
+            totals: components["schemas"]["PromotionSimulatedTotals"];
+        };
+        PromotionSimulatedLine: {
+            /**
+             * Format: int32
+             * @description Position in the request's `lines`.
+             */
+            index: number;
+            /** Format: uuid */
+            productId: string;
+            /** Format: int32 */
+            quantity: number;
+            /**
+             * Format: int64
+             * @description `null` when the Catalog cannot price it.
+             */
+            unitPrice: number | null;
+            /** Format: int64 */
+            grossLineTotal: number | null;
+            /** Format: int64 */
+            productDiscountAmount: number | null;
+            /** Format: int64 */
+            orderDiscountAllocated: number | null;
+            /** Format: int64 */
+            netLineTotal: number | null;
+            /** @description Catalog issue codes (API 02 §2). */
+            issues: string[];
+        };
+        PromotionSimulatedPromotion: {
+            /** Format: uuid */
+            promotionId: string;
+            name: string;
+            /** @enum {string} */
+            scope: "ORDER" | "PRODUCT" | "CATEGORY";
+            /** Format: int64 */
+            amount: number;
+            viaCoupon: boolean;
+        };
+        PromotionSimulatedCoupon: {
+            code: string;
+            /** @enum {string} */
+            status: "APPLIED" | "NOT_APPLIED";
+            /** @enum {string|null} */
+            reason: "COUPON_INVALID" | "COUPON_NOT_ELIGIBLE" | "COUPON_USAGE_EXHAUSTED" | null;
+        };
+        PromotionSimulatedTotals: {
+            /** Format: int64 */
+            grossProductSubtotal: number;
+            /** Format: int64 */
+            productDiscountTotal: number;
+            /** Format: int64 */
+            orderDiscountTotal: number;
+            /** Format: int64 */
+            total: number;
+        };
         CouponCode: {
             /** Format: uuid */
             codeId: string;
@@ -5834,7 +5954,7 @@ export interface components {
             limit: number;
         };
         /** @enum {string} */
-        CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY";
+        CheckoutIssueCode: "PRODUCT_NOT_FOUND" | "PRODUCT_SOLD_OUT" | "PRODUCT_PAUSED" | "OUTSIDE_SELLING_HOURS" | "VARIANT_SOLD_OUT" | "VARIANT_NOT_AVAILABLE" | "OPTION_ITEM_SOLD_OUT" | "OPTION_SELECTION_INVALID" | "REQUIRED_OPTION_GROUP_UNSATISFIABLE" | "PRICE_INCREASED" | "PRICE_DECREASED" | "SLOT_FULL" | "SLOT_CUTOFF_PASSED" | "BRANCH_CLOSED_ON_DATE" | "BEYOND_ADVANCE_HORIZON" | "FULFILLMENT_TYPE_NOT_AVAILABLE" | "PAYMENT_METHOD_NOT_AVAILABLE" | "CART_EMPTY" | "COUPON_INVALID" | "COUPON_NOT_ELIGIBLE" | "COUPON_USAGE_EXHAUSTED";
         /** @enum {string} */
         CheckoutIssueSeverity: "BLOCKING" | "ACK_REQUIRED" | "INFO";
         CheckoutIssue: {
@@ -5868,6 +5988,30 @@ export interface components {
             /** Format: int64 */
             netLineTotal: number | null;
             issues: components["schemas"]["CheckoutIssue"][];
+        };
+        CheckoutAppliedPromotion: {
+            /** Format: uuid */
+            promotionId: string;
+            name: string;
+            /** @enum {string} */
+            scope: "ORDER" | "PRODUCT" | "CATEGORY";
+            /**
+             * Format: int64
+             * @description VND taken off.
+             */
+            amount: number;
+            viaCoupon: boolean;
+        };
+        CheckoutCoupon: {
+            /** @description Upper case. */
+            code: string;
+            /** @enum {string} */
+            status: "APPLIED" | "NOT_APPLIED";
+            /**
+             * @description `null` when applied.
+             * @enum {string|null}
+             */
+            reason: "COUPON_INVALID" | "COUPON_NOT_ELIGIBLE" | "COUPON_USAGE_EXHAUSTED" | null;
         };
         CheckoutTotals: {
             /** Format: int64 */
@@ -12237,6 +12381,37 @@ export interface operations {
                     "application/json": components["schemas"]["CouponCode"];
                 };
             };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    simulatePromotions: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionSimulateRequest"];
+            };
+        };
+        responses: {
+            /** @description The promotion part of a checkout preview. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionSimulation"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
