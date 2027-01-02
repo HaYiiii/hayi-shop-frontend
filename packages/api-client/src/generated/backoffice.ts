@@ -3477,6 +3477,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/promotions/{promotionId}/usages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * The Promotion's consume / restore log
+         * @description `PROMOTION_VIEW` (API 11 §1.2). Newest first, offset paged (API README §5). `restorable` marks a `CONSUME`
+         *     with no `RESTORE` yet. A caller with `PROMOTION_VIEW` at some Branches only (MANAGER, STAFF) gets only those
+         *     Branches' rows, and the page counts only them; an `orderId` of another Branch → an empty page (API README
+         *     §3.1). Unknown Promotion → `404 PROMOTION_NOT_FOUND`.
+         */
+        get: operations["listPromotionUsages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/promotions/{promotionId}/usages/{orderId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                promotionId: string;
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give an Order's use of the Promotion back by hand
+         * @description `PROMOTION_OVERRIDE` with a fresh step-up (API 11 §1.2, API 01 §7.4): without it → `403 STEP_UP_REQUIRED`.
+         *     Gives the use back whatever the `cancellationUsagePolicy` or the Order's status (the Order does not change):
+         *     the counters (the daily one on the day the Order consumed it) and the coupon redemption. Audited
+         *     (`PROMOTION_USAGE_RESTORE`). Idempotent: already restored (by hand or by the cancel) → `200` with that entry,
+         *     nothing changes. Blank `reason` → `422 PROMOTION_REASON_REQUIRED`; no `CONSUME` of the Order for this Promotion
+         *     → `404 PROMOTION_USAGE_NOT_FOUND`. Requires `X-CSRF-Token`.
+         */
+        post: operations["restorePromotionUsage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -4983,6 +5036,60 @@ export interface components {
         ExpensePage: {
             items: components["schemas"]["Expense"][];
             page: components["schemas"]["OffsetPage"];
+        };
+        PromotionUsagePage: {
+            items: components["schemas"]["PromotionUsageEntry"][];
+            page: components["schemas"]["OffsetPage"];
+        };
+        /** @description One row of the usage log (API 11 §1.2). */
+        PromotionUsageEntry: {
+            /** Format: uuid */
+            usageId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** @enum {string} */
+            action: "CONSUME" | "RESTORE";
+            /**
+             * @description `RESTORE` only: by the Order's cancellation or by hand; `null` on `CONSUME`.
+             * @enum {string|null}
+             */
+            source: "ORDER_CANCEL" | "MANUAL" | null;
+            /**
+             * Format: int64
+             * @description VND the Order got from the Promotion.
+             */
+            discountAmount: number;
+            couponCode: string | null;
+            order: {
+                /** Format: uuid */
+                orderId: string;
+                orderCode: string | null;
+            };
+            /**
+             * @description The Order's recipient as placed, as API 04 shows it. Not the Customer account: the use and the
+             *     per-customer limit belong to the account, which can differ from the recipient.
+             */
+            recipientName: string | null;
+            /** @description The recipient's phone, always masked. */
+            recipientPhoneMasked: string | null;
+            branch: {
+                /** Format: uuid */
+                branchId: string;
+                name: string | null;
+            };
+            /** @description A manual `RESTORE` only. */
+            restoredBy: {
+                /** Format: uuid */
+                userId: string;
+                name: string | null;
+            } | null;
+            /** @description A manual `RESTORE` only. */
+            reason: string | null;
+            /** @description A `CONSUME` with no `RESTORE` yet. */
+            restorable: boolean;
+        };
+        PromotionUsageRestoreRequest: {
+            reason: string;
         };
         /**
          * @description Promotion §10.3. `EXPIRED` is derived from `endsAt`, never set by an action.
@@ -6506,6 +6613,15 @@ export interface components {
          *     `PROMOTION_LOCKED_BY_USAGE`
          */
         PromotionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `PROMOTION_REASON_REQUIRED`: a manual restore needs a reason (API 11 §1.2) */
+        PromotionReasonRequired: {
             headers: {
                 [name: string]: unknown;
             };
@@ -12425,6 +12541,72 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+        };
+    };
+    listPromotionUsages: {
+        parameters: {
+            query?: {
+                orderId?: string;
+                /** @description 0-based; at most 10000 (API README §5), larger → `400`. */
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path: {
+                promotionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the log. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionUsagePage"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    restorePromotionUsage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Value of the `hy_b_csrf` cookie (the Backoffice one, Decision AP1); missing or wrong → `403 CSRF_INVALID`. */
+                "X-CSRF-Token"?: components["parameters"]["CsrfHeader"];
+            };
+            path: {
+                promotionId: string;
+                orderId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PromotionUsageRestoreRequest"];
+            };
+        };
+        responses: {
+            /** @description The RESTORE entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PromotionUsageEntry"];
+                };
+            };
+            400: components["responses"]["ValidationFailed"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["PromotionReasonRequired"];
         };
     };
 }
