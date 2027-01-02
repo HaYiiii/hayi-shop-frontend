@@ -4061,8 +4061,8 @@ export interface components {
             };
             customerNote: string | null;
             items: components["schemas"]["OrderLine"][];
-            /** @description Applied promotions (S11); empty for now. */
-            discounts: Record<string, never>[];
+            /** @description The Promotions applied, as the Order kept them (BE */
+            discounts: components["schemas"]["BranchOrderDiscount"][];
             totals: components["schemas"]["OrderTotals"];
             payment: components["schemas"]["OrderPayment"];
             timeline: components["schemas"]["OrderTimelineEntry"][];
@@ -5180,6 +5180,16 @@ export interface components {
         CouponCodeCreateRequest: {
             codes?: string[];
             generate?: components["schemas"]["CouponCodeGenerate"];
+        };
+        BranchOrderDiscount: {
+            promotionName: string;
+            /**
+             * @description `PRODUCT` for a PRODUCT or CATEGORY Promotion.
+             * @enum {string}
+             */
+            scope: "PRODUCT" | "ORDER";
+            /** Format: int64 */
+            amount: number;
         };
         PromotionSimulateRequest: {
             /** Format: uuid */

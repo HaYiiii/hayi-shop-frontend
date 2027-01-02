@@ -528,7 +528,9 @@ export interface paths {
          *     compares the fingerprint, claims slot capacity atomically, creates the Order `PENDING` and its Payment, and
          *     writes the `OrderCreated` outbox event; after the commit the Cart becomes `CONVERTED` (Decision BA4). A failed
          *     create leaves the Cart unchanged.
-         *     Scope: PICKUP `SCHEDULED` only; no coupon (`couponCode` set → `400`). A method the Branch does not offer →
+         *     Scope: PICKUP `SCHEDULED` only. Promotions apply as in the preview, decided at one instant (Decisions BT, BU1),
+         *     and their usage is consumed with the Order: a limit or coupon used up since the preview → `422
+         *     PROMOTION_USAGE_EXHAUSTED`, nothing consumed. A method the Branch does not offer →
          *     `422 CHECKOUT_BLOCKED` with `PAYMENT_METHOD_NOT_AVAILABLE`. With `MANUAL_QR_TRANSFER` (S7, BE #158) the Payment
          *     takes the Branch's prepayment rule: `requiredPrepaymentAmount` from the grand total, `paymentDueAt` = placed +
          *     `dueMinutes`, `nextAction: PAY_BY_QR`.
@@ -1369,7 +1371,10 @@ export interface components {
                 /** @description A Vietnamese phone. */
                 phone: string;
             } | null;
-            /** @description Not accepted until S11: any value → `400`. */
+            /**
+             * @description The coupon to try, case ignored; missing or `null` → the Cart's (Decision BT1). Its usage is consumed with
+             *     the Order; used up since the preview → `422 PROMOTION_USAGE_EXHAUSTED`.
+             */
             couponCode?: string | null;
             /**
              * @description Default `PAY_AT_STORE`.
@@ -1379,6 +1384,13 @@ export interface components {
             customerNote?: string | null;
             /** @description The preview's `fingerprint`, sent when the Customer agreed to a price increase. */
             acknowledgedFingerprint?: string | null;
+            /**
+             * Format: int64
+             * @description VND, the preview's `totals.grandTotal` the Customer saw (Decision BU8). The server's total higher than this
+             *     and not acknowledged with the current `fingerprint` → `422 PRICING_ACK_REQUIRED` with the new `pricing`;
+             *     equal or lower → placed. Only compared, never used for pricing. Missing or `null` → no such check.
+             */
+            expectedGrandTotal?: number | null;
         };
         OrderPaymentSummary: {
             /** Format: uuid */
@@ -1688,7 +1700,7 @@ export interface components {
             recipient: components["schemas"]["OrderRecipient"];
             customerNote: string | null;
             items: components["schemas"]["OrderLine"][];
-            /** @description Applied promotions (S11); empty for now. */
+            /** @description The Promotions applied, as the Order kept them (BE */
             discounts: components["schemas"]["OrderDiscount"][];
             totals: components["schemas"]["CheckoutTotals"];
             payment: components["schemas"]["OrderPayment"];
@@ -2745,7 +2757,7 @@ export interface operations {
                     "application/problem+json": components["schemas"]["Problem"];
                 };
             };
-            /** @description `CHECKOUT_BLOCKED` with `issues[]`, `PRICING_ACK_REQUIRED` with `pricing`, or `SLOT_FULL` */
+            /** @description `CHECKOUT_BLOCKED` with `issues[]`, `PRICING_ACK_REQUIRED` with `pricing`, `SLOT_FULL` or `PROMOTION_USAGE_EXHAUSTED` */
             422: {
                 headers: {
                     [name: string]: unknown;
