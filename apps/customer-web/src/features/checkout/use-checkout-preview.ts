@@ -27,6 +27,9 @@ export function previewCheckout(api: CustomerClient, branchId: string, input: Ch
     fulfillment: { type: "PICKUP", timing: "SCHEDULED", requestedDate: input.pickup.date, slotStart: input.pickup.slotStart },
     paymentMethod: input.paymentMethod,
     ...(input.recipient && { recipient: input.recipient }),
+    // No coupon in the customer checkout yet: the server's default. Tracking an earlier APPLIED coupon (Decision BT2)
+    // comes with the customer coupon ticket (FE #210).
+    couponAppliedBefore: false,
   };
   return unwrap(api.POST("/branches/{branchId}/checkout/preview", { params: { path: { branchId } }, body }));
 }

@@ -46,6 +46,8 @@ export function useTargetCatalog(enabled = true) {
     if (found) return found.label;
     const query = target.type === "CATEGORY" ? categories : products;
     if (query.isPending) return "Đang tải…";
+    // Not known to be gone: the list did not load.
+    if (query.isError) return "Chưa tải được tên";
     return target.type === "CATEGORY" ? "Danh mục không còn" : "Món đã lưu trữ hoặc xoá";
   };
 
@@ -69,8 +71,10 @@ export function TargetPicker({ scopeType, targets, onTargets, catalog, locked, e
   const noun = scopeType === "CATEGORY" ? "danh mục" : "món";
   const included = targets.filter((t) => !t.excluded && t.type === scopeType);
   const excluded = targets.filter((t) => t.excluded);
-  const taken = (p: Pickable) => targets.some((t) => sameTarget(t, p));
-  const add = (target: PromotionTarget) => onTargets([...targets, target]);
+  // Only what is on screen: an included target of the other kind, left from a scope switch, is not sent.
+  const taken = (p: Pickable) => [...included, ...excluded].some((t) => sameTarget(t, p));
+  // A hidden entry for the same item (the other scope's included one) gives way, so none is listed twice.
+  const add = (target: PromotionTarget) => onTargets([...targets.filter((t) => !sameTarget(t, target)), target]);
   const remove = (target: PromotionTarget) => onTargets(targets.filter((t) => t !== target));
 
   return (

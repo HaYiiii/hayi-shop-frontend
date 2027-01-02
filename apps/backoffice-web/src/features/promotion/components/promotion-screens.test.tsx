@@ -466,6 +466,43 @@ describe("Promotion scope (D3o screens 61–62, Decision BU)", () => {
     expect(screen.getByText("Bắt đầu, kết thúc, ngày trong tuần và khung giờ đều tính theo lúc khách đặt đơn, không theo giờ lấy món.")).toBeInTheDocument();
   });
 
+  it("does not call targets deleted when the catalog did not load", async () => {
+    open("/promotions/pr-1", {
+      "GET /products": () => problem(500, "INTERNAL_ERROR"),
+      "GET /categories": () => problem(500, "INTERNAL_ERROR"),
+      "GET /promotions/pr-1": () => promotionResponse(byProduct),
+    });
+    const rules = await screen.findByRole("region", { name: "Quy tắc" });
+    await waitFor(() => expect(rules).toHaveTextContent("Danh mục: Chưa tải được tên (gồm danh mục con) · trừ Chưa tải được tên"));
+    expect(rules).not.toHaveTextContent(/lưu trữ hoặc xoá|không còn/);
+  });
+
+  it("offers as an exclusion a Product left from the other scope, and sends it once", async () => {
+    const { api, user } = open("/promotions/pr-1/edit", {
+      ...catalog,
+      "GET /promotions/pr-1": () =>
+        promotionResponse(aPromotion({ status: "DRAFT", scope: { type: "PRODUCT", targets: [{ type: "PRODUCT", id: "p-latte", excluded: false }] } })),
+      "PATCH /promotions/pr-1": (body) => promotionResponse(aPromotion({ ...(body as Partial<Promotion>), status: "DRAFT", version: 3 })),
+    });
+    await user.click(await screen.findByRole("radio", { name: /Danh mục chọn/ }));
+    await user.selectOptions(await screen.findByLabelText("Thêm danh mục"), "Trà");
+    await user.click(screen.getAllByRole("button", { name: "Thêm" })[0]!);
+    await user.selectOptions(screen.getByLabelText("Thêm món hoặc danh mục trừ ra"), "Matcha Latte");
+    await user.click(screen.getAllByRole("button", { name: "Thêm" })[1]!);
+    await user.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+    await waitFor(() =>
+      expect(api.bodyOf("PATCH /promotions/pr-1")).toMatchObject({
+        scope: {
+          type: "CATEGORY",
+          targets: [
+            { type: "CATEGORY", id: "c-tea", excluded: false },
+            { type: "PRODUCT", id: "p-latte", excluded: true },
+          ],
+        },
+      }),
+    );
+  });
+
   it("names the targets and exclusions on the detail page", async () => {
     open("/promotions/pr-1", { ...catalog, "GET /promotions/pr-1": () => promotionResponse(byProduct) });
     const rules = await screen.findByRole("region", { name: "Quy tắc" });
